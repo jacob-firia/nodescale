@@ -1,0 +1,23 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* A linked section lands under the console's sticky header band, with the
+   content inset left above it. */
+.page {
+  --settings-scroll-offset: calc(
+    var(--app-shell-header-offset, 0px) + var(--console-band-height, 0px) +
+      var(--mantine-spacing-lg)
+  );
+}
+
+/* On a phone the settings cards take more of the narrow width: the page sits
+   at the small inset instead of the console's usual one. */
+@media (max-width: 47.99em) {
+  .page {
+    margin: calc(var(--mantine-spacing-sm) - var(--mantine-spacing-lg));
+    --settings-scroll-offset: calc(
+      var(--app-shell-header-offset, 0px) + var(--console-band-height, 0px) +
+        var(--mantine-spacing-sm)
+    );
+  }
+}

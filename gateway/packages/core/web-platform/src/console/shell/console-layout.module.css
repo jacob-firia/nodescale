@@ -1,0 +1,125 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/*
+ * The console shell: a rail the full height of the window (brand, navigation,
+ * then account, theme and collapse at the foot) and, at the top of each page,
+ * a header band the same height as the rail's brand section so the two
+ * bottom borders run as one line.
+ */
+
+.shell {
+  --console-band-height: 72px;
+}
+
+/* The slim header puts the logo at one end and the burger at the other. */
+.headerSpacer {
+  flex: 1;
+}
+
+.brand {
+  height: var(--console-band-height);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 1px solid var(--ct-color-border-chassis);
+  flex-shrink: 0;
+}
+
+.brandLink {
+  color: inherit;
+  display: flex;
+  align-items: center;
+  border-radius: var(--mantine-radius-sm);
+  padding: 4px 8px;
+  outline: none;
+}
+
+.brandLink:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+.nav {
+  padding: var(--mantine-spacing-sm);
+}
+
+.navLink {
+  border-radius: var(--mantine-radius-md);
+  padding-block: 10px;
+  margin-bottom: 4px;
+}
+
+.navLabel {
+  font-size: var(--mantine-font-size-md);
+  font-weight: 500;
+}
+
+.navLinkCollapsed {
+  justify-content: center;
+  padding-inline: 8px;
+}
+
+.navSectionCollapsed {
+  margin: 0;
+}
+
+.navBodyCollapsed {
+  display: none;
+}
+
+/* The footer dock is its own frame, so no rule above it. */
+.foot {
+  padding: var(--mantine-spacing-md);
+  flex-shrink: 0;
+}
+
+.asideHead {
+  height: var(--console-band-height);
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--ct-color-border-panel);
+}
+
+.sheetTitle {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.band {
+  position: sticky;
+  top: var(--app-shell-header-offset, 0px);
+  z-index: 10;
+  min-height: var(--console-band-height);
+  display: flex;
+  align-items: center;
+  padding-inline: var(--mantine-spacing-lg);
+  background-color: var(--ct-color-surface-panel);
+  border-bottom: 1px solid var(--ct-color-border-panel);
+}
+
+.content {
+  padding: var(--mantine-spacing-lg);
+  /* Fill the window below the band, so a page can grow a part (the map) to
+     take the rest of the height. */
+  display: flex;
+  flex-direction: column;
+  min-height: calc(
+    100dvh - var(--app-shell-header-offset, 0px) - var(--console-band-height) - 1px
+  );
+}
+
+/* Below `sm` the band is the title row under the slim header: shorter, and
+   at the phone's 16 px inset. Last, so it wins over the rules above. */
+@media (max-width: 47.99em) {
+  .shell {
+    --console-band-height: 64px;
+  }
+
+  /* 8 px above and below: a one-row title still centres in the 64 px, and a
+     title that wraps (a device's name, its status under it) keeps clear of
+     the band's edges. */
+  .band {
+    padding-inline: var(--mantine-spacing-md);
+    padding-block: 8px;
+  }
+}

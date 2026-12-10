@@ -1,0 +1,90 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# ── Firmware ──
+*.o
+*.obj
+build/
+build-*/
+artifact/
+compile_commands.json
+GNU*/
+# The vendor toolchain's output. The build links each framework project's SDK and
+# generates the rest (firmware/tools/slc_generate.sh); none of it is committed, because
+# the SDK's licence does not let it be published (scripts/release/check_silabs_files.py). A
+# project keeps only what a person writes: its .slcp, its slc_inputs.toml (what it
+# changes in the SDK's configurator files, written into config/ at build), its GATT
+# database (config/**/*.btconf), its code, and <project>_cmake/CMakeLists.txt and
+# CMakePresets.json. A bootloader's .slpb is generated too.
+simplicity_sdk_*
+autogen/
+linker_options/
+ports/*/*/config/**
+!ports/*/*/config/**/
+!ports/*/*/config/**/*.btconf
+ports/*/*/*.slpb
+ports/*/*/*_cmake/*
+!ports/*/*/*_cmake/CMakeLists.txt
+!ports/*/*/*_cmake/CMakePresets.json
+cmake_gcc/
+cmake_iar/
+cmake_llvm/
+# The vendor toolchain's instructions for a coding agent, if one is left beside a project.
+ports/*/*/AGENTS.md
+.projectlinkstore
+.projectchecksums
+# firmware/pkg.lock is tracked: it pins the revision of every package pkg.slt
+# names. The negation keeps it tracked even where a broader rule ignores pkg.lock.
+!firmware/pkg.lock
+# slt install writes these beside pkg.slt, with paths of the machine it ran on.
+user.slconf
+firmware/autogen/pkg.slconf
+# The slt installer tools/sdk_fetch.sh downloads when none is on PATH.
+firmware/.slt/
+# Release-build firmware images emitted at the repository root
+/*.gbl
+/*.fpk
+
+# ── Python, Node, databases, editors and the OS ──
+# What builds, tests, type checks and dev servers leave in any checkout. These
+# rules are complete on their own, so the checkout needs no other ignore file.
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+*.egg-info/
+*.egg
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+.hypothesis/
+node_modules/
+dist/
+dist-ssr/
+.turbo/
+*.tsbuildinfo
+pnpm-debug.log*
+npm-debug.log*
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+.env
+.env.local
+*.log

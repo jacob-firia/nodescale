@@ -1,0 +1,90 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Silicon Labs Project Configuration Tools: slcp, v0, Component selection file.
+project_name: dk_mg24_app
+label: dk_mg24_app
+description: |
+  A WP2 Thread envsensor node on the Silicon Labs xG24 Channel Sounding dev kit
+  BRD2606A (EFR32MG24B210), for evaluating NodeScale without a Firia board:
+  wp2_mg24_app's OpenThread, BLE and link server, and wp2_fg25_app's node
+  side (gateway protocol, data model, network, CLI) on one chip, the FG
+  link between them in memory, and a simulated environmental sensor. The
+  console is on the kit's VCOM (EUSART0), the log too. Every source but main.c and app_init.c
+  and the kit's own glue is compiled in from CMakeLists.txt.
+category: NodeScale
+package: NodeScale
+quality: experimental
+source:
+- {path: main.c}
+- {path: app_init.c}
+include:
+- path: .
+sdk: {id: simplicity_sdk, version: 2026.6.1}
+toolchain_settings: []
+component:
+- {id: brd2606a}
+- {id: app_log}
+- {id: bootloader_interface}
+- {id: clock_manager}
+- {id: device_init}
+- {id: iostream_retarget_stdio}
+- {id: iostream_rtt}
+- instance: [vcom]
+  id: iostream_eusart
+- {id: printf}
+- instance: [led0, led1]
+  id: simple_led
+- {id: sl_main}
+- {id: sleeptimer}
+# The RTOS OpenThread's RTOS layer is tested with; the runtime uses CMSIS-OS2.
+- {id: freertos}
+- {id: freertos_heap_3}
+# OpenThread: a full Thread device, its CLI (fed by the link's ot_cli, not a
+# UART) and factory diagnostics (ot diag over the link).
+- {id: ot_stack_ftd}
+- {id: ot_cli_source}
+- {id: ot_diags}
+- {id: ot_crash_handler}
+- {id: ot_reset_utils}
+- {id: nvm3_lib}
+# BLE, non-connectable (TheoryOfOps.md 7.3): legacy advertising and scanning only.
+- {id: bluetooth_stack}
+- {id: bluetooth_feature_system}
+- {id: bluetooth_feature_gap}
+- {id: bluetooth_feature_legacy_advertiser}
+- {id: bluetooth_feature_legacy_scanner}
+- {id: gatt_configuration}
+- {id: rail_lib_multiprotocol}
+requires:
+- {name: cmsis_rtos2}
+# wp2_mg24_app's flash map: the application above the 64 kB
+# wp2_mg24_boot_app. All 256 kB of the kit's RAM: this image carries the
+# FG25's node side too.
+template_contribution:
+- {name: memory_ram_start, priority: 0, value: 536870912}
+- {name: memory_ram_size, priority: 0, value: 262144}
+- {name: memory_flash_start, priority: 0, value: 134283264}
+- {name: memory_flash_size, priority: 0, value: 983040}
+configuration:
+- {name: SL_APPLICATION_PRODUCT_ID, value: "{'F','i','r','i','a',0x20,'D','K',0x20,'M','G','2','4',0,0,0}"}
+- {name: SL_BT_CONFIG_MAX_TX_POWER, value: '(100)'}
+- {name: SL_IOSTREAM_EUSART_VCOM_FLOW_CONTROL_TYPE, value: 'SL_IOSTREAM_EUSART_UART_FLOW_CTRL_NONE'}
+- {name: SL_MAIN_START_TASK_STACK_SIZE_BYTES, value: '4096'}
+- {name: SL_CLOCK_MANAGER_HFXO_EN, value: SL_CLOCK_MANAGER_HFXO_EN_ENABLE}
+# The LF branches (sleeptimer, so every OpenThread timer, and WDOG0) run from
+# the board's 32.768 kHz crystal, the LFXO, not the LFRCO (TheoryOfOps.md 7.1,
+# "LF clock").
+- {name: SL_CLOCK_MANAGER_DEFAULT_LF_CLOCK_SOURCE, value: SL_CLOCK_MANAGER_DEFAULT_LF_CLOCK_SOURCE_LFXO}
+- {name: SL_STACK_SIZE, value: 4608}
+- {name: configTIMER_TASK_PRIORITY, value: 53}
+- {name: CIRCULAR_QUEUE_LEN_MAX, value: 16}
+- {name: OPENTHREAD_CONFIG_LOG_OUTPUT, value: OPENTHREAD_CONFIG_LOG_OUTPUT_NONE}
+- {name: OPENTHREAD_CONFIG_TMF_NETDIAG_CLIENT_ENABLE, value: 0}
+- {name: SL_IOSTREAM_EUSART_VCOM_RX_BUFFER_SIZE, value: 512}
+config_file:
+- override:
+    component: gatt_configuration
+    file_id: gatt_configuration_file_id
+  path: config/btconf/gatt_configuration.btconf
+  directory: btconf

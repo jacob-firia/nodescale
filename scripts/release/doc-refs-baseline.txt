@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Paths the docs or comments name that are not in this repository, known and still to fix:
+# one `path<TAB>reference` per line. check_doc_refs.py passes a pair listed here and fails on
+# any other. Fix a reference and run `python3 -I scripts/release/check_doc_refs.py --update`
+# to drop its line; never add one by hand.

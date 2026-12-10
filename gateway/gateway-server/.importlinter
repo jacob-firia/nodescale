@@ -1,0 +1,615 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# .importlinter: the gateway server's architecture contracts, checked by
+# import-linter over the src package.
+#
+# The core is a hexagon: its domain and use cases import nothing from the
+# drivers (HTTP, CLI), the driven adapters (src.infrastructure), framework I/O
+# or HTTP clients; adapters reach the core through ports. Each contract lists
+# the imports that break that shape today under ignore_imports, grouped with
+# the reason, so the list can only shrink.
+#
+# Run: uv run lint-imports
+
+[importlinter]
+root_packages =
+    src
+include_external_packages = True
+
+# ============================================================
+# Core purity — the hexagon imports nothing from drivers, adapters, framework I/O, or HTTP
+# ============================================================
+# The core receives its adapters: each is a port the core defines
+# (src.core.<context>.ports, src.core.shared.ports), and src/app.py builds the
+# concrete one and hands it in. The core names no module of src.infrastructure
+# but the few listed below, each with the reason it still does.
+[importlinter:contract:core_purity]
+name = Core imports nothing from drivers, adapters, framework I/O, or HTTP
+type = forbidden
+source_modules =
+    src.core
+forbidden_modules =
+    src.api
+    src.cli
+    src.simulation
+    src.infrastructure
+    fastapi
+    starlette
+    sqlalchemy
+    aiocoap
+    httpx
+    pydantic_settings
+ignore_imports =
+    # Schema vocabulary types live in mesh; core imports the curated public API
+    src.core.** -> src.mesh
+
+    # ---- aiocoap transitive via src.mesh.service ----
+    # send_device_command: TYPE_CHECKING import of MeshService → mesh.service → aiocoap.
+    src.core.devices.use_cases.commands.send_device_command -> src.mesh.service
+    # reset_mesh_stats: TYPE_CHECKING import of MeshService → mesh.service → aiocoap.
+    src.core.devices.use_cases.commands.reset_mesh_stats -> src.mesh.service
+    # refresh_advanced_values: TYPE_CHECKING import of MeshService → mesh.service → aiocoap.
+    src.core.devices.use_cases.queries.refresh_advanced_values -> src.mesh.service
+    # border_router.contract: TYPE_CHECKING import of MeshTiming (Capabilities.timing) → mesh.coap_rpc → aiocoap.
+    src.mesh.border_router.contract -> src.mesh.coap_rpc
+
+    # ---- fastapi via UploadFile (TYPE_CHECKING only) ----
+    # upload_firmware.py uses fastapi.UploadFile solely under TYPE_CHECKING for
+    # parameter typing; zero runtime coupling to fastapi.
+    src.core.firmware.use_cases.commands.upload_firmware -> fastapi
+
+    # ---- sqlalchemy: a Session type only ----
+    # auto_commission_handler: TYPE_CHECKING import of sqlalchemy.orm.Session.
+    src.core.devices.use_cases.handlers.auto_commission_handler -> sqlalchemy
+    # get_node_detail: TYPE_CHECKING import of the session type it hands the packs.
+    src.core.devices.use_cases.queries.get_node_detail -> sqlalchemy
+
+    # ---- src.infrastructure: ORM rows (and sqlalchemy with them) ----
+    # These use cases query and write the SQLAlchemy models through a Session
+    # they are handed; no repository port stands between them and the tables,
+    # so they import the model classes and sqlalchemy itself.
+    # auto_commission: the gateway settings row, and the node and audit-log rows it adds.
+    src.core.commissioning.use_cases.commands.auto_commission -> sqlalchemy
+    src.core.commissioning.use_cases.commands.auto_commission -> src.infrastructure.persistence.models.gateway_models
+    src.core.commissioning.use_cases.commands.auto_commission -> src.infrastructure.persistence.models.node_models
+    # commissioning_service: the node rows.
+    src.core.commissioning.use_cases.services.commissioning_service -> sqlalchemy
+    src.core.commissioning.use_cases.services.commissioning_service -> src.infrastructure.persistence.models.node_models
+    # rollout_api_methods, rollout_coordinator, rollout_state_builder: the FirmwareRollout rows.
+    src.core.firmware.use_cases.rollout_api_methods -> src.infrastructure.persistence.models.firmware_models
+    src.core.firmware.use_cases.rollout_coordinator -> sqlalchemy
+    src.core.firmware.use_cases.rollout_coordinator -> src.infrastructure.persistence.models.firmware_models
+    src.core.firmware.use_cases.rollout_state_builder -> src.infrastructure.persistence.models.firmware_models
+    # gateway_defaults, gateway_settings_service: the gateway settings row.
+    src.core.gateway.use_cases.services.gateway_defaults -> sqlalchemy
+    src.core.gateway.use_cases.services.gateway_defaults -> src.infrastructure.persistence.models.gateway_models
+    src.core.gateway.use_cases.services.gateway_settings_service -> sqlalchemy
+    src.core.gateway.use_cases.services.gateway_settings_service -> src.infrastructure.persistence.models.gateway_models
+    # overlay_service: the overlay rows.
+    src.core.overlays.use_cases.services.overlay_service -> sqlalchemy
+    src.core.overlays.use_cases.services.overlay_service -> src.infrastructure.persistence.models.overlay_model
+
+    # ---- src.infrastructure: settings and secrets read where they are used ----
+    # Both modules also hold ORM rows (above); their settings reads go with that work.
+    # auto_commission and gateway_settings_service read the default site name
+    # (GatewayConfigService.get_default_config) from get_settings() on each call.
+    src.core.commissioning.use_cases.commands.auto_commission -> src.infrastructure.config
+    src.core.gateway.use_cases.services.gateway_settings_service -> src.infrastructure.config
+
+    # ---- src.infrastructure: a task started without a spawner ----
+    # BulkJobOrchestrator.start() runs its loop through create_supervised_task.
+    # Packs subclass BulkJobOrchestrator and build it with (store, mesh_service),
+    # so handing it a TaskSpawnerPort changes a constructor the packs build on.
+    src.core.devices.use_cases.bulk_job_orchestrator -> src.infrastructure.tasks.supervised_task
+
+unmatched_ignore_imports_alerting = warn
+
+# ============================================================
+# Core never names a pack
+# ============================================================
+# The packs in this repository (src.packs) plug into the core through the pack
+# contract (src.composition.contract), as a product's packs do. The core never
+# imports one, so a product that composes none still boots.
+[importlinter:contract:core_no_packs]
+name = src.core imports no pack
+type = forbidden
+source_modules =
+    src.core
+forbidden_modules =
+    src.packs
+
+# ============================================================
+# Mesh slice isolation — the slice is self-contained
+# ============================================================
+# The mesh imports nothing from drivers, application use cases, or HTTP, as
+# core_purity holds for the core. aiocoap is deliberately absent from the
+# forbidden list: aiocoap IS the mesh transport, so unlike core_purity this
+# slice legitimately depends on it.
+[importlinter:contract:mesh_slice_isolation]
+name = src.mesh imports nothing from drivers, application use cases, or HTTP
+type = forbidden
+source_modules =
+    src.mesh
+forbidden_modules =
+    src.api
+    src.cli
+    src.simulation
+    fastapi
+    starlette
+    sqlalchemy
+    pydantic_settings
+ignore_imports =
+    # ---- pydantic_settings transitive via infrastructure.config ----
+    # mesh.service imports infrastructure.config (for mesh port/timeout settings) which
+    # transitively pulls in pydantic_settings via config.settings.
+    # Will be resolved when mesh.service accepts a plain settings struct instead.
+    src.mesh.service -> src.infrastructure.config
+
+unmatched_ignore_imports_alerting = warn
+
+# ============================================================
+# API layer — routers must not bypass core via direct adapter access
+# ============================================================
+[importlinter:contract:api_no_infra_bypass]
+name = src.api routers must not bypass core (limited infrastructure access only)
+type = forbidden
+source_modules =
+    src.api.routers
+forbidden_modules =
+    src.infrastructure.persistence.models
+    src.infrastructure.persistence.repositories
+    src.infrastructure.providers
+    src.infrastructure.rcp
+ignore_imports =
+    # ---- persistence.models transitive via api.dependencies re-exports ----
+    # api.dependencies bundles all dep factories; any router that imports it picks up
+    # transitive ORM chains through bulk_commissioning_deps, overlay_deps, gateway_deps, etc.
+    # alarm_routes → api.dependencies → overlay_deps → overlay_service → overlay_model.
+    src.api.routers.alarm_routes -> src.api.dependencies
+    # asset_tag_routes → api.dependencies → bulk_commissioning_deps → bulk_commissioning_service → node_models.
+    src.api.routers.asset_tag_routes -> src.api.dependencies
+    # auth_routes → api.dependencies → gateway_deps → gateway_settings_service → gateway_models.
+    src.api.routers.auth_routes -> src.api.dependencies
+    # bulk_commissioning_routes → api.dependencies → overlay_deps → overlay_service → overlay_model.
+    src.api.routers.bulk_commissioning_routes -> src.api.dependencies
+    # commissioning_routes → api.dependencies → commissioning_deps + gateway_deps.
+    # (Covers: verification_service, providers.system, rcp chains.)
+    src.api.routers.commissioning_routes -> src.api.dependencies
+    src.api.routers.facts_routes -> src.api.dependencies
+    # agent_token_routes → api.dependencies → assertion_deps (key store, token registry).
+    src.api.routers.agent_token_routes -> src.api.dependencies
+    # me_routes → api.dependencies → assertion_deps (key store, gateway serial) for the
+    # person's own agent key: the same chain as agent_token_routes.
+    src.api.routers.me_routes -> src.api.dependencies
+    # command_routes → api.dependencies → command_ring_deps + device_event_ring_deps.
+    # (The barrel pulls in the same commissioning_deps/gateway_deps
+    # re-exports as every other router; covered by the barrel allowlist convention.)
+    src.api.routers.command_routes -> src.api.dependencies
+    # device_event_routes → api.dependencies → device_event_ring_deps + command_ring_deps.
+    # (Same barrel chain.)
+    src.api.routers.device_event_routes -> src.api.dependencies
+    # device_view_model_routes → api.dependencies → gateway_deps + device_registry_deps +
+    # view_model_cache_deps. The canonical /devices/ VM routes read the barrel for
+    # get_gateway_settings_service (→ gateway_settings_service → gateway_models + gateway_service
+    # → rcp) plus node_registry / node_index / view_model_cache factories — same barrel chain
+    # as every other router (covers persistence.models, persistence.repositories, providers, rcp).
+    src.api.routers.device_view_model_routes -> src.api.dependencies
+    # observability_routes → api.dependencies → bulk_commissioning_deps + asset_tag_deps.
+    src.api.routers.observability_routes -> src.api.dependencies
+    # dev_routes → api.dependencies → overlay_deps → overlay_service → overlay_model.
+    src.api.routers.dev_routes -> src.api.dependencies
+    # dev_mocknet_routes → api.dependencies → overlay_deps → overlay_service → overlay_model.
+    src.api.routers.dev_mocknet_routes -> src.api.dependencies
+    # firmware_activity_routes → api.dependencies → barrel re-exports (node_registry +
+    # rollout_coordinator factories pull the same commissioning_deps/gateway_deps
+    # ORM chains as every other router via the dependencies barrel). A read-only surface.
+    src.api.routers.firmware_activity_routes -> src.api.dependencies
+    # firmware_delete_routes → api.dependencies → commissioning_deps + system_deps.
+    src.api.routers.firmware_delete_routes -> src.api.dependencies
+    # firmware_rollout_routes → api.dependencies → commissioning_deps → verification_service → verification_model.
+    src.api.routers.firmware_rollout_routes -> src.api.dependencies
+    # firmware_settings_routes → api.dependencies → asset_tag_deps + system_deps + gateway_deps.
+    # (Covers: asset_tag_settings_repository, providers.system, rcp chains.)
+    src.api.routers.firmware_settings_routes -> src.api.dependencies
+    # firmware_upload_routes → api.dependencies → asset_tag_deps → asset_tag_settings_repository.
+    src.api.routers.firmware_upload_routes -> src.api.dependencies
+    # firmware_multicast_routes and firmware_multicast_update_routes → api.dependencies → the same barrel chains as firmware_rollout_routes.
+    src.api.routers.firmware_multicast_routes -> src.api.dependencies
+    src.api.routers.firmware_multicast_update_routes -> src.api.dependencies
+    # gateway_mesh_routes → api.dependencies → gateway_deps → gateway_settings_service → gateway_models.
+    src.api.routers.gateway_mesh_routes -> src.api.dependencies
+    # gateway_settings_routes → api.dependencies → gateway_deps → gateway_settings_service → gateway_models.
+    # (Also covers the rcp chain transitively: gateway_deps → gateway_settings_service → gateway_service → rcp.)
+    src.api.routers.gateway_settings_routes -> src.api.dependencies
+    # gateway_status_routes → api.dependencies → asset_tag_deps → asset_tag_settings_repository → asset_tag_settings_model.
+    src.api.routers.gateway_status_routes -> src.api.dependencies
+    # monitoring_routes → api.dependencies → commissioning_deps → verification_service → verification_model.
+    src.api.routers.monitoring_routes -> src.api.dependencies
+    # overlay_routes → api.dependencies → gateway_deps → gateway_settings_service → gateway_models.
+    src.api.routers.overlay_routes -> src.api.dependencies
+    # system_routes → api.dependencies → asset_tag_deps + system_deps → providers.system.
+    src.api.routers.system_routes -> src.api.dependencies
+    # node_advanced_routes → api.dependencies → bulk_commissioning_deps → bulk_commissioning_service → node_models.
+    src.api.routers.node_advanced_routes -> src.api.dependencies
+    # node_fleet_properties_routes → api.dependencies → the same barrel chain as every other
+    # router (system_deps → providers.system, gateway_deps → gateway_service → rcp). The fleet
+    # property read reads only the store, node registry, sync manager and mesh poll
+    # cadence; the infrastructure reach is the barrel's, not this route's.
+    src.api.routers.node_fleet_properties_routes -> src.api.dependencies
+    # dev_sync_routes → api.dependencies → the same barrel chain. A dev-only fixture endpoint;
+    # it drives the mock network and the canonical write path and reads back through the same
+    # query the device page uses, so its own reach is no wider than the routes it stages for.
+    src.api.routers.dev_sync_routes -> src.api.dependencies
+    # node_routes_asset_tags → api.dependencies → bulk_commissioning_deps + asset_tag_deps + system_deps + gateway_deps.
+    src.api.routers.node_routes_asset_tags -> src.api.dependencies
+    # node_routes_cmd → api.dependencies → system_deps → providers.system.
+    src.api.routers.node_routes_cmd -> src.api.dependencies
+    # node_routes_links → api.dependencies → the same barrel chain as the cmd route; it reads
+    # the mesh service and the node registry only.
+    src.api.routers.node_routes_links -> src.api.dependencies
+    # node_routes_alarms → api.dependencies → asset_tag_deps + system_deps.
+    src.api.routers.node_routes_alarms -> src.api.dependencies
+    # node_routes_device → api.dependencies → overlay_deps.
+    src.api.routers.node_routes_device -> src.api.dependencies
+    # node_routes_list → api.dependencies → overlay_deps → overlay_model; also covers
+    # node_routes_list → api.dependencies → gateway_deps → rcp chains.
+    src.api.routers.node_routes_list -> src.api.dependencies
+    # node_routes_mutations → api.dependencies → commissioning_deps → commissioning_service → node_models.
+    src.api.routers.node_routes_mutations -> src.api.dependencies
+    # node_routes_topology → api.dependencies → gateway_deps → gateway_settings_service → gateway_models.
+    src.api.routers.node_routes_topology -> src.api.dependencies
+    # event_log_routes → api.dependencies → asset_tag_deps + system_deps + gateway_deps (the force-read endpoint).
+    src.api.routers.event_log_routes -> src.api.dependencies
+    # site_routes → api.dependencies → asset_tag_deps → asset_tag_settings_repository → asset_tag_settings_model.
+    src.api.routers.site_routes -> src.api.dependencies
+
+    # ---- persistence.models transitive via core commissioning services ----
+    # commissioning_routes → commissioning_service → node_models
+    # and → get_commissioning_summary → commissioning_service.
+    src.api.routers.commissioning_routes -> src.core.commissioning.use_cases.services.commissioning_service
+    src.api.routers.commissioning_routes -> src.core.commissioning.use_cases.queries.get_commissioning_summary
+    # node_routes_list → infrastructure.database → model_registry → asset_tag_settings_model.
+    src.api.routers.node_routes_list -> src.infrastructure.database
+    # gateway_settings_routes → gateway_settings_service → gateway_models.
+    src.api.routers.gateway_settings_routes -> src.core.gateway.use_cases.services.gateway_settings_service
+    # gateway_status_routes → gateway_settings_service → gateway_models.
+    src.api.routers.gateway_status_routes -> src.core.gateway.use_cases.services.gateway_settings_service
+    # bulk_commissioning_routes → bulk_commissioning_service → node_models.
+    src.api.routers.bulk_commissioning_routes -> src.core.commissioning.use_cases.services.bulk_commissioning_service
+    # overlay_routes → overlay_service → overlay_model.
+    src.api.routers.overlay_routes -> src.core.overlays.use_cases.services.overlay_service
+    # node_routes_list → get_node_detail → node_models.
+    src.api.routers.node_routes_list -> src.core.devices.use_cases.queries.get_node_detail
+
+    # ---- persistence.models direct imports in routers ----
+    # gateway_status_routes: queries the single GatewaySettingsModel row directly rather than through
+    # a service or repository, an allowed exception to the router layering.
+    src.api.routers.gateway_status_routes -> src.infrastructure.persistence.models.gateway_models
+    # gateway_status_routes → infrastructure.database → model_registry → overlay_model (transitive).
+    src.api.routers.gateway_status_routes -> src.infrastructure.database
+    # site_routes: queries the single GatewaySettingsModel row directly rather than through a service
+    # or repository, an allowed exception to the router layering.
+    src.api.routers.site_routes -> src.infrastructure.persistence.models.gateway_models
+    # site_routes → infrastructure.database → model_registry → overlay_model (transitive).
+    src.api.routers.site_routes -> src.infrastructure.database
+    # node_routes_topology: directly imports GatewaySettingsModel + transitive via database registry.
+    src.api.routers.node_routes_topology -> src.infrastructure.persistence.models.gateway_models
+    src.api.routers.node_routes_topology -> src.infrastructure.database
+
+    # ---- persistence.repositories direct imports in routers ----
+    # asset_tag_routes: imports the settings repository directly to build its Depends factory, an
+    # allowed exception to the router layering.
+    src.api.routers.asset_tag_routes -> src.infrastructure.persistence.repositories.asset_tag_settings_repository
+    # asset_tag_routes: imports AssetTagRepository directly to build the commissioning Depends factory,
+    # an allowed exception to the router layering.
+    src.api.routers.asset_tag_routes -> src.infrastructure.persistence.repositories.asset_tag_repository
+    # node_routes_asset_tags: direct import of repository for Depends factory.
+    src.api.routers.node_routes_asset_tags -> src.infrastructure.persistence.repositories.asset_tag_settings_repository
+    # diag_routes: imports api.dependencies.monitoring_deps submodule directly for the /device-counts
+    # Depends, so the heartbeat's node counts come from the same MonitoringService the dashboard
+    # route builds; monitoring_deps → gateway_deps → gateway_settings_service → gateway_models + rcp.
+    src.api.routers.diag_routes -> src.api.dependencies.monitoring_deps
+    # asset_tag_routes → update/get_asset_tag_settings → asset_tag_settings_repository (TYPE_CHECKING).
+    src.api.routers.asset_tag_routes -> src.core.asset_tags.use_cases.commands.update_asset_tag_settings
+    src.api.routers.asset_tag_routes -> src.core.asset_tags.use_cases.queries.get_asset_tag_settings
+    # asset_tag_routes → commission/decommission_asset_tag → asset_tag_repository (TYPE_CHECKING).
+    src.api.routers.asset_tag_routes -> src.core.asset_tags.use_cases.commands.commission_asset_tag
+    src.api.routers.asset_tag_routes -> src.core.asset_tags.use_cases.commands.decommission_asset_tag
+
+    # ---- providers direct imports in routers ----
+    # gateway_status_routes: directly imports get_gateway_serial from providers.gateway.hardware_id.
+    src.api.routers.gateway_status_routes -> src.infrastructure.providers.gateway.hardware_id
+    # site_routes: directly imports get_gateway_serial from providers.gateway.hardware_id.
+    src.api.routers.site_routes -> src.infrastructure.providers.gateway.hardware_id
+    # system_routes: directly imports RegistryClient from providers.system.
+    src.api.routers.system_routes -> src.infrastructure.providers.system
+
+    # ---- node_routes_mutations → commission_device chains ----
+    # The route file imports delete_device_fully from commission_device, which carries
+    # TYPE_CHECKING imports that reach gateway.ports.
+    # Import-linter follows these TYPE_CHECKING edges transitively; the ignore breaks the chain.
+    # (node_routes_device dropped its commission_device import when the duplicate
+    # commissioned-flag write was removed in favour of set_commissioned.)
+    src.api.routers.node_routes_mutations -> src.core.commissioning.use_cases.commands.commission_device
+
+unmatched_ignore_imports_alerting = warn
+
+# ============================================================
+# Simulation isolation — peer of mesh, not consumer of higher layers
+# ============================================================
+[importlinter:contract:simulation_isolation]
+name = Simulation imports nothing from core use cases, drivers, or HTTP
+type = forbidden
+source_modules =
+    src.simulation
+forbidden_modules =
+    src.api
+    src.cli
+    src.core.alarms
+    src.core.firmware
+    src.core.commissioning
+    src.core.gateway
+    src.core.observability
+    src.core.overlays
+    src.core.asset_tags
+    src.core.system
+    fastapi
+    sqlalchemy
+ignore_imports =
+    # ---- fastapi via simulation mock control server ----
+    # The mock control HTTP server (MockNetManager) is a standalone FastAPI app used only
+    # in local dev mode — intentional: simulation ships its own mini HTTP control plane.
+    src.simulation.mock.control.routes.nodes -> fastapi
+    src.simulation.mock.control.routes.scenarios -> fastapi
+    src.simulation.mock.control.routes.status -> fastapi
+    src.simulation.mock.control.routes.world -> fastapi
+    src.simulation.mock.control.server -> fastapi
+
+    # ---- the bundle format, read by the schema-driven app node ----
+    # SchemaAppNode runs an application bundle from the gateway's library and
+    # reports the sets the bundle declares, so it reads the bundle with the
+    # gateway's own pure parser: the format lives in one place. Rules only, no
+    # use case, port or I/O.
+    src.simulation.mock.nodes.schema_app -> src.core.firmware.rules.bundle_rules
+    src.simulation.mock.nodes.schema_app -> src.core.firmware.rules.bundle_schemas
+
+    # ---- src.core.observability transitive via mesh.udp6_rpc → error_store ----
+    # Mock nodes share the production UDP6RPC for
+    # registration. UDP6RPC's connection_lost records a HIGH-severity record to
+    # ErrorStore (udp6 listener recovery), which transitively pulls in
+    # core.observability.{error_record,severity}. Transitive only — simulation
+    # never touches observability directly.
+    src.simulation.mock.network -> src.mesh.udp6_rpc
+    src.simulation.mock.core.base_node -> src.mesh.udp6_rpc
+    src.simulation.mock.scenarios.factory -> src.mesh.udp6_rpc
+    src.simulation.mock.nodes.connectivity -> src.mesh.udp6_rpc
+    src.simulation.mock.nodes.firmware -> src.mesh.udp6_rpc
+    src.simulation.mock.nodes.schema_app -> src.mesh.udp6_rpc
+
+    # Demo envsns mock node (EnvSensorNode) — extends the same base_node and shares the
+    # production UDP6RPC registration path as the siblings above; core-clean by construction.
+    src.simulation.mock.nodes.envsensor -> src.mesh.udp6_rpc
+
+    # ---- src.core.observability transitive via mesh.transport_factory ----
+    # Mock scenarios no longer name UDP6RPC directly: they ask
+    # src.mesh.transport_factory which transport class to construct, so a dev
+    # entry point can install an in-memory stand-in. The factory falls back to
+    # the real UDP6RPC, which reaches ErrorStore and from there the severity
+    # enum under core.observability. Same incidental edge the udp6_rpc entries
+    # above cover, one hop longer — simulation still never touches
+    # observability itself, and severity is a bare IntEnum.
+    src.simulation.mock.network -> src.mesh.transport_factory
+
+    # ---- src.core.observability transitive via infrastructure.tasks.supervised_task ----
+    # simulation.manager uses supervised_task for background task lifecycle management.
+    # supervised_task imports Severity from core.observability; no task-spawner port sits between them.
+    src.simulation.manager -> src.infrastructure.tasks.supervised_task
+
+unmatched_ignore_imports_alerting = warn
+
+# ============================================================
+# Infrastructure layer boundary — driven adapters do not import drivers
+# (Dependency arrow points inward; drivers depend on core
+#  and adapters, but adapters never depend on drivers.)
+# ============================================================
+[importlinter:contract:infrastructure_layer_boundary]
+name = Driven adapters do not import from drivers (api, cli)
+type = forbidden
+source_modules =
+    src.infrastructure
+forbidden_modules =
+    src.api
+    src.cli
+
+unmatched_ignore_imports_alerting = warn
+
+# ============================================================
+# Core context isolation — bounded contexts do not import each other
+# (devices is the hub; shared and auth are utilities)
+# ============================================================
+[importlinter:contract:context_isolation]
+name = Core bounded contexts do not import each other
+type = independence
+modules =
+    src.core.alarms
+    src.core.commissioning
+    src.core.connector
+    src.core.firmware
+    src.core.gateway
+    src.core.observability
+    src.core.overlays
+    src.core.asset_tags
+    src.core.system
+    src.core.site
+    src.core.mfota
+ignore_imports =
+    # Each context may import the curated mesh public API
+    src.core.** -> src.mesh
+
+    # ---- mfota → firmware: multicast FOTA is built on the firmware context ----
+    # It serves from the firmware library, speaks the image targets' property contract and
+    # its version rules, orders by the same mesh depth, and hands staged images to
+    # a Rollout. The dependency runs one way: firmware reaches mfota only through
+    # RolloutExclusionPort, which the composition root wires.
+    src.core.mfota.** -> src.core.firmware.rules
+    src.core.mfota.** -> src.core.firmware.rules.**
+    src.core.mfota.** -> src.core.firmware.constants
+
+    # ---- commissioning → gateway: auto_commission calls GatewayConfigService directly ----
+    # auto_commission needs gateway settings to set default mesh parameters on new nodes.
+    # No gateway-service port sits between them.
+    src.core.commissioning.use_cases.commands.auto_commission -> src.core.gateway.use_cases.services.gateway_service
+
+    # ---- commissioning → alarms: commission_device and auto_commission notify alarm manager ----
+    # On-commission, alarms are acknowledged/cleared for the newly commissioned device.
+    # The commands call the alarm manager directly; no alarm-notification port sits between them.
+    src.core.commissioning.use_cases.commands.auto_commission -> src.core.alarms.use_cases.alarm_manager
+    src.core.commissioning.use_cases.commands.commission_device -> src.core.alarms.use_cases.alarm_manager
+    # commission_device → node_service → alarm_manager (transitive via devices hub).
+    src.core.commissioning.use_cases.commands.commission_device -> src.core.devices.use_cases.node_service
+
+    # ---- commissioning → observability transitive via device_aggregate ----
+    # commission_device (unified delete: delete_device_fully) calls DeviceRegistry.remove,
+    # so it imports device_aggregate. device_aggregate transitively pulls property_sync_manager
+    # → observability.error_record/ports/severity, which property_sync_manager imports
+    # to record an unrecoverable drift.
+    # An error-store port in core.devices.ports would remove this edge; until then it is allowed.
+    src.core.commissioning.use_cases.commands.commission_device -> src.core.devices.aggregate.device_aggregate
+
+    # ---- observability → firmware: diag_handlers inspect all subsystems ----
+    # handle_firmware_files uses library_processors() to enumerate the library's kinds (the
+    # core's and those packs register) for diagnostic display. Inspection coupling, not a
+    # runtime dependency.
+    src.core.observability.use_cases.diag_handlers -> src.core.firmware.rules.library_kinds
+    # handle_health grades the offline share with the Mesh badge's two cut-offs, so the
+    # diag command and the dashboard badge cannot disagree about what a share means.
+    src.core.observability.use_cases.diag_handlers -> src.core.gateway.rules.build_mesh_health
+
+    # ---- devices → observability: unified commands audit substrate ----
+    # PSM emits DeviceEvents through SyncEventPort at 8 transition sites; the port
+    # protocol, source taxonomy, and event-kind enums live in core.observability.
+    # commands_domain caches source_kind/source_subsystem on PropertySyncState;
+    # ports.py threads typed source attribution through MeshServicePort.set_desired_property;
+    # set_device_properties (set_single_property) accepts typed source from callers.
+    src.core.devices.use_cases.property_sync_manager -> src.core.observability.use_cases.event_kind
+    src.core.devices.use_cases.property_sync_manager -> src.core.observability.use_cases.source_taxonomy
+    src.core.devices.use_cases.property_sync_manager -> src.core.observability.use_cases.sync_event_port
+    src.core.devices.use_cases.commands.commands_domain -> src.core.observability.use_cases.source_taxonomy
+    src.core.devices.use_cases.commands.set_device_properties -> src.core.observability.use_cases.source_taxonomy
+    src.core.devices.use_cases.commands.device_actions -> src.core.observability.use_cases.source_taxonomy
+    src.core.devices.ports -> src.core.observability.use_cases.source_taxonomy
+
+    # ---- alarms / commissioning / firmware → observability: direct
+    # source_taxonomy imports ----
+    # _send_firmware_ack stamps OPERATOR/ALARM_ACK; BulkCommissioning stamps
+    # SYSTEM/BULK_COMMISSIONING; rollout_orchestration stamps SYSTEM/FIRMWARE_ROLLOUT.
+    # All three are direct imports of the taxonomy enums used as call-site
+    # arguments to set_single_property / set_device_properties. Alarms and
+    # rollout import them function-locally; BulkCommissioning imports at module
+    # level because two of its methods need them (install params + commissioned).
+    src.core.alarms.use_cases.commands._helpers -> src.core.observability.use_cases.source_taxonomy
+    src.core.commissioning.use_cases.services.bulk_commissioning_service -> src.core.observability.use_cases.source_taxonomy
+    # ---- commissioning → observability transitive via set_commissioned ----
+    # BulkCommissioningService puts each node into service through
+    # set_commissioned — the one audited path for commissioned state — instead of
+    # writing is_commissioned to the ORM itself. set_commissioned TYPE_CHECKING-imports
+    # SourceKind/SourceSubsystem for its `source` parameter, so the chain reaches
+    # observability with zero runtime coupling beyond the enums already ignored above.
+    src.core.commissioning.use_cases.services.bulk_commissioning_service -> src.core.devices.use_cases.commands.set_commissioned
+    # ---- commissioning → observability: CommandStatusPort + CommandStatus ----
+    # BulkCommissioningService now accepts CommandStatusPort (NoopCommandStatusPort default) and
+    # emits CommandStatus.COMPLETED/FAILED/CANCELLED transitions when jobs finish.
+    src.core.commissioning.use_cases.services.bulk_commissioning_service -> src.core.observability.use_cases.event_kind
+    src.core.commissioning.use_cases.services.bulk_commissioning_service -> src.core.devices.use_cases.commands.command_status_port
+    src.core.firmware.use_cases.rollout_orchestration -> src.core.observability.use_cases.source_taxonomy
+
+    # ---- mfota → observability: the campaign and update services stamp SYSTEM/MFOTA ----
+    # SourceKind/SourceSubsystem as call-site arguments to set_device_properties.
+    src.core.mfota.use_cases.campaign_service -> src.core.observability.use_cases.source_taxonomy
+    src.core.mfota.use_cases.update_service -> src.core.observability.use_cases.source_taxonomy
+
+    # ---- commissioning → observability/devices via delete_device_fully (TYPE_CHECKING) ----
+    # delete_device_fully orchestrates full in-memory teardown across all bounded contexts.
+    # DeviceEventLog and ViewModelCache are passed as
+    # typed parameters and imported only under TYPE_CHECKING — zero runtime coupling.
+    # Ignoring at the commission_device edge breaks both transitive chains cleanly.
+    src.core.commissioning.use_cases.commands.commission_device -> src.core.observability.use_cases.event_log
+    src.core.commissioning.use_cases.commands.commission_device -> src.core.devices.aggregate.view_model_cache
+
+    # ---- site → gateway: read-only view-model aggregation ----
+    # site.use_cases.get_site_view_model accepts GatewayStatus as a TYPE_CHECKING-only
+    # type reference (a function parameter type). Legitimate aggregation of read-only
+    # snapshots into the SiteViewModel for the operator home page. What a pack's
+    # builder reads arrives through **kwargs, so the core types none of it.
+    src.core.site.use_cases.queries.get_site_view_model -> src.core.gateway.use_cases.schemas.gateway_schemas
+
+unmatched_ignore_imports_alerting = warn
+
+# ============================================================
+# Border-router selection — one factory names the concrete adapters
+# ============================================================
+# Which border router a gateway runs (wsbrd, OpenThread, the mock) is decided
+# once, from the BORDER_ROUTER setting, by src.mesh.border_router.factory.
+# Everything else holds a BorderRouterAdapter from src.mesh.border_router.contract
+# and must not learn which one: a module that imports a concrete adapter is a
+# second place the choice is made, and the next stack would have to find it.
+# Indirect imports are allowed because every consumer reaches the adapters
+# through the factory at startup — that chain is the point, not a leak.
+# The concrete D-Bus and mock clients inside the adapters are held to the same
+# rule by tests/unit/architecture/test_invariant_border_router_selection.py,
+# which checks names rather than modules (their modules also define the ABCs).
+[importlinter:contract:border_router_adapter_selection]
+name = Only the border-router factory names a concrete border-router adapter
+type = forbidden
+source_modules =
+    src.app
+    src.api
+    src.cli
+    src.core
+    src.infrastructure
+    src.simulation
+    src.mesh.*
+forbidden_modules =
+    src.mesh.border_router.wsbrd
+    src.mesh.border_router.openthread
+    src.mesh.border_router.mock
+allow_indirect_imports = True
+ignore_imports =
+    # The factory is the one module whose job is to name them.
+    src.mesh.border_router.factory -> src.mesh.border_router.wsbrd
+    src.mesh.border_router.factory -> src.mesh.border_router.openthread
+    src.mesh.border_router.factory -> src.mesh.border_router.mock
+    # The mock models a wsbrd field and reuses its capability declaration;
+    # in Thread shape it reuses OpenThread's the same way.
+    src.mesh.border_router.mock -> src.mesh.border_router.wsbrd
+    src.mesh.border_router.mock -> src.mesh.border_router.openthread
+unmatched_ignore_imports_alerting = warn
+
+# ============================================================
+# core.shared stays a leaf — the vocabulary every context shares imports none of them
+# ============================================================
+# core.shared holds what more than one bounded context reads: the clock, the
+# bulk job state, the reporting ports, the state-chain change key. It is
+# outside context_isolation so every context may import it. If it imported a
+# context in turn, that context would reach every other one through it, and
+# context_isolation would no longer mean anything.
+[importlinter:contract:shared_is_a_leaf]
+name = core.shared imports no bounded context
+type = forbidden
+source_modules =
+    src.core.shared
+forbidden_modules =
+    src.core.alarms
+    src.core.asset_tags
+    src.core.auth
+    src.core.commissioning
+    src.core.devices
+    src.core.firmware
+    src.core.gateway
+    src.core.mfota
+    src.core.observability
+    src.core.overlays
+    src.core.site
+    src.core.system
+unmatched_ignore_imports_alerting = warn

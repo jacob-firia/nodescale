@@ -1,0 +1,477 @@
+{
+  "_about": "The pack contract's fields (PackRegistration, PackServices, the DeviceKind (and its KindFlag), DeviceTypeRegistration, AlarmCatalogEntry and LibraryKind a pack declares, and the PackViewInputs a pack's view-model builder reads), their types and their stability labels. tests/unit/composition/test_contract_snapshot.py holds the contract to it: a stable field is never removed or retyped without a deliberate, announced breaking change and an update here; a new field is optional and starts experimental. UPDATE_SNAPSHOTS=1 records new fields as experimental and refreshes experimental types, and refuses to drop or retype a stable one.",
+  "PackRegistration": {
+    "id": {
+      "type": "str",
+      "label": "stable"
+    },
+    "routers": {
+      "type": "tuple[APIRouter, ...]",
+      "label": "stable"
+    },
+    "diag_routers": {
+      "type": "tuple[APIRouter, ...]",
+      "label": "stable"
+    },
+    "dev_routers": {
+      "type": "tuple[APIRouter, ...]",
+      "label": "stable"
+    },
+    "diag_handlers": {
+      "type": "Mapping[str, Callable[..., Any]]",
+      "label": "stable"
+    },
+    "lifespan_services": {
+      "type": "tuple[Callable[[LifespanContext], PackServices], ...]",
+      "label": "stable"
+    },
+    "view_model_variants": {
+      "type": "tuple[type[Any], ...]",
+      "label": "stable"
+    },
+    "view_model_builders": {
+      "type": "Mapping[str, Callable[[Any, dict[str, Any], Any], Any]]",
+      "label": "experimental"
+    },
+    "site_rollup": {
+      "type": "SiteRollupContribution | None",
+      "label": "experimental"
+    },
+    "state_inits": {
+      "type": "tuple[StateInit, ...]",
+      "label": "experimental"
+    },
+    "orm_models": {
+      "type": "tuple[Any, ...]",
+      "label": "stable"
+    },
+    "migrations": {
+      "type": "Path | None",
+      "label": "experimental"
+    },
+    "exception_handlers": {
+      "type": "tuple[Any, ...]",
+      "label": "stable"
+    },
+    "mock_templates": {
+      "type": "Mapping[str, Any]",
+      "label": "stable"
+    },
+    "mock_verbs": {
+      "type": "Mapping[str, Callable[..., Any]]",
+      "label": "stable"
+    },
+    "mock_firmware": {
+      "type": "tuple[tuple[str, str, int], ...]",
+      "label": "stable"
+    },
+    "mock_scenarios": {
+      "type": "Path | None",
+      "label": "stable"
+    },
+    "mock_control_routers": {
+      "type": "tuple[APIRouter, ...]",
+      "label": "experimental"
+    },
+    "data_model_fragments": {
+      "type": "tuple[Fragment, ...]",
+      "label": "stable"
+    },
+    "seeds": {
+      "type": "tuple[Any, ...]",
+      "label": "experimental"
+    },
+    "multicast_fota_roles": {
+      "type": "Mapping[str, Mapping[str, str]]",
+      "label": "experimental"
+    },
+    "vocabularies": {
+      "type": "Mapping[str, tuple[str, ...]]",
+      "label": "experimental"
+    },
+    "device_kinds": {
+      "type": "tuple[DeviceKind, ...]",
+      "label": "stable"
+    },
+    "alarm_catalogs": {
+      "type": "tuple[AlarmCatalogEntry, ...]",
+      "label": "stable"
+    },
+    "broadcast_state": {
+      "type": "Callable[[Callable[[], Any]], Any] | None",
+      "label": "experimental"
+    },
+    "broadcast_status_provider": {
+      "type": "Callable[[int], BroadcastStatusProvider] | None",
+      "label": "experimental"
+    },
+    "radio_protocols": {
+      "type": "tuple[RadioProtocol, ...]",
+      "label": "experimental"
+    },
+    "status_options": {
+      "type": "frozenset[str]",
+      "label": "experimental"
+    },
+    "write_policies": {
+      "type": "Mapping[str, WritePolicy]",
+      "label": "experimental"
+    },
+    "feature_set_fields": {
+      "type": "Mapping[str, FeatureSetFields]",
+      "label": "experimental"
+    },
+    "response_models": {
+      "type": "Mapping[str, type[Any]]",
+      "label": "experimental"
+    },
+    "tag_types": {
+      "type": "Mapping[str, TagTypeAction]",
+      "label": "experimental"
+    },
+    "vm_field_classes": {
+      "type": "Mapping[str, Mapping[str, ChangeClass]]",
+      "label": "experimental"
+    },
+    "alarm_thresholds": {
+      "type": "Callable[[AlarmThresholdContext], AlarmThresholdSource] | None",
+      "label": "experimental"
+    },
+    "device_registrations": {
+      "type": "tuple[DeviceTypeRegistration, ...]",
+      "label": "experimental"
+    },
+    "install_feature_set": {
+      "type": "str | None",
+      "label": "experimental"
+    },
+    "hot_routes": {
+      "type": "Path | None",
+      "label": "experimental"
+    },
+    "feed_events": {
+      "type": "Mapping[str, Callable[[Any], Mapping[str, Any]] | None]",
+      "label": "experimental"
+    },
+    "feed_quiet_commands": {
+      "type": "frozenset[str]",
+      "label": "experimental"
+    },
+    "alarm_scope_properties": {
+      "type": "frozenset[tuple[str, str]]",
+      "label": "experimental"
+    },
+    "heater_mode_labels": {
+      "type": "Mapping[int, str]",
+      "label": "experimental"
+    },
+    "power_status_fields": {
+      "type": "PowerStatusFields | None",
+      "label": "experimental"
+    },
+    "schema_descriptions": {
+      "type": "Mapping[str, str]",
+      "label": "experimental"
+    },
+    "device_noun": {
+      "type": "str | None",
+      "label": "experimental"
+    },
+    "command_summary_params": {
+      "type": "tuple[str, ...]",
+      "label": "experimental"
+    },
+    "wall_clock_fields": {
+      "type": "frozenset[str]",
+      "label": "experimental"
+    },
+    "critical_alarm_types": {
+      "type": "frozenset[str]",
+      "label": "experimental"
+    },
+    "store_records": {
+      "type": "tuple[PackStoreRecord, ...]",
+      "label": "experimental"
+    },
+    "discovered_device_defaults": {
+      "type": "tuple[Callable[[Any, Any, str], None], ...]",
+      "label": "experimental"
+    },
+    "volatile_state_chain_fields": {
+      "type": "frozenset[str]",
+      "label": "experimental"
+    },
+    "library_kinds": {
+      "type": "tuple[LibraryKind, ...]",
+      "label": "experimental"
+    },
+    "image_targets": {
+      "type": "tuple[ImageTarget, ...]",
+      "label": "experimental"
+    },
+    "app_hold_effects": {
+      "type": "Mapping[str, str]",
+      "label": "experimental"
+    },
+    "display_units": {
+      "type": "tuple[DisplayUnitSetting, ...]",
+      "label": "experimental"
+    },
+    "status_rows": {
+      "type": "tuple[StatusRow, ...]",
+      "label": "experimental"
+    }
+  },
+  "PackServices": {
+    "ingestion_handlers": {
+      "type": "list[Callable[..., Any]]",
+      "label": "stable"
+    },
+    "pre_view_model_handlers": {
+      "type": "list[Callable[..., Any]]",
+      "label": "stable"
+    },
+    "diag_views": {
+      "type": "dict[str, Any]",
+      "label": "stable"
+    },
+    "provided": {
+      "type": "dict[str, Any]",
+      "label": "stable"
+    },
+    "start_late": {
+      "type": "Callable[[LateLifespanContext], Awaitable[dict[str, Any]]] | None",
+      "label": "stable"
+    },
+    "command_handlers": {
+      "type": "dict[str, CommandHandler]",
+      "label": "experimental"
+    },
+    "on_command_service": {
+      "type": "list[Callable[[Any], None]]",
+      "label": "experimental"
+    },
+    "on_device_removed": {
+      "type": "list[Callable[[str, str], None]]",
+      "label": "experimental"
+    },
+    "fleet_aggregates": {
+      "type": "dict[str, Callable[[FleetReadContext], AggregateParts[Any]]]",
+      "label": "experimental"
+    },
+    "dashboard_contributions": {
+      "type": "list[Callable[[DashboardRead], Mapping[str, Any]]]",
+      "label": "experimental"
+    },
+    "on_device_commissioned": {
+      "type": "list[Callable[[str, datetime], None]]",
+      "label": "experimental"
+    },
+    "commissioning_summary_contributions": {
+      "type": "list[Callable[[CommissioningSummaryRead], Mapping[str, Any]]]",
+      "label": "experimental"
+    },
+    "view_context": {
+      "type": "ViewContextSource | None",
+      "label": "experimental"
+    },
+    "advertise_gate": {
+      "type": "Callable[[MeshService], None] | None",
+      "label": "experimental"
+    },
+    "telemetry_emitters": {
+      "type": "list[TelemetryEmitter]",
+      "label": "experimental"
+    }
+  },
+  "DeviceKind": {
+    "kind": {
+      "type": "str",
+      "label": "stable"
+    },
+    "role": {
+      "type": "str",
+      "label": "stable"
+    },
+    "priority": {
+      "type": "int",
+      "label": "stable"
+    },
+    "in_service_toggle": {
+      "type": "bool",
+      "label": "experimental"
+    },
+    "in_service_moves_hardware": {
+      "type": "bool | None",
+      "label": "experimental"
+    },
+    "flag": {
+      "type": "KindFlag | None",
+      "label": "experimental"
+    },
+    "out_of_service": {
+      "type": "Callable[[FeatureData], bool] | None",
+      "label": "experimental"
+    },
+    "label": {
+      "type": "str | None",
+      "label": "experimental"
+    },
+    "reports_battery": {
+      "type": "bool",
+      "label": "experimental"
+    },
+    "motion_source": {
+      "type": "tuple[str, str] | None",
+      "label": "experimental"
+    },
+    "temperatures": {
+      "type": "Callable[[FeatureData], list[float | None]] | None",
+      "label": "experimental"
+    }
+  },
+  "KindFlag": {
+    "field": {
+      "type": "str",
+      "label": "experimental"
+    },
+    "description": {
+      "type": "str",
+      "label": "experimental"
+    },
+    "short_name": {
+      "type": "str",
+      "label": "experimental"
+    }
+  },
+  "DeviceTypeRegistration": {
+    "kind": {
+      "type": "str",
+      "label": "experimental"
+    },
+    "ingest": {
+      "type": "Callable[[Any, Mapping[str, Any]], None]",
+      "label": "experimental"
+    },
+    "discriminators": {
+      "type": "frozenset[str] | None",
+      "label": "experimental"
+    },
+    "registry": {
+      "type": "Callable[[], SubAggregateRegistry] | None",
+      "label": "experimental"
+    },
+    "on_online_poll": {
+      "type": "Callable[[Any, Node], None] | None",
+      "label": "experimental"
+    }
+  },
+  "AlarmCatalogEntry": {
+    "feature_set": {
+      "type": "str",
+      "label": "stable"
+    },
+    "type_map": {
+      "type": "Mapping[int, str]",
+      "label": "stable"
+    },
+    "messages": {
+      "type": "Mapping[int, str]",
+      "label": "stable"
+    },
+    "default_type": {
+      "type": "str | None",
+      "label": "stable"
+    },
+    "count": {
+      "type": "int | None",
+      "label": "stable"
+    },
+    "ext": {
+      "type": "Mapping[str, Any]",
+      "label": "experimental"
+    },
+    "label": {
+      "type": "str | None",
+      "label": "experimental"
+    },
+    "board": {
+      "type": "AlarmBoard | None",
+      "label": "experimental"
+    },
+    "severities": {
+      "type": "Mapping[int, str]",
+      "label": "experimental"
+    }
+  },
+  "PackViewInputs": {
+    "now": {
+      "type": "datetime",
+      "label": "experimental"
+    },
+    "sync_states": {
+      "type": "Mapping[str, Mapping[str, Any]] | None",
+      "label": "experimental"
+    },
+    "context": {
+      "type": "Mapping[str, Any] | None",
+      "label": "experimental"
+    }
+  },
+  "WritePolicy": {
+    "riders": {
+      "type": "Mapping[str, Mapping[str, Any]]",
+      "label": "experimental"
+    },
+    "fleet_refusals": {
+      "type": "Mapping[str, str]",
+      "label": "experimental"
+    },
+    "optimistic": {
+      "type": "frozenset[str]",
+      "label": "experimental"
+    },
+    "requires_app_set": {
+      "type": "Mapping[str, Mapping[Any, str]]",
+      "label": "experimental"
+    }
+  },
+  "FeatureSetFields": {
+    "summary": {
+      "type": "SummaryFields | None",
+      "label": "experimental"
+    },
+    "detail": {
+      "type": "DetailFields | None",
+      "label": "experimental"
+    }
+  },
+  "TagTypeAction": {
+    "display_name": {
+      "type": "str",
+      "label": "experimental"
+    },
+    "description": {
+      "type": "str",
+      "label": "experimental"
+    },
+    "preset": {
+      "type": "int | None",
+      "label": "experimental"
+    },
+    "lights_lamp": {
+      "type": "bool",
+      "label": "experimental"
+    }
+  },
+  "LibraryKind": {
+    "name": {
+      "type": "str",
+      "label": "experimental"
+    },
+    "fault": {
+      "type": "Callable[[bytes], str | None] | None",
+      "label": "experimental"
+    }
+  }
+}

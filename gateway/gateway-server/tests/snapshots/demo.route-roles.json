@@ -1,0 +1,1717 @@
+[
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/health",
+    "reason": "liveness and readiness probes; no data",
+    "role": "public"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/health/ready",
+    "reason": "liveness and readiness probes; no data",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/alarm-counts",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/alarms",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/buffer",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/coap-context",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/command-detail",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/command-log/{node_mac}",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/commands",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/commission-trace/{node_mac}",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/device-counts",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/device-events-all",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/device-events-stats",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/device-events/{node_mac}",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/error-rate",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/error-stats",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/errors",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/firmware-files",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/health",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/health-components",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/mesh-health-inputs",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/node-cli/{query}",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/ondemand",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/poll-errors",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/poll-trace",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/read-path",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/rollout",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/rollout-events",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/rollout-progress",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/rollouts",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/services",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/stats",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/twin-sync-all/{node_mac}",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/twin-sync/{node_mac}",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/twin/{query}",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/twins",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/udp6-context",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/version",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/internal/diag/vm-cache",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": false,
+    "method": "POST",
+    "path": "/api/internal/resync",
+    "reason": "same-host loopback lane, refused to any other address by require_loopback",
+    "role": "public"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/admin/test",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/agent-tokens/revoke-key",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/alarms",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/alarms/counts",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/alarms/{alarm_id}/acknowledge",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/asset-tags",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/asset-tags/demo",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "DELETE",
+    "path": "/api/v1/asset-tags/demo/sightings",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/asset-tags/demo/sightings",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/asset-tags/settings",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "PUT",
+    "path": "/api/v1/asset-tags/settings",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/asset-tags/types",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "DELETE",
+    "path": "/api/v1/asset-tags/{mac}/commission",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "PUT",
+    "path": "/api/v1/asset-tags/{mac}/commission",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/asset-tags/{mac}/observations",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/auth/agent-session",
+    "reason": "signs a caller in or out, so it cannot need a session",
+    "role": "public"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/auth/assert",
+    "reason": "signs a caller in or out, so it cannot need a session",
+    "role": "public"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/auth/check/{role}",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/auth/login",
+    "reason": "signs a caller in or out, so it cannot need a session",
+    "role": "public"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/auth/logout",
+    "reason": "signs a caller in or out, so it cannot need a session",
+    "role": "public"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/auth/me",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/auth/welcome",
+    "reason": "signs a caller in or out, so it cannot need a session",
+    "role": "public"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/bulk-commissioning/bulk/jobs",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/bulk-commissioning/bulk/jobs/{job_id}",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/bulk-commissioning/bulk/jobs/{job_id}/cancel",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/bulk-commissioning/bulk/set-install-params",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/commands",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "DELETE",
+    "path": "/api/v1/commands/{command_id}",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/commands/{command_id}",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/commands/{command_id}/events",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/commissioning/discovered-nodes",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/commissioning/summary",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/commissioning/{node_id}/checklist",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/connector/settings",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "PUT",
+    "path": "/api/v1/connector/settings",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/connector/status",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/advertise",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/force-read/{mac}",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/mocknet/fleet/command",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/dev/mocknet/nodes",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/dev/mocknet/nodes/{device_id}",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/mocknet/nodes/{device_id}/command",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/mocknet/nodes/{device_id}/command-and-wait",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/mocknet/nodes/{device_id}/commission",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "DELETE",
+    "path": "/api/v1/dev/mocknet/nodes/{device_id}/received-writes",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/dev/mocknet/nodes/{device_id}/received-writes",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/mocknet/reset",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/mocknet/reset-gateway-state",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/mocknet/reset-tag-registry",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/dev/mocknet/scenarios",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/mocknet/scenarios/{name}/start",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/mocknet/scenarios/{name}/stop",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/dev/mocknet/status",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/dev/mocknet/toggle",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/mocknet/toggle",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "DELETE",
+    "path": "/api/v1/dev/mocknet/world-tags/{mac}",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/poll",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/process-bulk-jobs",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/sync/clear-divergence",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/sync/seed-divergence",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/wait-for",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/dev/wsbrd",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/devices/view-models",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/devices/{device_id}/commands",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/devices/{device_id}/environment-trends",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/devices/{device_id}/events",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/devices/{device_id}/view-model",
+    "role": "viewer"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/alarm-counts",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/alarms",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/buffer",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/coap-context",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/command-detail",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/command-log/{node_mac}",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/commands",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/commission-trace/{node_mac}",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/device-counts",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/device-events-all",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/device-events-stats",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/device-events/{node_mac}",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/error-rate",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/error-stats",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/errors",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/firmware-files",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/health",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/health-components",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/mesh-health-inputs",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/node-cli/{query}",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/ondemand",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/poll-errors",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/poll-trace",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/read-path",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/rollout",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/rollout-events",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/rollout-progress",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/rollouts",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/services",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/stats",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/twin-sync-all/{node_mac}",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/twin-sync/{node_mac}",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/twin/{query}",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/twins",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/udp6-context",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/version",
+    "role": "owner"
+  },
+  {
+    "in_schema": false,
+    "method": "GET",
+    "path": "/api/v1/diag/vm-cache",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/facts/packs",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/facts/packs/{pack_id}/topics/{name}",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/facts/snapshot",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/firmware/available",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/firmware/external-activity",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/firmware/multicast",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/firmware/multicast/candidates",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/firmware/multicast/devices",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/multicast/pause",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/multicast/resume",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/multicast/start",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/multicast/stop",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/firmware/multicast/update",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/multicast/update/apply-now",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/multicast/update/cancel",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/firmware/multicast/update/candidates",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/firmware/multicast/update/devices",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/multicast/update/pause",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/multicast/update/resume",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/multicast/update/start",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/firmware/rollouts",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/rollouts",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/firmware/rollouts/{rollout_id}",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/rollouts/{rollout_id}/approve-next-stage",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/rollouts/{rollout_id}/cancel",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/firmware/rollouts/{rollout_id}/devices",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/firmware/rollouts/{rollout_id}/events",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/rollouts/{rollout_id}/pause",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/rollouts/{rollout_id}/resume",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/rollouts/{rollout_id}/retry-failed",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/rollouts/{rollout_id}/rollback",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/firmware/settings",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/settings",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/firmware/site-key",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/firmware/targets",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/firmware/upload",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "DELETE",
+    "path": "/api/v1/firmware/{processor}/{version}",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/gateway/border-router",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/gateway/coap-resets",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "PUT",
+    "path": "/api/v1/gateway/display-units",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "PUT",
+    "path": "/api/v1/gateway/location",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/gateway/meshes",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "PUT",
+    "path": "/api/v1/gateway/meshes/{radio}",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/gateway/meshes/{radio}/join-string",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/gateway/meshes/{radio}/network",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/gateway/meshes/{radio}/network/rename",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/gateway/meshes/{radio}/network/rename",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/gateway/meshes/{radio}/network/rename/cancel",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/gateway/meshes/{radio}/network/rename/devices",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/gateway/meshes/{radio}/network/rename/switch",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/gateway/meshes/{radio}/network/restart",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "PUT",
+    "path": "/api/v1/gateway/meshes/{radio}/network/size",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/gateway/meshes/{radio}/network/start",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/gateway/meshes/{radio}/network/start-with-saved-name",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/gateway/meshes/{radio}/network/start-with-stored-name",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/gateway/meshes/{radio}/rcp/reset",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "PUT",
+    "path": "/api/v1/gateway/meshes/{radio}/tuning",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/gateway/pan-version/increment",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/gateway/poll-schedule",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/gateway/reset-all-mesh-stats",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/gateway/rpl-dodag-version/increment",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/gateway/settings",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "PUT",
+    "path": "/api/v1/gateway/settings",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "PATCH",
+    "path": "/api/v1/gateway/settings/cache",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "PUT",
+    "path": "/api/v1/gateway/site-name",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "PUT",
+    "path": "/api/v1/gateway/site-notes",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/gateway/status",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "PUT",
+    "path": "/api/v1/gateway/timezone",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "DELETE",
+    "path": "/api/v1/me/agent-key",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/me/agent-key",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/me/agent-key",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/me/agent-key/rotate",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/me/password",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/monitoring/dashboard",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/monitoring/temperature-trends",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/nodes/bulk/delete-offline",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/nodes/bulk/properties",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/properties",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/topology",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "DELETE",
+    "path": "/api/v1/nodes/{node_id}",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/{node_id}",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/nodes/{node_id}/acknowledge",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/nodes/{node_id}/acknowledge-all",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "PATCH",
+    "path": "/api/v1/nodes/{node_id}/advanced/properties/{feature_set}/{property_name}",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/nodes/{node_id}/advanced/refresh",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/{node_id}/advanced/schema",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/{node_id}/advanced/values",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/{node_id}/alarm-history",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/{node_id}/alarms",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/{node_id}/asset-tags",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/nodes/{node_id}/clear-rtn",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/nodes/{node_id}/cmd",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/nodes/{node_id}/commission",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "PATCH",
+    "path": "/api/v1/nodes/{node_id}/commissioned",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "PATCH",
+    "path": "/api/v1/nodes/{node_id}/detached",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/{node_id}/event-log",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/nodes/{node_id}/force-read",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/{node_id}/history",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/nodes/{node_id}/identify",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/{node_id}/links",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/{node_id}/log",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/nodes/{node_id}/log/read",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "PUT",
+    "path": "/api/v1/nodes/{node_id}/name",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/{node_id}/notes",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/nodes/{node_id}/notes",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "DELETE",
+    "path": "/api/v1/nodes/{node_id}/notes/{note_id}",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/{node_id}/nv-config",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/{node_id}/poll-schedule",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "PUT",
+    "path": "/api/v1/nodes/{node_id}/properties",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/{node_id}/properties/sync",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/nodes/{node_id}/reboot",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/nodes/{node_id}/reset-mesh-stats",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/nodes/{node_id}/temperature-trends",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/observability/mesh-trends",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/observability/stats",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/observability/traffic",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "DELETE",
+    "path": "/api/v1/overlays",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/overlays",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "PATCH",
+    "path": "/api/v1/overlays",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/overlays",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/overlays/image",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/setup/claim",
+    "reason": "claims a gateway with no owner yet, with the one-time code from its log",
+    "role": "public"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/setup/status",
+    "reason": "claims a gateway with no owner yet, with the one-time code from its log",
+    "role": "public"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/site",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/system/network",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/system/updates",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/system/version",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/users",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/users",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "DELETE",
+    "path": "/api/v1/users/{username}",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "PATCH",
+    "path": "/api/v1/users/{username}",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "DELETE",
+    "path": "/api/v1/users/{username}/agent-key",
+    "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/users/{username}/reset",
+    "role": "owner"
+  }
+]

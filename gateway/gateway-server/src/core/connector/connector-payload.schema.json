@@ -1,0 +1,527 @@
+{
+  "$defs": {
+    "AlarmChangeEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/AlarmData"
+        },
+        "kind": {
+          "const": "alarm",
+          "title": "Kind",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "session": {
+          "title": "Session",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "session",
+        "at",
+        "kind",
+        "data"
+      ],
+      "title": "AlarmChangeEvent",
+      "type": "object"
+    },
+    "AlarmData": {
+      "additionalProperties": false,
+      "properties": {
+        "alarm": {
+          "$ref": "#/$defs/AlarmRecord"
+        },
+        "transition": {
+          "enum": [
+            "raise",
+            "clear",
+            "ack"
+          ],
+          "title": "Transition",
+          "type": "string"
+        }
+      },
+      "required": [
+        "transition",
+        "alarm"
+      ],
+      "title": "AlarmData",
+      "type": "object"
+    },
+    "AlarmRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "acknowledged": {
+          "title": "Acknowledged",
+          "type": "boolean"
+        },
+        "acknowledged_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Acknowledged At"
+        },
+        "alarm_id": {
+          "title": "Alarm Id",
+          "type": "integer"
+        },
+        "alarm_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Alarm Type"
+        },
+        "device_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Device Name"
+        },
+        "feature_set": {
+          "title": "Feature Set",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Label"
+        },
+        "node_id": {
+          "title": "Node Id",
+          "type": "string"
+        },
+        "occurrence_count": {
+          "title": "Occurrence Count",
+          "type": "integer"
+        },
+        "returned_to_normal": {
+          "title": "Returned To Normal",
+          "type": "boolean"
+        },
+        "rtn_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rtn At"
+        },
+        "severity": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Severity"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Started At"
+        },
+        "tripped_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tripped At"
+        },
+        "uuid": {
+          "title": "Uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uuid",
+        "node_id",
+        "device_name",
+        "feature_set",
+        "alarm_id",
+        "alarm_type",
+        "label",
+        "severity",
+        "occurrence_count",
+        "started_at",
+        "tripped_at",
+        "returned_to_normal",
+        "rtn_at",
+        "acknowledged",
+        "acknowledged_at"
+      ],
+      "title": "AlarmRecord",
+      "type": "object"
+    },
+    "AlarmStateData": {
+      "additionalProperties": false,
+      "properties": {
+        "alarms": {
+          "items": {
+            "$ref": "#/$defs/AlarmRecord"
+          },
+          "title": "Alarms",
+          "type": "array"
+        },
+        "resync_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The receiver's request id, or null at start and on turning on",
+          "title": "Resync Id"
+        }
+      },
+      "required": [
+        "resync_id",
+        "alarms"
+      ],
+      "title": "AlarmStateData",
+      "type": "object"
+    },
+    "AlarmStateEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/AlarmStateData"
+        },
+        "kind": {
+          "const": "alarm_state",
+          "title": "Kind",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "session": {
+          "title": "Session",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "session",
+        "at",
+        "kind",
+        "data"
+      ],
+      "title": "AlarmStateEvent",
+      "type": "object"
+    },
+    "GatewayIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "The gateway's stable identifier (its machine id unless overridden)",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The site name the owner gave the gateway, if any",
+          "title": "Name"
+        },
+        "product": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The product this gateway runs",
+          "title": "Product"
+        },
+        "version": {
+          "description": "The gateway server's version",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "product",
+        "version"
+      ],
+      "title": "GatewayIdentity",
+      "type": "object"
+    },
+    "HealthSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "non_ok": {
+          "description": "The components that are not OK: component, state, reason",
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Non Ok",
+          "type": "array"
+        },
+        "state": {
+          "description": "Worst-wins roll-up: OK, DEGRADED, DOWN or UNKNOWN",
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "non_ok"
+      ],
+      "title": "HealthSummary",
+      "type": "object"
+    },
+    "HeartbeatData": {
+      "additionalProperties": false,
+      "properties": {
+        "alarms": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The gateway's alarm counts, as its diagnostics report them",
+          "title": "Alarms"
+        },
+        "health": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HealthSummary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nodes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeCounts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "queue": {
+          "$ref": "#/$defs/QueueSummary"
+        },
+        "uptime_s": {
+          "title": "Uptime S",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "uptime_s",
+        "nodes",
+        "alarms",
+        "health",
+        "queue"
+      ],
+      "title": "HeartbeatData",
+      "type": "object"
+    },
+    "HeartbeatEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/HeartbeatData"
+        },
+        "kind": {
+          "const": "heartbeat",
+          "title": "Kind",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "session": {
+          "title": "Session",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "session",
+        "at",
+        "kind",
+        "data"
+      ],
+      "title": "HeartbeatEvent",
+      "type": "object"
+    },
+    "NodeCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "online": {
+          "title": "Online",
+          "type": "integer"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total",
+        "online"
+      ],
+      "title": "NodeCounts",
+      "type": "object"
+    },
+    "QueueSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "description": "Events waiting, this heartbeat included",
+          "title": "Depth",
+          "type": "integer"
+        },
+        "dropped": {
+          "description": "Events dropped since the gateway started because the queue was full",
+          "title": "Dropped",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "depth",
+        "dropped"
+      ],
+      "title": "QueueSummary",
+      "type": "object"
+    }
+  },
+  "$id": "nodescale.connector/1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One POST body from the gateway's outbound connector.",
+  "properties": {
+    "events": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "alarm": "#/$defs/AlarmChangeEvent",
+            "alarm_state": "#/$defs/AlarmStateEvent",
+            "heartbeat": "#/$defs/HeartbeatEvent"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/HeartbeatEvent"
+          },
+          {
+            "$ref": "#/$defs/AlarmChangeEvent"
+          },
+          {
+            "$ref": "#/$defs/AlarmStateEvent"
+          }
+        ]
+      },
+      "minItems": 1,
+      "title": "Events",
+      "type": "array"
+    },
+    "gateway": {
+      "$ref": "#/$defs/GatewayIdentity"
+    },
+    "schema": {
+      "const": "nodescale.connector/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "sent_at": {
+      "title": "Sent At",
+      "type": "string"
+    },
+    "stability": {
+      "const": "experimental",
+      "title": "Stability",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "stability",
+    "gateway",
+    "sent_at",
+    "events"
+  ],
+  "title": "NodeScale gateway connector batch",
+  "type": "object",
+  "x-stability": "experimental"
+}

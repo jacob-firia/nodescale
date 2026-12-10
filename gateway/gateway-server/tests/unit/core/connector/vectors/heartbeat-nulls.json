@@ -1,0 +1,29 @@
+{
+  "events": [
+    {
+      "at": "2026-11-12T09:00:05+00:00",
+      "data": {
+        "alarms": null,
+        "health": null,
+        "nodes": null,
+        "queue": {
+          "depth": 3,
+          "dropped": 2
+        },
+        "uptime_s": 5
+      },
+      "kind": "heartbeat",
+      "seq": 1,
+      "session": "5f0c6a1e9b2d4c7e8a1f3b5d7c9e0a2b"
+    }
+  ],
+  "gateway": {
+    "id": "0123456789abcdef0123456789abcdef",
+    "name": null,
+    "product": null,
+    "version": "1.4.0"
+  },
+  "schema": "nodescale.connector/1",
+  "sent_at": "2026-11-12T10:07:01+00:00",
+  "stability": "experimental"
+}

@@ -1,0 +1,18 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/**
+ * AlarmTimelineSection Styles
+ *
+ * Chevron rotation transitions with reduced-motion fallback.
+ */
+
+@media (prefers-reduced-motion: no-preference) {
+  .chevron {
+    transition: transform 150ms ease;
+  }
+}
+
+.chevron {
+  /* No transition in reduced-motion mode */
+}

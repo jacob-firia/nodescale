@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+diff --git a/mpy-cross/main.c b/mpy-cross/main.c
+index a89151a1c..edbb2a282 100644
+--- a/mpy-cross/main.c
++++ b/mpy-cross/main.c
+@@ -74,6 +74,10 @@ static void stderr_print_strn(void *env, const char *str, size_t len) {
+ 
+ static const mp_print_t mp_stderr_print = {NULL, stderr_print_strn};
+ 
++static void file_print_strn(void *env, const char *str, size_t len) {
++    fwrite(str, 1, len, (FILE *)env);
++}
++
+ static int compile_and_save(const char *file, const char *output_file, const char *source_file) {
+     nlr_buf_t nlr;
+     if (nlr_push(&nlr) == 0) {
+@@ -121,7 +125,16 @@ static int compile_and_save(const char *file, const char *output_file, const cha
+                 vstr_add_str(&vstr, output_file);
+             }
+ 
+-            mp_raw_code_save_file(&cm, qstr_from_strn(vstr.buf, vstr.len));
++            // Written here rather than by mp_raw_code_save_file(), which takes
++            // the file name as a qstr: a qstr is at most 255 bytes, and an
++            // output path in a deep build folder is longer ("name too long").
++            FILE *out = fopen(vstr_null_terminated_str(&vstr), "wb");
++            if (out == NULL) {
++                mp_raise_OSError_with_filename(errno, vstr_null_terminated_str(&vstr));
++            }
++            mp_print_t out_print = {out, file_print_strn};
++            mp_raw_code_save(&cm, &out_print);
++            fclose(out);
+             vstr_clear(&vstr);
+         }
+ 

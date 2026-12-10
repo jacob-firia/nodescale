@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# slc writes this bootloader's post-build steps, wp2_fg25_boot_app.slpb (the image as
+# .s37, and again with its CRC, which build.sh flashes), from the SDK profile
+# the .slcp names, but only over a file that is already there. The build puts
+# the SDK's profile in its place first (firmware/tools/slc_inputs.py), so no
+# copy of it is kept here.
+[[file]]
+out = "wp2_fg25_boot_app.slpb"
+sdk = "platform_core/platform/common/postbuild_profile/bootloader_series_2.slpb"

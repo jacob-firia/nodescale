@@ -1,0 +1,110 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Every push to main, and every pull request into it, runs the checks CONTRIBUTING.md asks a
+# change to keep passing, in a stock Python image pinned by digest, with tools downloaded at
+# pinned versions and checked against their SHA-256 sums. The token is read-only, every action
+# is pinned to a commit, and nothing here runs with secrets, so a fork's pull request runs it as
+# safely as a push. A branch ruleset can then require this check before a merge.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container:
+      # GCC 14 (trixie): the firmware host tests' AddressSanitizer needs it.
+      image: python:3.12-trixie@sha256:cad37dd20c7cac861af9003af8796d03ea7a998ec1e3a664429740fc9d7d2691
+    defaults:
+      run:
+        shell: bash
+    env:
+      UV_VERSION: 0.6.10
+      UV_SHA256: d58885f055fdb726d12cdd1cc54119432a0e4557c8e8ba04ca1d625058b98832
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      # 22.14.0 or later: its corepack carries npm's current signing keys.
+      NODE_VERSION: 22.14.0
+      NODE_SHA256: 69b09dba5c8dcb05c4e4273a4340db1005abeafe3927efda2bc5b249e80437ec
+      PYTEST_PINS: --with pytest==8.4.2 --with pyyaml==6.0.1 --with jsonschema==4.23.0
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      SKIP_SOURCEMAPS: "1"
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Trust the checkout
+        # The container's user is not the checkout's owner; git would refuse to read it.
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Tools
+        run: |
+          tools=$RUNNER_TEMP/tools; mkdir -p "$tools/bin"; cd "$tools"
+          fetch() { curl -fsSL --retry 3 -o "$3" "$1" && echo "$2  $3" | sha256sum -c -; }
+          fetch "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-x86_64-unknown-linux-gnu.tar.gz" "$UV_SHA256" uv.tgz
+          tar -xzf uv.tgz --strip-components=1 -C bin uv-x86_64-unknown-linux-gnu/uv uv-x86_64-unknown-linux-gnu/uvx
+          fetch "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" "$GITLEAKS_SHA256" gitleaks.tgz
+          tar -xzf gitleaks.tgz -C bin gitleaks
+          fetch "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz" "$NODE_SHA256" node.txz
+          tar -xJf node.txz && ln -sf "$tools/node-v$NODE_VERSION-linux-x64/bin/"* bin/
+          # corepack is a node script: node must be on PATH before it runs.
+          export PATH="$tools/bin:$PATH"
+          corepack enable --install-directory "$tools/bin"
+          echo "$tools/bin" >> "$GITHUB_PATH"
+          uv --version && gitleaks version && node --version && python3 --version && git --version
+          # pnpm from gateway/package.json's packageManager pin, not corepack's newest.
+          cd "$GITHUB_WORKSPACE/gateway" && corepack pnpm --version
+
+      - name: Clean checkout
+        run: |
+          out=$(git status --porcelain --untracked-files=all)
+          [ -z "$out" ] || { echo "$out" | head -20; exit 1; }
+
+      - name: Release checks (licences, versions, the SDK's packages, secrets)
+        run: scripts/check-release
+
+      - name: Release script tests
+        run: uv run --quiet --no-project $PYTEST_PINS python -m pytest -q -p no:cacheprovider scripts/release/tests
+
+      - name: Web install
+        run: cd gateway && corepack pnpm install --frozen-lockfile
+
+      - name: Gateway install
+        run: cd gateway/gateway-server && uv sync --frozen
+
+      - name: Gateway tests
+        run: cd gateway/gateway-server && uv run --frozen pytest -q -p no:cacheprovider
+
+      - name: Web tests
+        run: cd gateway && corepack pnpm test
+
+      - name: Web typecheck
+        run: cd gateway && corepack pnpm typecheck
+
+      - name: Firmware host tests
+        run: make -C firmware/core/tests
+
+      - name: Node Python, bundle tool and SDK tests
+        # The tests finish in well under a minute; a run that outlives this is a hang.
+        timeout-minutes: 15
+        run: uv run --quiet --no-project $PYTEST_PINS --with-requirements firmware/python/tools/requirements.txt python -m pytest -q -p no:cacheprovider firmware/python/tests firmware/python/sdk/tests
+
+      - name: SDK clean-venv acceptance
+        run: python3 firmware/python/sdk/tests/clean_venv_acceptance.py
+
+      - name: The console fetches nothing off the host
+        run: node gateway/scripts/check-external-assets.mjs --self-test && node gateway/scripts/check-external-assets.mjs

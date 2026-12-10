@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# /mcp → the agent host (gateway/apps/agent-host) on the loopback at 8090: an AI assistant's
+# client, with a person's agent key from the console. The agent host checks the key,
+# so its 401 passes through as it is. flush_interval -1 streams its answers (Streamable HTTP
+# may answer with server-sent events) instead of buffering them.
+handle /mcp {
+	reverse_proxy 127.0.0.1:8090 {
+		header_up X-Real-IP {remote_host}
+		flush_interval -1
+	}
+}

@@ -1,0 +1,7 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+@media (prefers-reduced-motion: no-preference) {
+  .bar { transition: background-color 150ms ease; }
+}
+.bar { border-radius: 2px; }

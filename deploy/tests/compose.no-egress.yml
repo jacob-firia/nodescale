@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# A test-only overlay, given after compose.yml and tests/compose.mac-test.yml: the gateway on a
+# Docker network with no route out, and a browser on the same network.
+#
+#   bash deploy/tests/test_no_egress.sh
+#
+# The network is internal (no gateway, no NAT), so nothing on it reaches the internet, and
+# names outside it do not resolve. netns, which holds the namespace gateway-server and caddy
+# share, leaves the Mac overlay's published ports, since an internal network publishes none, and
+# answers to gateway-server on this network, so the console is http://gateway-server:8000. The browser service (profile no-egress) is
+# Playwright's image, pinned by digest, with its Python package (tests/browser.Dockerfile),
+# running tests/no_egress_browser.py: it records
+# every request the console makes, and the test fails on one to any other host.
+
+networks:
+  noegress:
+    internal: true
+    labels:
+      nodescale-test: "1"
+
+services:
+  netns:
+    ports: !reset []
+    networks:
+      noegress:
+        aliases: [gateway-server]
+
+  browser:
+    profiles: [no-egress]
+    image: localhost/nodescale-noegress-browser:1.55.0
+    build:
+      context: ./tests
+      dockerfile: browser.Dockerfile
+      labels:
+        nodescale-test: "1"
+    container_name: ${IT_NAME:?}-browser
+    networks: [noegress]
+    logging:
+      driver: json-file
+    labels:
+      nodescale-test: "1"
+    volumes:
+      - ./tests/no_egress_browser.py:/test/no_egress_browser.py:ro
+      - ./out:/out
+    command: ["python", "/test/no_egress_browser.py", "http://gateway-server:8000", "/out"]

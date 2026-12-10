@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# A stand-in for the docker CLI, for test_update.sh: `docker compose ... config` runs the real
+# compose (so the model, names and hashes are compose's own; it needs no daemon), and the rest
+# is simulated from files in STUB_DIR:
+#
+#   containers/<name>.json  each container, as one `docker container inspect` object
+#   images.tsv              "<ref or id> <id>": what each reference names here
+#   registry.tsv            "<repo@digest> <id>": what `docker pull` can fetch
+#   load.tsv                "<ref> <id>": the tags `docker load` writes
+#   heads.tsv               "<id> <head>": a gateway-server image's migration head, hN or
+#                           bN; it knows h1..hN (or b1..bN), and an `up` moves the database
+#                           forward to it. The b line starts from a baseline of its own and
+#                           shares no revision with the h line, as after a migration cut
+#   db_heads                the database's heads ("" for none)
+#   bad.txt                 ids whose containers never turn healthy
+#   knobs/<name>            pull_fail, load_fail, up_fail, dryrun_extra, backup_fail
+#   calls.log               every call, one per line
+#
+# REAL_DOCKER is the real docker CLI.
+set -uo pipefail
+S="${STUB_DIR:?}"
+echo "$*" >> "$S/calls.log"
+knob() { [ -e "$S/knobs/$1" ]; }
+touch "$S/images.tsv" "$S/registry.tsv" "$S/heads.tsv" "$S/bad.txt"
+[ -f "$S/db_heads" ] || : > "$S/db_heads"
+
+lookup() { # the id a reference or id names, or nothing
+    awk -v r="$1" '$1 == r || $2 == r { id = $2 } END { if (id != "") print id }' "$S/images.tsv"
+}
+set_ref() { # set_ref <ref> <id>; the image the ref named stays, under its id
+    awk -v r="$1" '$1 == r && $1 != $2 { print $2, $2 } $1 != r' "$S/images.tsv" > "$S/images.tsv.new"
+    echo "$1 $2" >> "$S/images.tsv.new"
+    mv "$S/images.tsv.new" "$S/images.tsv"
+}
+head_of() { awk -v i="$1" '$1 == i { print $2 }' "$S/heads.tsv"; }
+knows() { # knows <image head> <head>: the image has that revision (same line, not later)
+    [ "${1%%[0-9]*}" = "${2%%[0-9]*}" ] && [ "${2#[a-z]}" -le "${1#[a-z]}" ]
+}
+
+# A gateway-server stand-in image's database helper (PY_HELPER's commands).
+helper() { # helper <image id or ""> <cmd> <arg>
+    local id="$1" cmd="$2" arg="$3" head h ok=1
+    case "$cmd" in
+        heads) cat "$S/db_heads" ;;
+        target)
+            head="$(head_of "$id")"
+            head="${head:-h1}"
+            for h in $arg; do knows "$head" "$h" || ok=0; done
+            echo "HEADS=$head"
+            echo "KNOWN=$ok"
+            ;;
+        backup)
+            knob backup_fail && { echo "backup failed" >&2; return 1; }
+            if [ -z "$(cat "$S/db_heads")" ]; then echo "HEADS=" >&2; echo "BYTES=0" >&2; return 0; fi
+            local body
+            body="$(printf 'SQLite format 3\\000heads=%s' "$(cat "$S/db_heads")")"
+            printf "$body"
+            echo "HEADS=$(cat "$S/db_heads")" >&2
+            echo "BYTES=$(printf "$body" | wc -c | tr -d ' ')" >&2
+            ;;
+        restore)
+            cat > "$S/restored.bin"
+            if [ -s "$S/restored.bin" ]; then
+                tr -d '\000' < "$S/restored.bin" | sed -n 's/.*heads=//p' > "$S/db_heads"
+            else
+                : > "$S/db_heads"
+            fi
+            ;;
+        *) echo "stub helper: $cmd?" >&2; return 99 ;;
+    esac
+}
+
+# The arguments before compose's subcommand, so `config` can be run with them for real.
+compose() {
+    local pre=() sub
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            config | up | ps | logs | exec) sub="$1"; shift; break ;;
+            *) pre+=("$1"); shift ;;
+        esac
+    done
+    case "$sub" in
+        config) exec "$REAL_DOCKER" compose "${pre[@]}" config "$@" ;;
+        ps | logs) exit 0 ;;
+        exec) [ "${*: -1}" = new ] && echo ABCD-EFGH-JKMN; exit 0 ;;
+    esac
+    local dry=0 svc="" a
+    for a in "$@"; do
+        case "$a" in --dry-run) dry=1 ;; -*) ;; *) svc="$a" ;; esac
+    done
+    local json ctr project image id
+    json="$("$REAL_DOCKER" compose "${pre[@]}" config --format json)" || exit 1
+    ctr="$(jq -r --arg s "$svc" '.services[$s].container_name // "\(.name)-\($s)-1"' <<< "$json")"
+    project="$(jq -r .name <<< "$json")"
+    if [ "$dry" = 1 ]; then
+        echo " DRY-RUN MODE -  Container $ctr  Recreate"
+        knob dryrun_extra && echo " DRY-RUN MODE -  Container gateway-server  Recreate"
+        exit 0
+    fi
+    knob up_fail && { echo "up failed" >&2; exit 1; }
+    image="$(jq -r --arg s "$svc" '.services[$s].image' <<< "$json")"
+    id="$(lookup "$image")"
+    [ -n "$id" ] || { echo "Error response from daemon: No such image: $image" >&2; exit 1; }
+    local tmp hash health=healthy
+    tmp="$(mktemp -d)"
+    printf '%s' "$json" > "$tmp/resolved.json"
+    hash="$("$REAL_DOCKER" compose --ansi never --project-directory "$tmp" -f "$tmp/resolved.json" config --hash "$svc" | awk '{ print $2 }')"
+    rm -rf "$tmp"
+    grep -qxF "$id" "$S/bad.txt" && health=unhealthy
+    mkdir -p "$S/containers"
+    jq -n --arg n "$ctr" --arg img "$image" --arg id "$id" --arg h "$hash" --arg p "$project" --arg s "$svc" --arg health "$health" '
+        {Name: "/\($n)", Image: $id, RestartCount: 0,
+         Config: {Image: $img, Labels: {"com.docker.compose.config-hash": $h,
+                  "com.docker.compose.project": $p, "com.docker.compose.service": $s}},
+         State: {Running: true, Restarting: false, Health: {Status: $health}}}' > "$S/containers/$ctr.json"
+    if [ "$svc" = gateway-server ]; then
+        local head
+        head="$(head_of "$id")"
+        if [ -n "$head" ] && { [ -z "$(cat "$S/db_heads")" ] || knows "$head" "$(cat "$S/db_heads")"; }; then
+            echo "$head" > "$S/db_heads"
+        fi
+    fi
+    exit 0
+}
+
+case "${1:-}" in
+    compose) shift; compose "$@" ;;
+    info)
+        case "$*" in
+            *DockerRootDir*) echo "$S" ;;
+            *Architecture*) echo "${STUB_ARCH:-x86_64}" ;;
+        esac ;;
+    container)
+        [ "$2" = inspect ] || exit 99
+        name="${*: -1}"
+        [ -f "$S/containers/$name.json" ] || { echo "Error: No such container: $name" >&2; exit 1; }
+        case "$*" in
+            *State.Running*) jq -r .State.Running "$S/containers/$name.json" ;;
+            *) jq -s . "$S/containers/$name.json" ;;
+        esac ;;
+    image)
+        [ "$2" = inspect ] || exit 99
+        ref="${*: -1}"
+        id="$(lookup "$ref")"
+        [ -n "$id" ] || { echo "Error: No such image: $ref" >&2; exit 1; }
+        case "$*" in
+            *RepoDigests*) awk -v i="$id" '$2 == i { print $1 }' "$S/registry.tsv" ;;
+            *) echo "$id" ;;
+        esac ;;
+    pull)
+        knob pull_fail && { echo "pull failed" >&2; exit 1; }
+        ref="${*: -1}"
+        id="$(awk -v r="$ref" '$1 == r { print $2 }' "$S/registry.tsv")"
+        [ -n "$id" ] || { echo "manifest unknown: $ref" >&2; exit 1; }
+        set_ref "$ref" "$id"
+        echo "$ref" ;;
+    load)
+        knob load_fail && { echo "load failed" >&2; exit 1; }
+        while read -r ref id; do [ -n "$ref" ] && set_ref "$ref" "$id"; done < "$S/load.tsv"
+        while read -r ref id; do [ -n "$ref" ] && set_ref "$id" "$id"; done < "$S/load.tsv" ;;
+    tag)
+        id="$(lookup "$2")"
+        [ -n "$id" ] || exit 1
+        set_ref "$3" "$id" ;;
+    exec)
+        # exec -i <ctr> python -c <prog> <cmd> <db>
+        ctr="$3"
+        id="$(jq -r .Image "$S/containers/$ctr.json")"
+        helper "$id" "$7" "${8:-}" ;;
+    run)
+        # run --rm -i --network none --entrypoint python [-v <mount>] <image> -c <prog> <cmd> <arg>
+        args=("$@")
+        for i in "${!args[@]}"; do
+            if [ "${args[$i]}" = -c ]; then
+                image="${args[$((i - 1))]}" cmd="${args[$((i + 2))]}" arg="${args[$((i + 3))]:-}"
+                break
+            fi
+        done
+        helper "$(lookup "$image")" "$cmd" "$arg" ;;
+    stop | rm) exit 0 ;;
+    *) echo "stub docker: unexpected call: $*" >&2; exit 99 ;;
+esac

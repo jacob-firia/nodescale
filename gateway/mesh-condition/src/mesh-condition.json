@@ -1,0 +1,6 @@
+{
+  "healthyAboveShare": 0.9,
+  "fairAboveShare": 0.6,
+  "resetsUnstable24h": 3,
+  "stallResetCycles": 5
+}

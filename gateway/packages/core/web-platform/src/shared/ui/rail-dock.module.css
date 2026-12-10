@@ -1,0 +1,58 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.dock {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 3px 2px 3px 0;
+  min-height: 48px;
+  box-sizing: border-box;
+  border: 1px solid var(--ct-color-border-panel);
+  border-radius: var(--mantine-radius-sm);
+  background-color: var(--ct-color-surface-panel);
+}
+
+/* The phone's drawer: a taller dock for the 44 px theme control. */
+.dock[data-rail-dock='drawer'] {
+  padding: 3px 6px 3px 0;
+  min-height: 52px;
+}
+
+/* A rule, so it is drawn as a border in the border colour, as every other rule is. */
+.hairline {
+  width: 0;
+  align-self: stretch;
+  margin: 10px 8px 10px 4px;
+  border-left: 1px solid var(--ct-color-border-panel);
+  flex-shrink: 0;
+}
+
+.gap {
+  width: 8px;
+  flex-shrink: 0;
+}
+
+.uprightFrame {
+  display: flex;
+  justify-content: center;
+}
+
+.upright {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 8px;
+  border: 1px solid var(--ct-color-border-panel);
+  border-radius: var(--mantine-radius-sm);
+  background-color: var(--ct-color-surface-panel);
+}
+
+.upright .hairline {
+  width: auto;
+  height: 0;
+  margin: 0 6px 4px;
+  border-left: 0;
+  border-top: 1px solid var(--ct-color-border-panel);
+}

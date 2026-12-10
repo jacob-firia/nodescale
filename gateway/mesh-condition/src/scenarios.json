@@ -1,0 +1,618 @@
+[
+  {
+    "name": "every row answering",
+    "inputs": {
+      "registered": 100,
+      "online": 100,
+      "expected_down": 0,
+      "poll_success_pct": 99.5,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 0,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "ok",
+      "headline": "All 100 devices reachable.",
+      "detail": null,
+      "action": null
+    }
+  },
+  {
+    "name": "91 of 100 answering is above the healthy line",
+    "inputs": {
+      "registered": 100,
+      "online": 91,
+      "expected_down": 0,
+      "poll_success_pct": 91.0,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 0,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "ok",
+      "headline": "9 of 100 devices are not answering.",
+      "detail": null,
+      "action": null
+    }
+  },
+  {
+    "name": "exactly 90 of 100 falls to fair",
+    "inputs": {
+      "registered": 100,
+      "online": 90,
+      "expected_down": 0,
+      "poll_success_pct": 90.0,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 0,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "fair",
+      "headline": "10 of 100 devices are not answering.",
+      "detail": null,
+      "action": null
+    }
+  },
+  {
+    "name": "61 of 100 answering is above the fair line",
+    "inputs": {
+      "registered": 100,
+      "online": 61,
+      "expected_down": 0,
+      "poll_success_pct": 61.0,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 0,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "fair",
+      "headline": "39 of 100 devices are not answering.",
+      "detail": null,
+      "action": null
+    }
+  },
+  {
+    "name": "exactly 60 of 100 falls to degraded",
+    "inputs": {
+      "registered": 100,
+      "online": 60,
+      "expected_down": 0,
+      "poll_success_pct": 60.0,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 0,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "degraded",
+      "headline": "40 of 100 devices are not answering.",
+      "detail": null,
+      "action": null
+    }
+  },
+  {
+    "name": "expected-down rows leave the denominator (86 of 92 active)",
+    "inputs": {
+      "registered": 102,
+      "online": 86,
+      "expected_down": 10,
+      "poll_success_pct": 93.5,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 0,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "ok",
+      "headline": "6 of 102 devices are not answering.",
+      "detail": null,
+      "action": null
+    }
+  },
+  {
+    "name": "expected-down rows only: every active row answering",
+    "inputs": {
+      "registered": 48,
+      "online": 45,
+      "expected_down": 3,
+      "poll_success_pct": 99.5,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 0,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "ok",
+      "headline": "All 45 active devices reachable.",
+      "detail": null,
+      "action": null
+    }
+  },
+  {
+    "name": "no rows registered is unknown",
+    "inputs": {
+      "registered": 0,
+      "online": 0,
+      "expected_down": 0,
+      "poll_success_pct": null,
+      "poller_health": "unknown",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 0,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "unknown",
+      "headline": "No nodes have registered with this gateway yet.",
+      "detail": null,
+      "action": "Confirm the border router is running and nodes are powered."
+    }
+  },
+  {
+    "name": "no route to the mesh outranks a silent mesh",
+    "inputs": {
+      "registered": 100,
+      "online": 0,
+      "expected_down": 0,
+      "poll_success_pct": 40.0,
+      "poller_health": "down",
+      "no_route_to_mesh": true,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 0,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "down",
+      "headline": "The gateway has no route to the mesh: every node polled failed with no route to host.",
+      "detail": "Nothing is being monitored while this persists, and rebuilding the gateway's socket will not help.",
+      "action": "Check the radio co-processor and the border router (wsbrd): the mesh interface or its route is gone."
+    }
+  },
+  {
+    "name": "no route to the mesh outranks a TX wedge",
+    "inputs": {
+      "registered": 100,
+      "online": 100,
+      "expected_down": 0,
+      "poll_success_pct": 99.5,
+      "poller_health": "ok",
+      "no_route_to_mesh": true,
+      "tx_wedge_active": true,
+      "reset_in_progress": false,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 0,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "down",
+      "headline": "The gateway has no route to the mesh: every node polled failed with no route to host.",
+      "detail": "Nothing is being monitored while this persists, and rebuilding the gateway's socket will not help.",
+      "action": "Check the radio co-processor and the border router (wsbrd): the mesh interface or its route is gone."
+    }
+  },
+  {
+    "name": "no rows registered outranks a TX wedge",
+    "inputs": {
+      "registered": 0,
+      "online": 0,
+      "expected_down": 0,
+      "poll_success_pct": null,
+      "poller_health": "unknown",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": true,
+      "reset_in_progress": false,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 5000,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "unknown",
+      "headline": "No nodes have registered with this gateway yet.",
+      "detail": null,
+      "action": "Confirm the border router is running and nodes are powered."
+    }
+  },
+  {
+    "name": "poller down",
+    "inputs": {
+      "registered": 100,
+      "online": 40,
+      "expected_down": 0,
+      "poll_success_pct": 0.0,
+      "poller_health": "down",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 0,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "down",
+      "headline": "No node has answered a poll — all 100 devices are silent.",
+      "detail": "Nothing is being monitored while this persists.",
+      "action": "Check the border router, the antenna feed, and site power."
+    }
+  },
+  {
+    "name": "nobody answering after the first poll is down",
+    "inputs": {
+      "registered": 100,
+      "online": 0,
+      "expected_down": 0,
+      "poll_success_pct": 0.0,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 0,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "down",
+      "headline": "No node has answered a poll — all 100 devices are silent.",
+      "detail": "Nothing is being monitored while this persists.",
+      "action": "Check the border router, the antenna feed, and site power."
+    }
+  },
+  {
+    "name": "nobody answering before the first poll grades the share",
+    "inputs": {
+      "registered": 100,
+      "online": 0,
+      "expected_down": 0,
+      "poll_success_pct": null,
+      "poller_health": "unknown",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 0,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "degraded",
+      "headline": "100 of 100 devices are not answering.",
+      "detail": null,
+      "action": null
+    }
+  },
+  {
+    "name": "poller down outranks a reset in progress",
+    "inputs": {
+      "registered": 100,
+      "online": 40,
+      "expected_down": 0,
+      "poll_success_pct": 0.0,
+      "poller_health": "down",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": true,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 0,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "down",
+      "headline": "No node has answered a poll — all 100 devices are silent.",
+      "detail": "Nothing is being monitored while this persists.",
+      "action": "Check the border router, the antenna feed, and site power."
+    }
+  },
+  {
+    "name": "reset in progress",
+    "inputs": {
+      "registered": 100,
+      "online": 100,
+      "expected_down": 0,
+      "poll_success_pct": 99.5,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": true,
+      "reset_count_24h": 1,
+      "reset_downtime_ms_24h": 4000,
+      "last_reset_trigger": "recvq_stall"
+    },
+    "expected": {
+      "verdict": "unstable",
+      "headline": "The gateway is rebuilding its mesh transport right now.",
+      "detail": "Polls will resume within a few seconds.",
+      "action": null
+    }
+  },
+  {
+    "name": "three resets with under 90 s lost",
+    "inputs": {
+      "registered": 100,
+      "online": 100,
+      "expected_down": 0,
+      "poll_success_pct": 99.5,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 3,
+      "reset_downtime_ms_24h": 45000,
+      "last_reset_trigger": "recvq_stall"
+    },
+    "expected": {
+      "verdict": "unstable",
+      "headline": "The mesh transport keeps restarting itself — 3 transport resets in 24h — about one every 480 min.",
+      "detail": "Most recently, the gateway's socket reader stopped draining, so the mesh transport was rebuilt. That is about 45s of polling lost in 24h — the fleet recovers on its own, but the cause is not fixed.",
+      "action": "Check the RCP module and the wsbrd container."
+    }
+  },
+  {
+    "name": "four resets with over 90 s lost",
+    "inputs": {
+      "registered": 100,
+      "online": 97,
+      "expected_down": 0,
+      "poll_success_pct": 99.5,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 4,
+      "reset_downtime_ms_24h": 300000,
+      "last_reset_trigger": "recvq_stall"
+    },
+    "expected": {
+      "verdict": "unstable",
+      "headline": "The mesh transport keeps restarting itself — 4 transport resets in 24h — about one every 360 min.",
+      "detail": "Most recently, the gateway's socket reader stopped draining, so the mesh transport was rebuilt. That is about 5 min of polling lost in 24h — the fleet recovers on its own, but the cause is not fixed.",
+      "action": "Check the RCP module and the wsbrd container."
+    }
+  },
+  {
+    "name": "three resets with no downtime recorded",
+    "inputs": {
+      "registered": 100,
+      "online": 100,
+      "expected_down": 0,
+      "poll_success_pct": 99.5,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 3,
+      "reset_downtime_ms_24h": 0,
+      "last_reset_trigger": "recvq_growth"
+    },
+    "expected": {
+      "verdict": "unstable",
+      "headline": "The mesh transport keeps restarting itself — 3 transport resets in 24h — about one every 480 min.",
+      "detail": "Most recently, a node's transport error left the gateway's socket reader stalled, so the mesh transport was rebuilt.",
+      "action": "Check the RCP module and the wsbrd container."
+    }
+  },
+  {
+    "name": "repeated resets outrank a degraded share",
+    "inputs": {
+      "registered": 100,
+      "online": 50,
+      "expected_down": 0,
+      "poll_success_pct": 50.0,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 3,
+      "reset_downtime_ms_24h": 2500,
+      "last_reset_trigger": "recvq_stall"
+    },
+    "expected": {
+      "verdict": "unstable",
+      "headline": "The mesh transport keeps restarting itself — 3 transport resets in 24h — about one every 480 min.",
+      "detail": "Most recently, the gateway's socket reader stopped draining, so the mesh transport was rebuilt. That is about 2s of polling lost in 24h — the fleet recovers on its own, but the cause is not fixed.",
+      "action": "Check the RCP module and the wsbrd container."
+    }
+  },
+  {
+    "name": "three resets after a reader stall from receive-queue growth",
+    "inputs": {
+      "registered": 100,
+      "online": 99,
+      "expected_down": 0,
+      "poll_success_pct": 99.5,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 3,
+      "reset_downtime_ms_24h": 30000,
+      "last_reset_trigger": "recvq_growth"
+    },
+    "expected": {
+      "verdict": "unstable",
+      "headline": "The mesh transport keeps restarting itself — 3 transport resets in 24h — about one every 480 min.",
+      "detail": "Most recently, a node's transport error left the gateway's socket reader stalled, so the mesh transport was rebuilt. That is about 30s of polling lost in 24h — the fleet recovers on its own, but the cause is not fixed.",
+      "action": "Check the RCP module and the wsbrd container."
+    }
+  },
+  {
+    "name": "an unrecognised trigger reads as an unrecorded reason",
+    "inputs": {
+      "registered": 100,
+      "online": 100,
+      "expected_down": 0,
+      "poll_success_pct": 99.5,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 5,
+      "reset_downtime_ms_24h": 600000,
+      "last_reset_trigger": "some_future_trigger"
+    },
+    "expected": {
+      "verdict": "unstable",
+      "headline": "The mesh transport keeps restarting itself — 5 transport resets in 24h — about one every 288 min.",
+      "detail": "Most recently, the gateway rebuilt its mesh transport for an unrecorded reason. That is about 10 min of polling lost in 24h — the fleet recovers on its own, but the cause is not fixed.",
+      "action": "Watch for a repeat; check the gateway logs if it recurs."
+    }
+  },
+  {
+    "name": "reset rate and downtime round halves to even",
+    "inputs": {
+      "registered": 100,
+      "online": 100,
+      "expected_down": 0,
+      "poll_success_pct": 99.5,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 64,
+      "reset_downtime_ms_24h": 150000,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "unstable",
+      "headline": "The mesh transport keeps restarting itself — 64 transport resets in 24h — about one every 22 min.",
+      "detail": "Most recently, the gateway rebuilt its mesh transport for an unrecorded reason. That is about 2 min of polling lost in 24h — the fleet recovers on its own, but the cause is not fixed.",
+      "action": "Watch for a repeat; check the gateway logs if it recurs."
+    }
+  },
+  {
+    "name": "one reset is not unstable",
+    "inputs": {
+      "registered": 100,
+      "online": 100,
+      "expected_down": 0,
+      "poll_success_pct": 99.5,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 1,
+      "reset_downtime_ms_24h": 6000,
+      "last_reset_trigger": "recvq_growth"
+    },
+    "expected": {
+      "verdict": "ok",
+      "headline": "All 100 devices reachable.",
+      "detail": null,
+      "action": null
+    }
+  },
+  {
+    "name": "two resets are not unstable",
+    "inputs": {
+      "registered": 100,
+      "online": 95,
+      "expected_down": 0,
+      "poll_success_pct": 99.5,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": false,
+      "reset_in_progress": false,
+      "reset_count_24h": 2,
+      "reset_downtime_ms_24h": 9000,
+      "last_reset_trigger": "recvq_stall"
+    },
+    "expected": {
+      "verdict": "ok",
+      "headline": "5 of 100 devices are not answering.",
+      "detail": null,
+      "action": null
+    }
+  },
+  {
+    "name": "TX wedge with downtime",
+    "inputs": {
+      "registered": 100,
+      "online": 100,
+      "expected_down": 0,
+      "poll_success_pct": 99.5,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": true,
+      "reset_in_progress": false,
+      "reset_count_24h": 2,
+      "reset_downtime_ms_24h": 12500,
+      "last_reset_trigger": "recvq_stall"
+    },
+    "expected": {
+      "verdict": "down",
+      "headline": "The border router has stopped transmitting — the mesh cannot recover on its own.",
+      "detail": "about 12s of polling lost in 24h",
+      "action": "Restart the border router (wsbrd). A context reset will not clear a TX wedge."
+    }
+  },
+  {
+    "name": "TX wedge with no downtime",
+    "inputs": {
+      "registered": 100,
+      "online": 100,
+      "expected_down": 0,
+      "poll_success_pct": 99.5,
+      "poller_health": "ok",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": true,
+      "reset_in_progress": false,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 0,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "down",
+      "headline": "The border router has stopped transmitting — the mesh cannot recover on its own.",
+      "detail": null,
+      "action": "Restart the border router (wsbrd). A context reset will not clear a TX wedge."
+    }
+  },
+  {
+    "name": "TX wedge outranks a silent fleet",
+    "inputs": {
+      "registered": 100,
+      "online": 0,
+      "expected_down": 0,
+      "poll_success_pct": 0.0,
+      "poller_health": "down",
+      "no_route_to_mesh": false,
+      "tx_wedge_active": true,
+      "reset_in_progress": false,
+      "reset_count_24h": 0,
+      "reset_downtime_ms_24h": 90000,
+      "last_reset_trigger": null
+    },
+    "expected": {
+      "verdict": "down",
+      "headline": "The border router has stopped transmitting — the mesh cannot recover on its own.",
+      "detail": "about 2 min of polling lost in 24h",
+      "action": "Restart the border router (wsbrd). A context reset will not clear a TX wedge."
+    }
+  }
+]

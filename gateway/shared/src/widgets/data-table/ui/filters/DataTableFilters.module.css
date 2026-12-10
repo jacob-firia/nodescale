@@ -1,0 +1,25 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.searchPanel {
+  display: grid;
+  grid-template-rows: 0fr;
+  padding-top: 0;
+  transition: grid-template-rows 200ms ease, padding-top 200ms ease;
+}
+
+.searchPanelOpen {
+  grid-template-rows: 1fr;
+  padding-top: var(--mantine-spacing-sm);
+}
+
+.searchPanel > * {
+  overflow: hidden;
+  min-height: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .searchPanel {
+    transition: none;
+  }
+}

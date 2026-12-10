@@ -1,0 +1,6 @@
+<!-- SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="12.25 6 81.75 88" role="img" aria-label="NodeScale">
+  <title>NodeScale</title>
+  <path d="M30.34 43.1L15.5 15.5L45.17 15.5L30.34 43.1" fill="none" stroke="#1D87F4" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M30.34 15.5L30.34 84.5" fill="none" stroke="#1D87F4" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M45.17 15.5L84.5 84.5L84.5 15.5" fill="none" stroke="#1D87F4" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="30.34" cy="84.5" r="9.5" fill="#1D87F4"/><circle cx="84.5" cy="84.5" r="9.5" fill="#1D87F4"/><circle cx="84.5" cy="15.5" r="9.5" fill="#1D87F4"/>
+</svg>

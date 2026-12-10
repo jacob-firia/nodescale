@@ -1,0 +1,245 @@
+// SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+// SPDX-License-Identifier: Apache-2.0
+
+/* A new core on trial, and the previous one put back (fw_trial.h). */
+
+#include "fw_trial.h"
+
+#include <string.h>
+
+#include "fw_slot.h"
+
+static void set_state(fw_trial_t *t, fw_trial_state_t state)
+{
+  t->rec.state = (uint8_t)state;
+  t->dirty = true;
+}
+
+static void clear(fw_trial_t *t)
+{
+  memset(&t->rec, 0, sizeof t->rec);
+  set_state(t, FW_TRIAL_NONE);
+}
+
+static bool reverting(const fw_trial_t *t)
+{
+  return t->rec.state == FW_TRIAL_REVERTING || t->rec.state == FW_TRIAL_AWAITING;
+}
+
+// An awaiting node's boots per fetch made at once after boot: 1 at first,
+// doubling with each failure past the ones that made it wait, up to 64.
+static uint8_t boots_between(uint8_t fails)
+{
+  uint8_t over = fails > FW_TRIAL_FETCH_FAILS ? (uint8_t)(fails - FW_TRIAL_FETCH_FAILS) : 0;
+  return (uint8_t)(1u << (over < 6 ? over : 6));
+}
+
+uint32_t fw_trial_backoff_ms(uint8_t fails)
+{
+  uint32_t ms = FW_TRIAL_BACKOFF_MS;
+  for (uint8_t i = 0; i < fails && ms < FW_TRIAL_BACKOFF_MAX_MS; i++) {
+    ms *= 2u;
+  }
+  return ms < FW_TRIAL_BACKOFF_MAX_MS ? ms : FW_TRIAL_BACKOFF_MAX_MS;
+}
+
+void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running)
+{
+  memset(t, 0, sizeof *t);
+  if (saved == NULL) {
+    return;
+  }
+  if (saved->magic != FW_TRIAL_MAGIC || saved->state == FW_TRIAL_NONE || saved->state >= FW_TRIAL_STATE_COUNT) {
+    clear(t);  // a record from another layout, or a torn one: nothing to act on
+    return;
+  }
+  t->rec = *saved;
+  // A boot's first fetch starts as soon as it can: a core that crashes soon
+  // after boot must still get a whole fetch in. Within a boot the backoff
+  // spaces fetches; across the boots of an awaiting node, a fetch is made on
+  // one boot in 1, 2, 4 ... up to 64 (boots_between()).
+  t->next_fetch_ms = 0;
+
+  bool on_new = fw_version_eq(running, t->rec.new_version);
+  bool on_prev = fw_version_eq(running, t->rec.prev_version);
+  switch ((fw_trial_state_t)t->rec.state) {
+    case FW_TRIAL_ON_TRIAL:
+      if (!on_new) {
+        clear(t);  // the new core never ran (its install failed), or another was flashed
+        return;
+      }
+      if (t->rec.boots < UINT8_MAX) {
+        t->rec.boots++;
+      }
+      if (t->rec.boots > FW_TRIAL_MAX_BOOTS) {
+        t->rec.fetch_fails = 0;
+        set_state(t, FW_TRIAL_REVERTING);
+      } else {
+        t->dirty = true;
+      }
+      return;
+    case FW_TRIAL_REVERTING:
+    case FW_TRIAL_AWAITING:
+      if (on_prev) {
+        t->rec.boots = 0;
+        t->rec.fetch_fails = 0;
+        set_state(t, FW_TRIAL_REVERTED);
+      } else if (!on_new) {
+        clear(t);
+      } else if (t->rec.state == FW_TRIAL_REVERTING && t->rec.fetch_fails >= FW_TRIAL_FETCH_FAILS) {
+        t->rec.boots = 0;
+        set_state(t, FW_TRIAL_AWAITING);  // its fetches were cut short by resets
+      } else if (t->rec.state == FW_TRIAL_AWAITING) {
+        if (t->rec.boots < UINT8_MAX) {
+          t->rec.boots++;  // boots since its last fetch
+        }
+        t->dirty = true;
+        if (t->rec.boots < boots_between(t->rec.fetch_fails)) {
+          t->next_fetch_ms = fw_trial_backoff_ms(t->rec.fetch_fails);
+        }
+      }
+      // On the new core still: no boot is counted, so the trial never resets the node.
+      return;
+    case FW_TRIAL_REVERTED:
+      if (!on_prev) {
+        clear(t);
+      }
+      return;
+    default:
+      clear(t);
+      return;
+  }
+}
+
+void fw_trial_commit(fw_trial_t *t, float version, float running)
+{
+  if (reverting(t) && fw_version_eq(version, t->rec.prev_version)) {
+    return;  // the revert's own install: its record stands until the previous core runs
+  }
+  if (t->rec.state == FW_TRIAL_ON_TRIAL) {
+    // A core on trial that commits another keeps the last good one as the previous.
+    t->rec.new_version = version;
+    t->rec.boots = 0;
+    t->rec.fetch_fails = 0;
+    t->dirty = true;
+    return;
+  }
+  if (running <= 0.0f || fw_version_eq(version, running)) {
+    if (t->rec.state != FW_TRIAL_NONE) {
+      clear(t);
+    }
+    return;  // no previous core to name, or nothing would change
+  }
+  memset(&t->rec, 0, sizeof t->rec);
+  t->rec.magic = FW_TRIAL_MAGIC;
+  t->rec.new_version = version;
+  t->rec.prev_version = running;
+  set_state(t, FW_TRIAL_ON_TRIAL);
+}
+
+void fw_trial_confirm(fw_trial_t *t)
+{
+  // A late confirm also cancels a revert: a core that reaches the gateway is good.
+  if (t->rec.state == FW_TRIAL_ON_TRIAL || reverting(t)) {
+    clear(t);
+  }
+}
+
+fw_trial_do_t fw_trial_next(fw_trial_t *t, uint32_t now_ms, bool can_fetch, bool prev_armed)
+{
+  if (t->dirty) {
+    return FW_TRIAL_DO_SAVE;
+  }
+  if (t->rec.state == FW_TRIAL_ON_TRIAL && now_ms >= FW_TRIAL_WINDOW_MS) {
+    t->rec.fetch_fails = 0;
+    set_state(t, FW_TRIAL_REVERTING);
+    return FW_TRIAL_DO_SAVE;
+  }
+  if (!reverting(t)) {
+    return FW_TRIAL_DO_NOTHING;
+  }
+  if (prev_armed && !t->fetching) {
+    return FW_TRIAL_DO_INSTALL;
+  }
+  if (t->fetch_counted) {
+    // The attempt is in NVM before it starts, so one a reset cuts short still counts.
+    t->fetch_counted = false;
+    t->fetching = true;
+    t->fetches++;
+    return FW_TRIAL_DO_FETCH;
+  }
+  if (!t->fetching && can_fetch && now_ms >= t->next_fetch_ms) {
+    if (t->rec.fetch_fails < UINT8_MAX) {
+      t->rec.fetch_fails++;
+    }
+    if (t->rec.state == FW_TRIAL_AWAITING) {
+      t->rec.boots = 0;
+    }
+    t->fetch_counted = true;
+    t->dirty = true;
+    return FW_TRIAL_DO_SAVE;
+  }
+  return FW_TRIAL_DO_NOTHING;
+}
+
+void fw_trial_saved(fw_trial_t *t)
+{
+  t->dirty = false;
+}
+
+void fw_trial_fetched(fw_trial_t *t, bool ok, uint32_t now_ms)
+{
+  if (!t->fetching) {
+    return;
+  }
+  t->fetching = false;
+  if (!reverting(t)) {
+    return;  // confirmed while it ran
+  }
+  if (ok) {
+    // The slot now holds it armed (prev_armed); should it not, wait a backoff before the next.
+    t->next_fetch_ms = now_ms + fw_trial_backoff_ms(0);
+    return;
+  }
+  // Counted when it started; the next waits the backoff that count has earned.
+  t->next_fetch_ms = now_ms + fw_trial_backoff_ms(t->rec.fetch_fails);
+  if (t->rec.state == FW_TRIAL_REVERTING && t->rec.fetch_fails >= FW_TRIAL_FETCH_FAILS) {
+    t->rec.boots = 0;
+    set_state(t, FW_TRIAL_AWAITING);
+  }
+}
+
+bool fw_trial_owns_goal(fw_trial_t *t, float goal)
+{
+  if (reverting(t)) {
+    return true;
+  }
+  if (t->rec.state != FW_TRIAL_REVERTED) {
+    return false;
+  }
+  if (goal == 0.0f || fw_version_eq(goal, t->rec.new_version) || fw_version_eq(-goal, t->rec.new_version)) {
+    return true;  // refused while the goal names the version that was reverted
+  }
+  clear(t);  // a goal for another version: the operator has moved on
+  return false;
+}
+
+fw_trial_report_t fw_trial_report(const fw_trial_t *t)
+{
+  switch ((fw_trial_state_t)t->rec.state) {
+    case FW_TRIAL_REVERTED:
+      return FW_TRIAL_REPORT_REVERTED;
+    case FW_TRIAL_AWAITING:
+      return FW_TRIAL_REPORT_REVERT_PENDING;
+    default:
+      return FW_TRIAL_REPORT_NONE;
+  }
+}
+
+const char *fw_trial_state_name(fw_trial_state_t state)
+{
+  static const char *const names[FW_TRIAL_STATE_COUNT] = {
+      "none", "on-trial", "reverting", "awaiting-previous", "reverted",
+  };
+  return state < FW_TRIAL_STATE_COUNT ? names[state] : "?";
+}

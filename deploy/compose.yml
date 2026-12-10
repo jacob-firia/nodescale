@@ -1,0 +1,244 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# The gateway's services, for Docker Compose. An installer copies this file, with a .env made
+# from .env.example, into the gateway's install folder and runs `docker compose up -d` there.
+#
+#   gateway-server   the gateway server and its console, on the loopback at 8080
+#   caddy            the reverse proxy on :8000, with the maintenance page while gateway-server is down
+#   docker-proxy     the narrow Docker API gateway-server drives the radio containers through, on the loopback
+#   wisun-br         the Wi-SUN border router            } only under the `radio` profile
+#   tftpd-hpa        firmware images for nodes over TFTP } (COMPOSE_PROFILES=radio in .env)
+#
+# Without the radio profile the gateway runs the reference application's mock fleet.
+#
+# Every service shares the host's network (`network_mode: host`), so the services find one
+# another on 127.0.0.1, wisun-br's tunnel interface is the host's, and nodes on the mesh reach
+# gateway-server's mesh ports and TFTP directly. Only caddy listens beyond the loopback.
+#
+# Images. Each service reads its whole image reference from its own variable, and falls back to
+# <registry>/<image>:<tag>, where the registry is REGISTRY, or `localhost` when it is unset:
+# what deploy/build-images.sh names a local build. An unqualified name would be Docker Hub's
+# (`caddy` is Caddy's own image), so there is always a registry part. A <SVC>_DIGEST appended
+# to the fallback pins the image by digest.
+#
+#   service         pin variable           fallback (each + its <SVC>_DIGEST)
+#   wisun-br        WISUN_BR_IMAGE         <registry>/wisun-br:${WSBRD_TAG:-latest}
+#   gateway-server  GATEWAY_SERVER_IMAGE   <registry>/gateway-server:${GATEWAY_TAG:-latest}
+#   caddy           CADDY_IMAGE            <registry>/caddy:latest
+#   tftpd-hpa       TFTPD_IMAGE            <registry>/tftpd-hpa:latest
+#
+# A deployment adds services, mounts and routes in an overlay file of its own, given after this
+# one (`docker compose -f compose.yml -f overlay.yml`), and extra Caddy routes in
+# /etc/caddy/routes.d/ (see caddy/Caddyfile). A radio's serial device is the overlay's too: see
+# wisun-br below. tls/compose.tls.yml serves HTTPS with the owner's certificate.
+#
+#   docker compose up -d
+#   docker compose logs -f gateway-server
+
+services:
+  wisun-br:
+    profiles: [radio]
+    # wsbrd has its own tag, WSBRD_TAG, so one gateway's border router can move to a new build,
+    # and back, without moving the gateway server with it.
+    image: ${WISUN_BR_IMAGE:-${REGISTRY:-localhost}/wisun-br:${WSBRD_TAG:-latest}${WISUN_BR_DIGEST:+@${WISUN_BR_DIGEST}}}
+    container_name: wsbrd
+    # The image's command with -D (--delete-storage) left out: deleting the storage on every
+    # start drops every node's security keys, and the whole mesh has to join again.
+    command: ["-F", "/config/wsbrd.conf"]
+    restart: unless-stopped
+    logging:
+      driver: journald
+      options:
+        tag: "{{.Name}}"
+    # Privileged, so it sees the host's /dev, its radio's serial device included; an overlay
+    # maps the device under `devices:` when the radio's path must be fixed. A device listed
+    # here and absent would stop Docker creating the container at all.
+    privileged: true
+    network_mode: host
+    security_opt:
+      # No effect while the service is privileged, which already runs it with no seccomp
+      # filter and no AppArmor profile.
+      - seccomp:unconfined
+      - apparmor:unconfined
+      - no-new-privileges:false
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+      - NET_BIND_SERVICE
+      - NET_RAW
+      - SYS_ADMIN
+    volumes:
+      - ./wsbrd/config:/config
+      # The entrypoint, mounted over the image's copy so a change to it ships with the
+      # configuration instead of an image rebuild. It execs wsbrd with "$@".
+      - ./wsbrd/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro
+      - ./wsbrd/storage:/var/lib/wsbrd
+      - /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket
+
+  gateway-server:
+    image: ${GATEWAY_SERVER_IMAGE:-${REGISTRY:-localhost}/gateway-server:${GATEWAY_TAG:-latest}${GATEWAY_SERVER_DIGEST:+@${GATEWAY_SERVER_DIGEST}}}
+    container_name: gateway-server
+    restart: unless-stopped
+    logging:
+      driver: journald
+      options:
+        tag: "{{.Name}}"
+    network_mode: host
+    security_opt:
+      # For a 32-bit ARM image under an older Docker, whose seccomp profile refuses the
+      # 64-bit-time clock calls Python makes at start. The images are arm64 and amd64 and
+      # install.sh installs a current Docker, so no supported host needs it; AGENTS.md
+      # ("Seccomp") has the check that removes it.
+      - seccomp:unconfined
+      - no-new-privileges:true
+    # gateway-server reads its settings (API_PORT, DB_URL, LOG_LEVEL, ...) from .env, and an
+    # operator adds settings there, so it takes the whole file. required: false lets
+    # `docker compose config` check this file without one.
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      # The database, the users file and the saved settings
+      - gateway-data:/data
+      - gateway-logs:/var/log/iot-gateway
+      # The host's machine-id, for a gateway serial that survives a container rebuild
+      - /etc/machine-id:/etc/machine-id:ro
+      # Firmware images it serves to nodes (through tftpd-hpa)
+      - tftp-root:/srv/tftp
+      # The system bus, for wsbrd's network state and the host's clock-sync state
+      - /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro
+      # The host's resolver settings, for the Networking settings panel. Docker gives the
+      # container its own /etc/resolv.conf, so the host's comes in explicitly; the
+      # per-interface fragments are a fallback for a host with no assembled file.
+      - /etc/resolv.conf:/host/etc/resolv.conf:ro
+      - /run/resolvconf:/host/run/resolvconf:ro
+      # wsbrd's folders, for the Wi-SUN network name and size on the gateway page: config
+      # holds wsbrd.conf, storage its network state (whose br-info names the network it belongs
+      # to), backup gateway-server's copies of both taken before it changes either. Read-write,
+      # since changing the name or size edits wsbrd.conf in place. The page says the settings
+      # are not available when they are missing.
+      - ./wsbrd/config:/wsbrd/config
+      - ./wsbrd/storage:/wsbrd/storage
+      - ./wsbrd/backup:/wsbrd/backup
+    environment:
+      # The saved firmware rollout settings, on the data volume so a new container keeps them.
+      # The image sets the same path; stated so the contract is visible here.
+      - FIRMWARE_SETTINGS_PATH=/data/firmware_settings.json
+      # Where gateway-server finds wsbrd's folders (the mounts above).
+      - WSBRD_CONFIG_DIR=/wsbrd/config
+      - WSBRD_STORAGE_DIR=/wsbrd/storage
+      - WSBRD_BACKUP_DIR=/wsbrd/backup
+      # The mock fleet's HTTP control plane, which changes its scenario with no sign-in, is off:
+      # the console drives the fleet in-process. It would listen on every address. A test rig
+      # that scripts the fleet sets a port in an overlay.
+      - DEV_MOCKNET_CONTROL_PORT=0
+      # The image pins, blanked: env_file hands gateway-server the whole .env, so without these
+      # pinning one service (nodescale-gateway update) would change gateway-server's config and
+      # recreate it too. No code reads them.
+      - WISUN_BR_IMAGE=
+      - GATEWAY_SERVER_IMAGE=
+      - CADDY_IMAGE=
+      - TFTPD_IMAGE=
+      - WISUN_BR_DIGEST=
+      - GATEWAY_SERVER_DIGEST=
+      - CADDY_DIGEST=
+      - TFTPD_HPA_DIGEST=
+    healthcheck:
+      # Inside the container, against its own port: caddy owns 8000, gateway-server 8080.
+      test: ["CMD", "python", "-c",
+        "import urllib.request; resp = urllib.request.urlopen('http://localhost:8080/api/health'); exit(0 if resp.code == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 300s
+      retries: 3
+
+  tftpd-hpa:
+    profiles: [radio]
+    image: ${TFTPD_IMAGE:-${REGISTRY:-localhost}/tftpd-hpa:latest${TFTPD_HPA_DIGEST:+@${TFTPD_HPA_DIGEST}}}
+    container_name: tftpd-hpa
+    restart: unless-stopped
+    logging:
+      driver: journald
+      options:
+        tag: "{{.Name}}"
+    network_mode: host
+    security_opt:
+      # As gateway-server's; in.tftpd's chroot and change of user are within Docker's default
+      # profile and capabilities.
+      - seccomp:unconfined
+      - no-new-privileges:true
+    volumes:
+      # nocopy: the image has its own /srv/tftp (root:nogroup), and Docker would copy that
+      # owner onto the empty volume at first start, undoing the installer's chown for
+      # gateway-server (uid 1000).
+      - type: volume
+        source: tftp-root
+        target: /srv/tftp
+        read_only: true
+        volume:
+          nocopy: true
+
+  docker-proxy:
+    # The only Docker API gateway-server has. proxy/haproxy.cfg allows the calls it makes, by
+    # method and exact path (list the containers; stop, start or restart a radio container; read
+    # a radio's log; read wsbrd's state), on 127.0.0.1:2375 alone, and answers 403 to every
+    # other call: no container create, no exec, no inspect of openthread, whose environment
+    # holds the Thread network key. The image's own entrypoint would write a configuration from
+    # its switches and bind every address; this runs HAProxy on the mounted file instead.
+    image: ghcr.io/tecnativa/docker-socket-proxy:v0.4.1
+    container_name: docker-proxy
+    network_mode: host
+    restart: unless-stopped
+    logging:
+      driver: journald
+      options:
+        tag: "{{.Name}}"
+    entrypoint: [haproxy, -W, -db, -f, /usr/local/etc/haproxy/haproxy.cfg]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./proxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+
+  caddy:
+    # The reverse proxy, owning port 8000 and forwarding to gateway-server on 8080. When
+    # gateway-server is unreachable it answers /api/* with a 503 problem body and everything else
+    # with the maintenance page, so it starts on its own, with no depends_on. The Caddyfile and
+    # the page are in the image (caddy/, built by deploy/build-images.sh).
+    image: ${CADDY_IMAGE:-${REGISTRY:-localhost}/caddy:latest${CADDY_DIGEST:+@${CADDY_DIGEST}}}
+    container_name: caddy
+    restart: unless-stopped
+    logging:
+      driver: journald
+      options:
+        tag: "{{.Name}}"
+    network_mode: host
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # Caddy's admin API on the loopback. Probing :8000 would be ambiguous: a 503 maintenance
+      # page is a healthy caddy doing its job while gateway-server is down.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+
+volumes:
+  gateway-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /var/lib/iot-gateway/data
+  gateway-logs:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /var/log/iot-gateway
+  tftp-root:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /srv/tftp

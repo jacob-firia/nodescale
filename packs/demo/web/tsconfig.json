@@ -1,0 +1,28 @@
+{
+  "extends": "../../../gateway/tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    // The demo compiles @iot/web-platform from source, so it takes the
+    // platform's two relaxations (packages/core/web-platform/tsconfig.json):
+    // the site map's sources are written to them.
+    "exactOptionalPropertyTypes": false,
+    "noPropertyAccessFromIndexSignature": false,
+    "jsx": "react-jsx",
+    "types": ["vite/client", "@testing-library/jest-dom/vitest", "node"],
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"],
+      // Typechecked against the app's own module; vite.config.ts may point it
+      // at a repository's extra packs at build time.
+      "@extra-web-packs": ["./src/app/extra-web-packs.ts"]
+    }
+  },
+  // The platform's mutation-meta declaration: its sources compiled here read
+  // meta.successMessage and friends, which the declaration types.
+  "include": [
+    "src/**/*",
+    "*.ts",
+    "../../../gateway/packages/core/web-platform/src/tanstack-query.d.ts"
+  ],
+  "exclude": ["node_modules", "dist", "vitest.config.ts"]
+}

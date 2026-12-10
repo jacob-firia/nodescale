@@ -1,0 +1,97 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The account button in the rail's footer dock: name over role, then the
+   up-down chevron that says it opens a menu. */
+.button {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  flex: 1 1 0%;
+  min-width: 0;
+  align-self: stretch;
+  padding: 0 6px 0 10px;
+  text-align: left;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.button:hover,
+.initialButton:hover {
+  background-color: var(--mantine-color-default-hover);
+}
+
+.who {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+.name {
+  line-height: 1.25;
+  font-weight: 500;
+  color: var(--mantine-color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role {
+  line-height: 1.25;
+  color: var(--mantine-color-dimmed);
+}
+
+.selector {
+  flex-shrink: 0;
+  color: var(--mantine-color-dimmed);
+}
+
+/* The collapsed rail: the initial alone. */
+.initialButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.initial {
+  line-height: 1;
+}
+
+.header {
+  padding: 6px var(--mantine-spacing-sm) 4px;
+}
+
+.signedInAs {
+  line-height: 1.3;
+  color: var(--mantine-color-dimmed);
+}
+
+.username {
+  line-height: 1.3;
+  color: var(--mantine-color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sign out in the console's danger shade (a token each console sets). */
+.signOut {
+  --menu-item-color: var(--ct-color-menu-danger);
+  --menu-item-hover: var(--ct-color-menu-danger-hover);
+  color: var(--menu-item-color);
+}
+
+/* The menu's one item takes focus as it opens. Opened by a pointer it is not
+   tinted until the pointer is on it; opened or moved to from the keyboard it
+   is, so the keyboard still sees where it is. */
+.signOut:focus:not(:hover, :focus-visible) {
+  background-color: transparent;
+}
+
+@media (max-width: 47.99em) {
+  .signOut {
+    min-height: 44px;
+  }
+}

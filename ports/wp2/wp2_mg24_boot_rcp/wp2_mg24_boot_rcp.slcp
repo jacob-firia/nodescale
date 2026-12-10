@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Silicon Labs Project Configuration Tools: slcp, v0, Component selection file.
+#
+# The WP2 HAT's MG24 bootloader in the RCP role: the SDK's standalone UART
+# XMODEM bootloader on the Raspberry Pi's UART0 (USART0, TX PA05 / RX PA06 /
+# CTS PA07 / RTS PA08). Entered by the Pi holding PD02 high through reset. The
+# Thread RCP (wp2_mg24_rcp_ot) is linked at 0x08006000 to match this
+# bootloader's 24 kB.
+project_name: wp2_mg24_boot_rcp
+label: wp2_mg24_boot_rcp
+description: >
+  UART XMODEM bootloader for the WP2 HAT's EFR32MG24 in the RCP role, on the
+  Raspberry Pi's UART0 with RTS/CTS, with GPIO entry on PD02 (active high).
+category: Example|Bootloader
+package: bootloader
+quality: production
+sdk: {id: simplicity_sdk, version: 2026.6.1}
+component:
+- {id: EFR32MG24A010F1024IM40}
+- {id: bootloader_core}
+- {id: bootloader_crc}
+- {id: bootloader_aes_sha_ecdsa}
+- {id: bootloader_delay_driver}
+- {id: bootloader_gpio_activation}
+- {id: bootloader_image_parser}
+- {id: bootloader_token_management}
+- {id: bootloader_serial_driver}
+- {id: bootloader_xmodem_parser}
+- {id: bootloader_uart_xmodem}
+- {id: bootloader_debug}
+configuration:
+- {name: SL_BTL_BUTTON_PORT, value: 'gpioPortD'}
+- {name: SL_BTL_BUTTON_PIN, value: '2'}
+- {name: SL_SERIAL_UART_PERIPHERAL, value: 'USART0'}
+- {name: SL_SERIAL_UART_PERIPHERAL_NO, value: '0'}
+- {name: SL_SERIAL_UART_TX_PORT, value: 'gpioPortA'}
+- {name: SL_SERIAL_UART_TX_PIN, value: '5'}
+- {name: SL_SERIAL_UART_RX_PORT, value: 'gpioPortA'}
+- {name: SL_SERIAL_UART_RX_PIN, value: '6'}
+- {name: SL_SERIAL_UART_CTS_PORT, value: 'gpioPortA'}
+- {name: SL_SERIAL_UART_CTS_PIN, value: '7'}
+- {name: SL_SERIAL_UART_RTS_PORT, value: 'gpioPortA'}
+- {name: SL_SERIAL_UART_RTS_PIN, value: '8'}
+- {name: BOOTLOADER_VERSION_MAIN_CUSTOMER, value: '1'}
+# No VCOM enable pin on this board: the sample's 1 would drive one.
+- {name: SL_VCOM_ENABLE, value: '0'}
+- {name: SL_SERIAL_UART_FLOW_CONTROL, value: '1'}
+- {name: SL_GPIO_ACTIVATION_POLARITY, value: HIGH}
+template_contribution:
+- {name: memory_ram_start, priority: 0, value: 536870912}
+- {name: memory_ram_size, priority: 0, value: 131072}
+- {name: memory_flash_start, priority: 0, value: 134217728}
+- {name: memory_flash_size, priority: 0, value: 24576}
+post_build:
+- {path: wp2_mg24_boot_rcp.slpb, profile: bootloader_series_2}

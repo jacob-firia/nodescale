@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Silicon Labs Project Configuration Tools: slcp, v0, Component selection file.
+project_name: wp2_fg25_boot_app
+label: wp2_fg25_boot_app
+description: |
+  The WP2 FG25's application bootloader: the Gecko bootloader with one
+  storage slot in internal flash, at 0x08136000 and 640 kB, between the
+  application's LittleFS below it and NVM3 at the top of flash
+  (firmware/docs/TheoryOfOps.md 6.1).
+category: Example|Bootloader
+filter:
+- name: Device Type
+  value: [SoC]
+- name: MCU
+  value: [Bootloader]
+- name: Project Difficulty
+  value: [Advanced]
+package: bootloader
+quality: production
+readme:
+- {path: readme.md}
+- {path: readme.md}
+tag: ['hardware:device:flash:1024']
+sdk: {id: simplicity_sdk, version: 2026.6.1}
+toolchain_settings: []
+component:
+- {id: EFR32FG25A221F1920IM56}
+- {id: bootloader_aes_sha_ecdsa}
+- {id: bootloader_common_storage_single}
+- {id: bootloader_compression_lzma}
+- {id: bootloader_core}
+- {id: bootloader_crc}
+- {id: bootloader_debug}
+- {id: bootloader_image_parser}
+- {id: bootloader_image_parser_nonenc}
+- {id: bootloader_internal_storage}
+- {id: bootloader_storage_slots}
+- {id: bootloader_token_management}
+template_contribution:
+- {name: memory_ram_start, priority: 0, value: 536870912}
+- {name: memory_ram_size, priority: 0, value: 524288}
+- {name: memory_flash_start, priority: 0, value: 134217728}
+- {name: memory_flash_size, priority: 0, value: 24576}
+configuration:
+- {name: BOOTLOADER_VERSION_MAIN_CUSTOMER, value: '1'}
+- {name: SL_CRYPTOACC_BUILTIN_KEY_PUF_ALG, value: '(PSA_ALG_PBKDF2_AES_CMAC_PRF_128)'}
+- {name: SLOT0_ENABLE, value: '1'}
+- {name: SLOT0_SIZE, value: '655360'}
+# The slot's address is the layout's, not the SDK example's per-device default
+# (TheoryOfOps.md 6.1); the bootload info sits at its start.
+- {name: SLOT0_START, value: '135487488'}
+- {name: BTL_STORAGE_BASE_ADDRESS, value: '135487488'}
+ui_hints:
+  highlight:
+  - {path: readme.md, focus: true}
+post_build:
+- {path: wp2_fg25_boot_app.slpb, profile: bootloader_series_2}
+

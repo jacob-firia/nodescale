@@ -1,0 +1,8 @@
+id:61 rloc16:0xf400 ext-addr:e257f89ffc7f2014 ver:5 - me - leader
+    3-links:{ 05 62 }
+    children:
+        rloc16:0xf402 lq:3, mode:rdn
+id:62 rloc16:0xf800 ext-addr:c223e8e91a1d6521 ver:5
+    3-links:{ 05 61 }
+    children: none
+Error 28: ResponseTimeout

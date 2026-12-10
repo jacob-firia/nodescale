@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# yaml-language-server: $schema=../../firmware/python/sdk/src/nodescale_sdk/pack.schema.json
+# The reference application's pack: the envsns temperature and humidity set and
+# the envsensor application. Its gateway code is src/packs/demo in the gateway
+# server, plugged in through the pack contract and composed by
+# src/composition/demo.py. Its console is web/, beside this file.
+apiVersion: nodescale/v1alpha2
+kind: Pack
+metadata:
+  name: demo
+  title: NodeScale demo
+spec:
+  owner: NodeScale
+  gateway:
+    package: gateway/gateway-server/src/packs/demo
+    registration: src.packs.demo.registration:demo_registration
+    mockScenario: demo
+  web:
+    # The reference application's console, which composes the pack's web side
+    # (environmentWebPack, in src/app/device-registry.ts) itself.
+    package: packs/demo/web
+  dataModel:
+    fragment: packs/demo/features_demo.py
+    symbol: DEMO_FRAGMENT
+    keyRange: [64, 95]
+  firmware:
+    # The envsensor application: build its bundle with `bundle.py build
+    # envsensor --apps packs/demo/apps`.
+    apps:
+      - packs/demo/apps/envsensor
+  agent:
+    path: packs/demo/agent

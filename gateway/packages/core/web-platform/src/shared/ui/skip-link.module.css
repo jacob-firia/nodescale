@@ -1,0 +1,27 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/**
+ * Skip Link Styles
+ *
+ * Hidden by default, visible on keyboard focus.
+ * Uses the theme blue for brand consistency.
+ */
+
+.skipLink {
+  position: absolute;
+  top: -100px;
+  left: 0;
+  z-index: 1000;
+  padding: var(--mantine-spacing-md);
+  background: var(--mantine-color-blue-6);
+  color: white;
+  text-decoration: none;
+  border-radius: var(--mantine-radius-sm);
+  font-weight: 600;
+}
+
+.skipLink:focus {
+  top: var(--mantine-spacing-md);
+  left: var(--mantine-spacing-md);
+}

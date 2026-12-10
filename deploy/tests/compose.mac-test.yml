@@ -1,0 +1,100 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# A test-only overlay that runs compose.yml on Docker Desktop (a Mac's, or any Docker without
+# host networking), given after it:
+#
+#   docker compose -p "$IT_NAME" -f compose.yml -f tests/compose.mac-test.yml up -d
+#
+# compose.yml is host-networked, logs to journald and binds host paths a gateway has and a
+# laptop does not. Docker Desktop has host networking off, so a host-mode port binds inside its
+# VM where the Mac cannot reach it, and it refuses the journald driver. This overlay changes
+# exactly these, and test_compose_base.sh fails when compose.yml gains a host-only setting it
+# does not account for:
+#
+#   - gateway-server, caddy and docker-proxy leave the host's network and share one network
+#     namespace, held by netns, a pause container that publishes caddy's 8000 on
+#     127.0.0.1:${IT_PORT} and its HTTPS 8443 on 127.0.0.1:${IT_TLS_PORT}; so their 127.0.0.1
+#     upstreams still work. A container that joins another keeps that one's namespace until it
+#     is recreated itself, so joining gateway-server would cut caddy and docker-proxy off when
+#     the updater recreates gateway-server; netns is never updated (no release names its
+#     image), and each joins it by name (network_mode container:), which the updater's drift
+#     check hashes as `up` does, where service: is hashed by container id.
+#   - logging is json-file.
+#   - gateway-server's host binds (machine-id, D-Bus, the resolver files) are dropped, and
+#     /etc/machine-id comes from a file the test writes; wsbrd's folders stay, beside the
+#     project, and docker-proxy keeps the Docker socket, which Docker Desktop provides.
+#   - the volumes' driver_opts (binds to /var/lib/iot-gateway/... and /srv/tftp) are reset, so
+#     each is a plain volume of this run's project, removed with `down -v`.
+#     Their labels are given with !override: Compose refuses a volume label key that two
+#     files both set ("labels must be a mapping"), and it_update.sh's fixture sets one.
+#   - every container is named from IT_NAME and labelled nodescale-test=1, for cleanup.
+#
+# The radio profile's services (wisun-br, tftpd-hpa) need a radio and a host network, so they
+# are not run here and the overlay leaves them alone.
+#
+# It changes networking, so it proves the console, health and TLS only; that docker-proxy
+# listens on the loopback alone is checked on Linux, against compose.yml unchanged. Needs
+# Compose >= 2.24 for !reset and !override.
+
+services:
+  netns:
+    image: registry.k8s.io/pause:3.10@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a
+    container_name: ${IT_NAME:?}-netns
+    ports:
+      - "127.0.0.1:${IT_PORT:?}:8000"
+      # caddy's HTTPS site, when tls/compose.tls.yml is given too
+      - "127.0.0.1:${IT_TLS_PORT:?}:8443"
+    logging:
+      driver: json-file
+    labels:
+      nodescale-test: "1"
+
+  gateway-server:
+    container_name: ${IT_NAME:?}-gateway-server
+    network_mode: !override container:${IT_NAME:?}-netns
+    depends_on: [netns]
+    logging: !override
+      driver: json-file
+    labels:
+      nodescale-test: "1"
+    volumes: !override
+      - gateway-data:/data
+      - gateway-logs:/var/log/iot-gateway
+      - ./.machine-id:/etc/machine-id:ro
+      - tftp-root:/srv/tftp
+      - ./wsbrd/config:/wsbrd/config
+      - ./wsbrd/storage:/wsbrd/storage
+      - ./wsbrd/backup:/wsbrd/backup
+
+  caddy:
+    container_name: ${IT_NAME:?}-caddy
+    network_mode: !override container:${IT_NAME:?}-netns
+    depends_on: [netns]
+    logging: !override
+      driver: json-file
+    labels:
+      nodescale-test: "1"
+
+  docker-proxy:
+    container_name: ${IT_NAME:?}-docker-proxy
+    network_mode: !override container:${IT_NAME:?}-netns
+    depends_on: [netns]
+    logging: !override
+      driver: json-file
+    labels:
+      nodescale-test: "1"
+
+volumes:
+  gateway-data:
+    driver_opts: !reset null
+    labels: !override
+      nodescale-test: "1"
+  gateway-logs:
+    driver_opts: !reset null
+    labels: !override
+      nodescale-test: "1"
+  tftp-root:
+    driver_opts: !reset null
+    labels: !override
+      nodescale-test: "1"

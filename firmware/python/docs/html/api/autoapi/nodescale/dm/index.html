@@ -1,0 +1,698 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../../../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../../../genindex.html"><link rel="search" title="Search" href="../../../search.html"><link rel="next" title="nodescale.led" href="../led/index.html"><link rel="prev" title="nodescale.cli" href="../cli/index.html">
+
+    <!-- Generated with Sphinx 9.1.0 and Furo 2025.12.19 -->
+        <title>nodescale.dm - NodeScale API reference</title>
+      <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/graphviz.css?v=4ae1632d" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #0b6e8a;
+  --color-brand-content: #0b6e8a;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #5cc4e0;
+  --color-brand-content: #5cc4e0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #5cc4e0;
+  --color-brand-content: #5cc4e0;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../../../index.html"><div class="brand">NodeScale API reference</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../../../index.html">
+  
+  <span class="sidebar-brand-text">NodeScale API reference</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../../../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Modules</span></p>
+<ul class="current">
+<li class="toctree-l1 current has-children"><a class="reference internal" href="../index.html">nodescale</a><input aria-label="Toggle navigation of nodescale" checked="" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="../ble/index.html">nodescale.ble</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../cli/index.html">nodescale.cli</a></li>
+<li class="toctree-l2 current current-page"><a class="current reference internal" href="#">nodescale.dm</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../led/index.html">nodescale.led</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../net/index.html">nodescale.net</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../nv/index.html">nodescale.nv</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../port/index.html">nodescale.port</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../safe/index.html">nodescale.safe</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../sys/index.html">nodescale.sys</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../../board/index.html">board</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../machine/index.html">machine</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../time/index.html">time</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../_onewire/index.html">_onewire</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../../nodescale_features/index.html">nodescale_features</a><input aria-label="Toggle navigation of nodescale_features" class="toctree-checkbox" id="toctree-checkbox-2" name="toctree-checkbox-2" role="switch" type="checkbox"/><label for="toctree-checkbox-2"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../nodescale_features/envsns/index.html">nodescale_features.envsns</a></li>
+</ul>
+</li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="module-nodescale.dm">
+<span id="nodescale-dm"></span><h1>nodescale.dm<a class="headerlink" href="#module-nodescale.dm" title="Link to this heading">¶</a></h1>
+<p>The data model.</p>
+<p>Native, in <code class="docutils literal notranslate"><span class="pre">firmware/node/mp/modnodescale_dm.c</span></code>
+(<code class="docutils literal notranslate"><span class="pre">TheoryOfOps.md</span></code> 5.3 to 5.5).</p>
+<p>A <em>feature set</em> is named by its generated module
+(<code class="docutils literal notranslate"><span class="pre">from</span> <span class="pre">nodescale_features</span> <span class="pre">import</span> <span class="pre">envsns</span></code>, see <a class="reference internal" href="../../nodescale_features/index.html#module-nodescale_features" title="nodescale_features"><code class="xref py py-mod docutils literal notranslate"><span class="pre">nodescale_features</span></code></a>), a
+property by its key constant (<code class="docutils literal notranslate"><span class="pre">envsns.AIR_TEMP</span></code>), an alarm by its ID
+constant (<code class="docutils literal notranslate"><span class="pre">envsns.ENVSNS_ALM_TEMP_HIGH</span></code>).</p>
+<p>A <em>feature set</em> must be registered before any other call names it; until
+then those calls raise <code class="docutils literal notranslate"><span class="pre">ValueError:</span> <span class="pre">&lt;set&gt;</span> <span class="pre">is</span> <span class="pre">not</span> <span class="pre">registered</span></code>.</p>
+<p>The contract the gateway relies on: an application writes only properties
+the gateway does not write (<code class="docutils literal notranslate"><span class="pre">READ</span></code> access), and only in <em>feature sets</em> it
+registered (or took over).</p>
+<section id="attributes">
+<h2>Attributes<a class="headerlink" href="#attributes" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.dm.REFUSED_ERROR" title="nodescale.dm.REFUSED_ERROR"><code class="xref py py-obj docutils literal notranslate"><span class="pre">REFUSED_ERROR</span></code></a></p></td>
+<td><p>253: a <a class="reference internal" href="#nodescale.dm.validate" title="nodescale.dm.validate"><code class="xref py py-func docutils literal notranslate"><span class="pre">validate()</span></code></a> callback raised, or returned neither <code class="docutils literal notranslate"><span class="pre">None</span></code> nor</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale.dm.REFUSED_BUSY" title="nodescale.dm.REFUSED_BUSY"><code class="xref py py-obj docutils literal notranslate"><span class="pre">REFUSED_BUSY</span></code></a></p></td>
+<td><p>254: the application did not answer within 2 s. Not remembered: the</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.dm.REFUSED_NO_APP" title="nodescale.dm.REFUSED_NO_APP"><code class="xref py py-obj docutils literal notranslate"><span class="pre">REFUSED_NO_APP</span></code></a></p></td>
+<td><p>255: no application is running, or it has not called <a class="reference internal" href="#nodescale.dm.validate" title="nodescale.dm.validate"><code class="xref py py-func docutils literal notranslate"><span class="pre">validate()</span></code></a></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="classes">
+<h2>Classes<a class="headerlink" href="#classes" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.dm.Batch" title="nodescale.dm.Batch"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Batch</span></code></a></p></td>
+<td><p>The context manager <a class="reference internal" href="#nodescale.dm.batch" title="nodescale.dm.batch"><code class="xref py py-func docutils literal notranslate"><span class="pre">batch()</span></code></a> returns.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="functions">
+<h2>Functions<a class="headerlink" href="#functions" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.dm.register" title="nodescale.dm.register"><code class="xref py py-obj docutils literal notranslate"><span class="pre">register</span></code></a>(→ str)</p></td>
+<td><p>Register a <em>feature set</em> with the core, from its module's <code class="docutils literal notranslate"><span class="pre">SCHEMA</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale.dm.get" title="nodescale.dm.get"><code class="xref py py-obj docutils literal notranslate"><span class="pre">get</span></code></a>(→ Any)</p></td>
+<td><p>Read a property.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.dm.set" title="nodescale.dm.set"><code class="xref py py-obj docutils literal notranslate"><span class="pre">set</span></code></a>(→ None)</p></td>
+<td><p>Write a property of the application's own <em>feature set</em>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale.dm.batch" title="nodescale.dm.batch"><code class="xref py py-obj docutils literal notranslate"><span class="pre">batch</span></code></a>(→ Batch)</p></td>
+<td><p>Hold the data model's lock across a block: <code class="docutils literal notranslate"><span class="pre">with</span> <span class="pre">dm.batch():</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.dm.alarm_set" title="nodescale.dm.alarm_set"><code class="xref py py-obj docutils literal notranslate"><span class="pre">alarm_set</span></code></a>(→ None)</p></td>
+<td><p>Raise or clear one alarm of a <em>feature set</em> the application owns.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale.dm.validate" title="nodescale.dm.validate"><code class="xref py py-obj docutils literal notranslate"><span class="pre">validate</span></code></a>(→ None)</p></td>
+<td><p>Have the application approve a gateway write to a group of properties</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.dm.on_written" title="nodescale.dm.on_written"><code class="xref py py-obj docutils literal notranslate"><span class="pre">on_written</span></code></a>(→ None)</p></td>
+<td><p>Call <code class="docutils literal notranslate"><span class="pre">callback(set)</span></code> after the gateway writes any property of <code class="docutils literal notranslate"><span class="pre">set</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="module-contents">
+<h2>Module Contents<a class="headerlink" href="#module-contents" title="Link to this heading">¶</a></h2>
+<dl class="py class">
+<dt class="sig sig-object py" id="nodescale.dm.Batch">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">nodescale.dm.</span></span><span class="sig-name descname"><span class="pre">Batch</span></span><a class="headerlink" href="#nodescale.dm.Batch" title="Link to this definition">¶</a></dt>
+<dd><p>The context manager <a class="reference internal" href="#nodescale.dm.batch" title="nodescale.dm.batch"><code class="xref py py-func docutils literal notranslate"><span class="pre">batch()</span></code></a> returns.</p>
+<p>A name for editors only: the native type is <code class="docutils literal notranslate"><span class="pre">batch</span></code>, and <code class="docutils literal notranslate"><span class="pre">nodescale.dm</span></code>
+does not export it. One object, the same for every call. Holds nest: each <code class="docutils literal notranslate"><span class="pre">with</span></code> takes the
+lock once more and releases it once at its end.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="nodescale.dm.Batch.__enter__">
+<span class="sig-name descname"><span class="pre">__enter__</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="#nodescale.dm.Batch" title="nodescale.dm.Batch"><span class="pre">Batch</span></a></span></span><a class="headerlink" href="#nodescale.dm.Batch.__enter__" title="Link to this definition">¶</a></dt>
+<dd><p>Take the data model’s lock.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="nodescale.dm.Batch.__exit__">
+<span class="sig-name descname"><span class="pre">__exit__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">exc_type</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">type</span><span class="p"><span class="pre">[</span></span><span class="pre">BaseException</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">exc</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">BaseException</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tb</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">types.TracebackType</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#nodescale.dm.Batch.__exit__" title="Link to this definition">¶</a></dt>
+<dd><p>Release the lock.</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.dm.register">
+<span class="sig-prename descclassname"><span class="pre">nodescale.dm.</span></span><span class="sig-name descname"><span class="pre">register</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">set</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">types.ModuleType</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">take_over</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="headerlink" href="#nodescale.dm.register" title="Link to this definition">¶</a></dt>
+<dd><p>Register a <em>feature set</em> with the core, from its module’s <code class="docutils literal notranslate"><span class="pre">SCHEMA</span></code>.</p>
+<p>The core builds the <em>feature set</em> in its 8 KB data-model pool, then
+restores its <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code> properties from NV. The result says what happened:</p>
+<dl class="simple">
+<dt><code class="docutils literal notranslate"><span class="pre">&quot;new&quot;</span></code></dt><dd><p>The first registration since boot.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">&quot;same&quot;</span></code></dt><dd><p>Already registered with this schema (a soft restart): the values are
+kept as they are, and nothing is restored.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">&quot;updated&quot;</span></code></dt><dd><p>Registered with another schema (a new bundle changed the <em>feature
+set</em>): values whose key, type and length are unchanged are kept, the
+rest start from their init values, and <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code> values are restored.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">&quot;taken&quot;</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">take_over=True</span></code> for <code class="docutils literal notranslate"><span class="pre">pwr</span></code>, the one core <em>feature set</em> an
+application may take over; from then the core writes none of it. The
+schema must match the core’s property for property.</p>
+</dd>
+</dl>
+<p>A registered <em>feature set</em> takes no bit in the node’s feature mask: the
+gateway sees it from the moment it is registered.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>set</strong> – the <em>feature set</em>’s generated module, such as
+<code class="docutils literal notranslate"><span class="pre">nodescale_features.envsns</span></code>.</p></li>
+<li><p><strong>take_over</strong> – take over a core <em>feature set</em> (only <code class="docutils literal notranslate"><span class="pre">pwr</span></code>).</p></li>
+</ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>ValueError</strong> – when the <em>feature set</em> is not one the core knows (one
+new since this core was built needs a core release); when it is
+another core <em>feature set</em> (its module’s <code class="docutils literal notranslate"><span class="pre">SCHEMA</span></code> is <code class="docutils literal notranslate"><span class="pre">None</span></code>, or it
+is not <code class="docutils literal notranslate"><span class="pre">pwr</span></code>), or <code class="docutils literal notranslate"><span class="pre">take_over</span></code> names one that is not a core
+<em>feature set</em>; when the pool is full or 8 application <em>feature sets</em>
+are already registered; or when an <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code> property falls outside
+the NV layout. The message names the <em>feature set</em> and the reason.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.dm.get">
+<span class="sig-prename descclassname"><span class="pre">nodescale.dm.</span></span><span class="sig-name descname"><span class="pre">get</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">set</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">types.ModuleType</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">prop</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">Any</span></span></span><a class="headerlink" href="#nodescale.dm.get" title="Link to this definition">¶</a></dt>
+<dd><p>Read a property.</p>
+<p>Of any registered <em>feature set</em>, the core’s included: an application
+reads <code class="docutils literal notranslate"><span class="pre">nodescale_features.node</span></code>’s <code class="docutils literal notranslate"><span class="pre">commissioned</span></code>, <code class="docutils literal notranslate"><span class="pre">lat</span></code> and <code class="docutils literal notranslate"><span class="pre">lon</span></code>
+as it reads its own.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">bool</span></code>, <code class="docutils literal notranslate"><span class="pre">int</span></code> or <code class="docutils literal notranslate"><span class="pre">float</span></code> for a scalar; a <code class="docutils literal notranslate"><span class="pre">list</span></code> for an
+array (as long as its count says); <code class="docutils literal notranslate"><span class="pre">bytes</span></code> for a byte string;
+<code class="docutils literal notranslate"><span class="pre">str</span></code> for text (up to its first NUL).</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>ValueError</strong> – when the <em>feature set</em> is not registered, or has no
+property <code class="docutils literal notranslate"><span class="pre">prop</span></code>.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.dm.set">
+<span class="sig-prename descclassname"><span class="pre">nodescale.dm.</span></span><span class="sig-name descname"><span class="pre">set</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">set</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">types.ModuleType</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">prop</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">value</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#nodescale.dm.set" title="Link to this definition">¶</a></dt>
+<dd><p>Write a property of the application’s own <em>feature set</em>.</p>
+<p>A <em>feature set</em> the application registered (or took over), and a
+<code class="docutils literal notranslate"><span class="pre">READ</span></code> property, or an <code class="docutils literal notranslate"><span class="pre">RW</span></code> one: a command the gateway writes, which
+the application resets once it has acted on it (<code class="docutils literal notranslate"><span class="pre">API_VERSION</span></code> 13; on
+12 and below an <code class="docutils literal notranslate"><span class="pre">RW</span></code> property raises). Never <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>: that is the
+gateway’s configuration, which firmware does not write. The gateway
+sends an <code class="docutils literal notranslate"><span class="pre">RW</span></code> write once, takes the reply as done, and expects the
+node to reset the command, so it never re-sends one. A reset could
+therefore overwrite a new command that landed after the one acted on:
+reset only the value acted on, inside <code class="docutils literal notranslate"><span class="pre">with</span> <span class="pre">dm.batch():</span></code> (a gateway
+write cannot land within it):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="k">with</span> <span class="n">dm</span><span class="o">.</span><span class="n">batch</span><span class="p">():</span>
+    <span class="k">if</span> <span class="n">dm</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">myset</span><span class="p">,</span> <span class="n">myset</span><span class="o">.</span><span class="n">SELF_TEST</span><span class="p">)</span> <span class="o">==</span> <span class="n">acted</span><span class="p">:</span>
+        <span class="n">dm</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">myset</span><span class="p">,</span> <span class="n">myset</span><span class="o">.</span><span class="n">SELF_TEST</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p>An integer is range-checked for the property’s C type; a <code class="docutils literal notranslate"><span class="pre">uint64</span></code>
+takes the value’s 64 bits unsigned.</p></li>
+<li><p>A float is stored as single precision.</p></li>
+<li><p>A bool takes any truthy value.</p></li>
+<li><p>An array takes a sequence, and its length becomes the array’s.</p></li>
+<li><p>A byte string takes <code class="docutils literal notranslate"><span class="pre">bytes</span></code> (or another buffer), up to its capacity.</p></li>
+<li><p>Text takes a <code class="docutils literal notranslate"><span class="pre">str</span></code> shorter than the property, with no NUL in it.</p></li>
+</ul>
+<dl class="field-list simple">
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>ValueError</strong> – for an <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code> property
+(<code class="docutils literal notranslate"><span class="pre">&lt;set&gt;.&lt;prop&gt;</span> <span class="pre">is</span> <span class="pre">the</span> <span class="pre">gateway's</span> <span class="pre">to</span> <span class="pre">write</span></code>); for a core <em>feature
+set</em> (<code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">core</span> <span class="pre">owns</span> <span class="pre">&lt;set&gt;</span></code>); for an integer out of range for the
+property’s type; for a sequence, byte string or text longer than the
+property; and as <a class="reference internal" href="#nodescale.dm.get" title="nodescale.dm.get"><code class="xref py py-func docutils literal notranslate"><span class="pre">get()</span></code></a> does.</p></li>
+<li><p><strong>TypeError</strong> – for a non-integer where an integer is needed.</p></li>
+<li><p><strong>OverflowError</strong> – for an integer past 64 bits.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.dm.batch">
+<span class="sig-prename descclassname"><span class="pre">nodescale.dm.</span></span><span class="sig-name descname"><span class="pre">batch</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="#nodescale.dm.Batch" title="nodescale.dm.Batch"><span class="pre">Batch</span></a></span></span><a class="headerlink" href="#nodescale.dm.batch" title="Link to this definition">¶</a></dt>
+<dd><p>Hold the data model’s lock across a block: <code class="docutils literal notranslate"><span class="pre">with</span> <span class="pre">dm.batch():</span></code>.</p>
+<p>A poll never sees the values half-updated. A poll that arrives meanwhile
+is answered busy and retried within 3 s; holds over 50 ms are counted
+(<code class="docutils literal notranslate"><span class="pre">dm</span></code> at the console). Keep it to a few <a class="reference internal" href="#nodescale.dm.set" title="nodescale.dm.set"><code class="xref py py-func docutils literal notranslate"><span class="pre">set()</span></code></a> and
+<a class="reference internal" href="#nodescale.dm.alarm_set" title="nodescale.dm.alarm_set"><code class="xref py py-func docutils literal notranslate"><span class="pre">alarm_set()</span></code></a> calls, and never wait inside it. A soft restart
+releases a hold the unwinding skipped.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.dm.alarm_set">
+<span class="sig-prename descclassname"><span class="pre">nodescale.dm.</span></span><span class="sig-name descname"><span class="pre">alarm_set</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">set</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">types.ModuleType</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">alarm_id</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">active</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#nodescale.dm.alarm_set" title="Link to this definition">¶</a></dt>
+<dd><p>Raise or clear one alarm of a <em>feature set</em> the application owns.</p>
+<p>Keeps the alarm quartet (<code class="docutils literal notranslate"><span class="pre">alarm</span></code>, <code class="docutils literal notranslate"><span class="pre">alarms_active</span></code>, <code class="docutils literal notranslate"><span class="pre">alarms_rtn</span></code>,
+<code class="docutils literal notranslate"><span class="pre">alarms_ack</span></code>) consistent: an alarm that clears moves to <code class="docutils literal notranslate"><span class="pre">alarms_rtn</span></code>,
+one that rises again leaves it, and <code class="docutils literal notranslate"><span class="pre">alarm</span></code> follows. The gateway’s
+<code class="docutils literal notranslate"><span class="pre">alarms_ack</span></code> is applied by the core.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>alarm_id</strong> – 0 to 63, an ID constant of the <em>feature set</em>’s module.</p></li>
+<li><p><strong>active</strong> – raised when truthy, cleared otherwise.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>ValueError</strong> – when the <em>feature set</em> has no alarm quartet, the ID is
+out of range, or the core owns the <em>feature set</em>.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale.dm.REFUSED_ERROR">
+<span class="sig-prename descclassname"><span class="pre">nodescale.dm.</span></span><span class="sig-name descname"><span class="pre">REFUSED_ERROR</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#nodescale.dm.REFUSED_ERROR" title="Link to this definition">¶</a></dt>
+<dd><p>253: a <a class="reference internal" href="#nodescale.dm.validate" title="nodescale.dm.validate"><code class="xref py py-func docutils literal notranslate"><span class="pre">validate()</span></code></a> callback raised, or returned neither <code class="docutils literal notranslate"><span class="pre">None</span></code> nor
+an application code. Remembered, as an application’s refusal is.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale.dm.REFUSED_BUSY">
+<span class="sig-prename descclassname"><span class="pre">nodescale.dm.</span></span><span class="sig-name descname"><span class="pre">REFUSED_BUSY</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#nodescale.dm.REFUSED_BUSY" title="Link to this definition">¶</a></dt>
+<dd><p>254: the application did not answer within 2 s. Not remembered: the
+gateway’s next poll asks again.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale.dm.REFUSED_NO_APP">
+<span class="sig-prename descclassname"><span class="pre">nodescale.dm.</span></span><span class="sig-name descname"><span class="pre">REFUSED_NO_APP</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#nodescale.dm.REFUSED_NO_APP" title="Link to this definition">¶</a></dt>
+<dd><p>255: no application is running, or it has not called <a class="reference internal" href="#nodescale.dm.validate" title="nodescale.dm.validate"><code class="xref py py-func docutils literal notranslate"><span class="pre">validate()</span></code></a>
+for the group since it started. Not remembered.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.dm.validate">
+<span class="sig-prename descclassname"><span class="pre">nodescale.dm.</span></span><span class="sig-name descname"><span class="pre">validate</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">set</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">types.ModuleType</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">callback</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Callable</span><span class="p"><span class="pre">[</span></span><span class="p"><span class="pre">[</span></span><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">props</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#nodescale.dm.validate" title="Link to this definition">¶</a></dt>
+<dd><p>Have the application approve a gateway write to a group of properties
+as a whole, before any of it takes effect (<code class="docutils literal notranslate"><span class="pre">API_VERSION</span></code> 15).</p>
+<p>For a tuple that is only meaningful together, such as an alarm band (a
+low and a high threshold): a write that changes part of the group is
+checked against the rest, and is applied whole or not at all.</p>
+<p>A gateway write that touches the group is held aside, not applied. The
+core calls <code class="docutils literal notranslate"><span class="pre">callback(candidate,</span> <span class="pre">current)</span></code> in the VM, each a <code class="docutils literal notranslate"><span class="pre">dict</span></code>
+of the whole group by property key: <code class="docutils literal notranslate"><span class="pre">candidate</span></code> the values the group
+would have, <code class="docutils literal notranslate"><span class="pre">current</span></code> the values it has. The callback returns <code class="docutils literal notranslate"><span class="pre">None</span></code>
+to accept, or an integer from 1 to 239 to refuse, the application’s own
+code. Accepted, the group is applied at once and committed to NV, and
+<a class="reference internal" href="#nodescale.dm.on_written" title="nodescale.dm.on_written"><code class="xref py py-func docutils literal notranslate"><span class="pre">on_written()</span></code></a> runs as for any write. Refused, the group keeps its
+values, the core logs the refusal with the code, and reports
+<code class="docutils literal notranslate"><span class="pre">app.wrRefused</span></code> (the <em>feature set</em>’s key, the code, a sequence number)
+so the gateway can show it. A refused candidate is remembered: the
+gateway re-sends a desired value on every poll, and the same values are
+refused again without asking. A different one is asked about.</p>
+<p>The callback runs like <a class="reference internal" href="#nodescale.dm.on_written" title="nodescale.dm.on_written"><code class="xref py py-func docutils literal notranslate"><span class="pre">on_written()</span></code></a>: in the VM, between the
+application’s own code. It must be short and must not wait; it must not
+call <a class="reference internal" href="#nodescale.dm.set" title="nodescale.dm.set"><code class="xref py py-func docutils literal notranslate"><span class="pre">set()</span></code></a> or <a class="reference internal" href="#nodescale.dm.batch" title="nodescale.dm.batch"><code class="xref py py-func docutils literal notranslate"><span class="pre">batch()</span></code></a>. An exception refuses the write with
+<a class="reference internal" href="#nodescale.dm.REFUSED_ERROR" title="nodescale.dm.REFUSED_ERROR"><code class="xref py py-data docutils literal notranslate"><span class="pre">REFUSED_ERROR</span></code></a>, and is logged with a count. A write that arrives
+while one is waiting for its answer replaces it, and the earlier answer
+is dropped. A write that leaves the group as it is applies without
+asking. Writes to properties outside every group apply at once, as
+before, in the same poll.</p>
+<p>The groups outlive the application, as the <em>feature set</em> does: after a
+soft restart a write to a group is refused with <a class="reference internal" href="#nodescale.dm.REFUSED_NO_APP" title="nodescale.dm.REFUSED_NO_APP"><code class="xref py py-data docutils literal notranslate"><span class="pre">REFUSED_NO_APP</span></code></a>
+until the application registers the <em>feature set</em> again. That
+<a class="reference internal" href="#nodescale.dm.register" title="nodescale.dm.register"><code class="xref py py-func docutils literal notranslate"><span class="pre">register()</span></code></a> drops the groups no application has validated since the
+restart, so an application that no longer calls <code class="docutils literal notranslate"><span class="pre">validate</span></code> gets plain
+writes. A refusal is remembered until the group accepts a write or is
+validated again. Register the <em>feature set</em> and validate its groups in
+one <code class="docutils literal notranslate"><span class="pre">with</span> <span class="pre">dm.batch():</span></code>, so no gateway write can land between them (the
+batch answers a poll busy, and the gateway retries):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="k">with</span> <span class="n">dm</span><span class="o">.</span><span class="n">batch</span><span class="p">():</span>
+    <span class="n">dm</span><span class="o">.</span><span class="n">register</span><span class="p">(</span><span class="n">envsns</span><span class="p">)</span>
+    <span class="n">dm</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">envsns</span><span class="p">,</span> <span class="n">check_band</span><span class="p">,</span> <span class="p">(</span><span class="n">envsns</span><span class="o">.</span><span class="n">TEMP_LOW</span><span class="p">,</span> <span class="n">envsns</span><span class="o">.</span><span class="n">TEMP_HIGH</span><span class="p">))</span>
+</pre></div>
+</div>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>set</strong> – a <em>feature set</em> the application registered.</p></li>
+<li><p><strong>callback</strong> – <code class="docutils literal notranslate"><span class="pre">callback(candidate,</span> <span class="pre">current)</span> <span class="pre">-&gt;</span> <span class="pre">int</span> <span class="pre">|</span> <span class="pre">None</span></code>; <code class="docutils literal notranslate"><span class="pre">None</span></code>
+removes the group (named exactly as it was validated), and its
+writes apply at once again.</p></li>
+<li><p><strong>props</strong> – the group, property keys of <code class="docutils literal notranslate"><span class="pre">set</span></code>; <code class="docutils literal notranslate"><span class="pre">None</span></code> for every
+<code class="docutils literal notranslate"><span class="pre">RW_NV</span></code> scalar of <code class="docutils literal notranslate"><span class="pre">set</span></code>. Each must be an <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code> scalar (not
+an array, byte string or text), in no other group. Calling again
+with the same group replaces its callback.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>ValueError</strong> – when the <em>feature set</em> is not registered or is a core
+one; when a property is not in it, is not an <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code> scalar, or is
+in another group; when <code class="docutils literal notranslate"><span class="pre">props</span></code> is empty; when 4 groups already
+exist; when the data-model pool has no room for the group’s held
+values.</p></li>
+<li><p><strong>TypeError</strong> – when <code class="docutils literal notranslate"><span class="pre">callback</span></code> is neither callable nor <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.dm.on_written">
+<span class="sig-prename descclassname"><span class="pre">nodescale.dm.</span></span><span class="sig-name descname"><span class="pre">on_written</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">set</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">types.ModuleType</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">callback</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Callable</span><span class="p"><span class="pre">[</span></span><span class="p"><span class="pre">[</span></span><span class="pre">types.ModuleType</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#nodescale.dm.on_written" title="Link to this definition">¶</a></dt>
+<dd><p>Call <code class="docutils literal notranslate"><span class="pre">callback(set)</span></code> after the gateway writes any property of <code class="docutils literal notranslate"><span class="pre">set</span></code>.</p>
+<p>The callback runs in the VM after the core has committed the write (to
+NV for <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>). One callback per <em>feature set</em>; <code class="docutils literal notranslate"><span class="pre">None</span></code> removes it. A
+write the console’s <code class="docutils literal notranslate"><span class="pre">dm</span> <span class="pre">&lt;set&gt;</span> <span class="pre">&lt;prop&gt;</span> <span class="pre">&lt;value&gt;</span></code> makes takes the same path.
+A write to a <a class="reference internal" href="#nodescale.dm.validate" title="nodescale.dm.validate"><code class="xref py py-func docutils literal notranslate"><span class="pre">validate()</span></code></a> group runs it once the application has
+accepted it, and never for one refused.</p>
+<p>The gateway re-sends a desired value on every poll until the node reports
+it back, so <strong>the callback must be idempotent</strong>. To wake an <code class="docutils literal notranslate"><span class="pre">asyncio</span></code>
+task, set an <code class="docutils literal notranslate"><span class="pre">asyncio.ThreadSafeFlag</span></code>: an <code class="docutils literal notranslate"><span class="pre">Event</span></code> set here waits for
+asyncio’s current timeout. An exception is logged with a count, and the
+application keeps running.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>TypeError</strong> – when <code class="docutils literal notranslate"><span class="pre">callback</span></code> is neither callable nor <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
+<li><p><strong>ValueError</strong> – when the <em>feature set</em> is not registered.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="../led/index.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">nodescale.led</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="../cli/index.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">nodescale.cli</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; Firia
+            </div>
+            Made with 
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">nodescale.dm</a><ul>
+<li><a class="reference internal" href="#attributes">Attributes</a></li>
+<li><a class="reference internal" href="#classes">Classes</a></li>
+<li><a class="reference internal" href="#functions">Functions</a></li>
+<li><a class="reference internal" href="#module-contents">Module Contents</a><ul>
+<li><a class="reference internal" href="#nodescale.dm.Batch"><code class="docutils literal notranslate"><span class="pre">Batch</span></code></a><ul>
+<li><a class="reference internal" href="#nodescale.dm.Batch.__enter__"><code class="docutils literal notranslate"><span class="pre">Batch.__enter__()</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.dm.Batch.__exit__"><code class="docutils literal notranslate"><span class="pre">Batch.__exit__()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#nodescale.dm.register"><code class="docutils literal notranslate"><span class="pre">register()</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.dm.get"><code class="docutils literal notranslate"><span class="pre">get()</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.dm.set"><code class="docutils literal notranslate"><span class="pre">set()</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.dm.batch"><code class="docutils literal notranslate"><span class="pre">batch()</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.dm.alarm_set"><code class="docutils literal notranslate"><span class="pre">alarm_set()</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.dm.REFUSED_ERROR"><code class="docutils literal notranslate"><span class="pre">REFUSED_ERROR</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.dm.REFUSED_BUSY"><code class="docutils literal notranslate"><span class="pre">REFUSED_BUSY</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.dm.REFUSED_NO_APP"><code class="docutils literal notranslate"><span class="pre">REFUSED_NO_APP</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.dm.validate"><code class="docutils literal notranslate"><span class="pre">validate()</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.dm.on_written"><code class="docutils literal notranslate"><span class="pre">on_written()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../../../_static/documentation_options.js?v=3b5cce75"></script>
+    <script src="../../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../../../_static/scripts/furo.js?v=46bd48cc"></script>
+    </body>
+</html>

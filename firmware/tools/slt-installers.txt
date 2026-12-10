@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright Firia, Inc. and NodeScale contributors
+#
+# The SHA-256 of each vendor installer (slt) download tools/sdk_fetch.sh
+# may use, by the version pkg.slt pins and the platform. A download whose
+# checksum differs is refused. Add a platform's line after checking its file.
+#
+# <slt-cli version> <platform> <sha256>
+1.2.0-94 linux-x64 b9e1fae032dcc7985ca11707e95b11de866ac014a4395a31f0b89d79175c6dc4

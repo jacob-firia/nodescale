@@ -1,0 +1,7 @@
+v1.29.0 (0fd6c573ea815774668bbb16b8e197c8822368b2), https://github.com/micropython/micropython
+Vendored subset: py/ extmod/ shared/ mpy-cross/ tools/ lib/littlefs/ lib/oofatfs/ (its header,
+which extmod/modvfs.c includes unconditionally) lib/re1.5/ (re) lib/uzlib/ (deflate and
+binascii.crc32) drivers/bus/spi.h (extmod/modmachine.h includes it with SPI on)
+LICENSE README.md.
+Never edited in place: changes are patches in firmware/patches/micropython-v1.29.0/
+(firmware/docs/TheoryOfOps.md section 8.3).

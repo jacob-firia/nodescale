@@ -1,0 +1,23 @@
+{
+  "name": "nodescale-gateway",
+  "version": "0.1.0",
+  "description": "Read and operate a site of mesh-connected devices through a NodeScale gateway's agent endpoint.",
+  "author": { "name": "NodeScale contributors" },
+  "license": "Apache-2.0",
+  "keywords": ["iot", "mesh", "gateway", "mcp"],
+  "userConfig": {
+    "gateway_url": {
+      "type": "string",
+      "title": "Gateway MCP URL",
+      "description": "The MCP URL the gateway console's Connect an agent page shows, ending in /mcp. There is no default.",
+      "required": true
+    },
+    "agent_token": {
+      "type": "string",
+      "title": "Agent key",
+      "description": "Your agent key, made on the Connect an agent page. It works for a year and stops after 90 days unused; make a new one there when it stops.",
+      "sensitive": true,
+      "required": true
+    }
+  }
+}

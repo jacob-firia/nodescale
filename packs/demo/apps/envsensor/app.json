@@ -1,0 +1,8 @@
+{
+  "name": "envsensor",
+  "version": "0.1.0",
+  "api": 18,
+  "pack": "demo",
+  "networks": ["wisun", "thread"],
+  "lib": ["sht4x.py", "tags.py", "tagsel.py"]
+}

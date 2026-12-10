@@ -1,0 +1,19 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The tag list: one column on a phone; two from a small tablet up, filled column by column so the
+   order reads down the first column, then the second. `--tag-rows` is the rows a column holds. */
+.grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  column-gap: var(--mantine-spacing-xl);
+  row-gap: var(--mantine-spacing-sm);
+}
+
+@media (min-width: 36em) {
+  .grid {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: repeat(var(--tag-rows), auto);
+    grid-auto-flow: column;
+  }
+}

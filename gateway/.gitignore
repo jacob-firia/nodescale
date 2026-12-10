@@ -1,0 +1,76 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+.vite
+*.local
+.env.production
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Playwright test artifacts
+test-results/
+playwright-report/
+.playwright-mcp/
+playwright/.cache/
+page-*.png
+page-*.jpeg
+
+# Media formats (screenshots, videos from testing)
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.bmp
+*.mp4
+*.webm
+*.mov
+*.avi
+*.mkv
+
+# Exception: images an app or package ships
+!**/public/**/*.png
+!**/public/**/*.jpg
+!**/public/**/*.jpeg
+!**/public/**/*.gif
+!**/public/**/*.webp
+!**/src/assets/*.png
+!**/src/assets/*.jpg
+!**/src/assets/*.svg
+
+# Turborepo
+.turbo/
+
+# ESLint cache, per developer
+.eslintcache
+
+# This workspace is pnpm-only
+package-lock.json
+
+# E2E server port handoff: the e2e global setup boots a gateway-server on an
+# ephemeral port and writes it here, against the working directory, for the
+# project's e2e setup file to read; the teardown removes it.
+.e2e-server-port
+.e2e-*server-port.setup-code
+.e2e-*-server-port

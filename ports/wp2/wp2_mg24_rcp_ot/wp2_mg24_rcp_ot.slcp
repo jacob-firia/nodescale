@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Silicon Labs Project Configuration Tools: slcp, v0, Component selection file.
+#
+# The gateway's Thread radio: OpenThread's radio co-processor (RCP) on the
+# wp2 HAT's MG24, speaking HDLC-framed Spinel to ot-daemon on the Raspberry
+# Pi over the Pi's UART0. Built from the SDK's ot-rcp sample; what differs is
+# the board (UART pins, antenna switch, crystal) and the flash start:
+# 0x08006000, right after the 24 kB XMODEM bootloader wp2_mg24_boot_rcp.
+project_name: wp2_mg24_rcp_ot
+label: wp2_mg24_rcp_ot
+description: >
+  OpenThread RCP for the wp2 HAT's EFR32MG24, on the Raspberry Pi's UART0
+  (460800 baud, RTS/CTS flow control).
+category: OpenThread Examples
+package: openthread
+quality: experimental
+sdk: {id: simplicity_sdk, version: 2026.6.1}
+component:
+  - id: EFR32MG24A010F1024IM40
+  - id: sl_main
+  - id: ot_stack_rcp
+  - id: ot_crash_handler
+  # Factory diagnostics (`ot-ctl diag ...` on the Pi): CW, stream, send and
+  # receive stats for range and RF tests.
+  - id: ot_diags
+  - id: iostream_usart
+    instance: [vcom]
+  - id: bootloader_interface
+  - id: clock_manager
+  - id: ot_reset_utils
+  - id: gpio
+include:
+  - path: .
+    file_list:
+      - path: app.h
+source:
+  - path: app.c
+configuration:
+  - {name: SL_IOSTREAM_USART_VCOM_PERIPHERAL, value: 'USART0'}
+  - {name: SL_IOSTREAM_USART_VCOM_PERIPHERAL_NO, value: '0'}
+  - {name: SL_IOSTREAM_USART_VCOM_TX_PORT, value: 'SL_GPIO_PORT_A'}
+  - {name: SL_IOSTREAM_USART_VCOM_TX_PIN, value: '5'}
+  - {name: SL_IOSTREAM_USART_VCOM_RX_PORT, value: 'SL_GPIO_PORT_A'}
+  - {name: SL_IOSTREAM_USART_VCOM_RX_PIN, value: '6'}
+  - {name: SL_IOSTREAM_USART_VCOM_CTS_PORT, value: 'SL_GPIO_PORT_A'}
+  - {name: SL_IOSTREAM_USART_VCOM_CTS_PIN, value: '7'}
+  - {name: SL_IOSTREAM_USART_VCOM_RTS_PORT, value: 'SL_GPIO_PORT_A'}
+  - {name: SL_IOSTREAM_USART_VCOM_RTS_PIN, value: '8'}
+  - {name: SL_MAIN_START_TASK_STACK_SIZE_BYTES, value: 2752, condition: [sl_main]}
+  - {name: OPENTHREAD_CONFIG_HEAP_EXTERNAL_ENABLE, value: 0}
+  - {name: CIRCULAR_QUEUE_LEN_MAX, value: 16}
+  # ot-daemon's default: 460800 baud with hardware flow control.
+  - {name: SL_IOSTREAM_USART_VCOM_BAUDRATE, value: 460800}
+  - {name: SL_IOSTREAM_USART_VCOM_FLOW_CONTROL_TYPE, value: usartHwFlowControlCtsAndRts}
+  # The WP2's 2.4 GHz crystal, taken as 40 MHz, 10 ppm: the board's BOM does
+  # not record it.
+  - {name: SL_CLOCK_MANAGER_HFXO_FREQ, value: 40000000}
+  - {name: SL_CLOCK_MANAGER_HFXO_PRECISION, value: 10}
+template_contribution:
+  - {name: memory_flash_start, priority: 0, value: 134242304}
+  - {name: memory_flash_size, priority: 0, value: 1024000}

@@ -1,0 +1,1140 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="./">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><link rel="index" title="Index" href="#"><link rel="search" title="Search" href="search.html">
+
+    <!-- Generated with Sphinx 9.1.0 and Furo 2025.12.19 --><title>Index - NodeScale API reference</title>
+<link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="_static/graphviz.css?v=4ae1632d" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #0b6e8a;
+  --color-brand-content: #0b6e8a;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #5cc4e0;
+  --color-brand-content: #5cc4e0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #5cc4e0;
+  --color-brand-content: #5cc4e0;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="index.html"><div class="brand">NodeScale API reference</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon no-toc" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  
+  <span class="sidebar-brand-text">NodeScale API reference</span>
+  
+</a><form class="sidebar-search-container" method="get" action="search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Modules</span></p>
+<ul>
+<li class="toctree-l1 has-children"><a class="reference internal" href="autoapi/nodescale/index.html">nodescale</a><input aria-label="Toggle navigation of nodescale" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="autoapi/nodescale/ble/index.html">nodescale.ble</a></li>
+<li class="toctree-l2"><a class="reference internal" href="autoapi/nodescale/cli/index.html">nodescale.cli</a></li>
+<li class="toctree-l2"><a class="reference internal" href="autoapi/nodescale/dm/index.html">nodescale.dm</a></li>
+<li class="toctree-l2"><a class="reference internal" href="autoapi/nodescale/led/index.html">nodescale.led</a></li>
+<li class="toctree-l2"><a class="reference internal" href="autoapi/nodescale/net/index.html">nodescale.net</a></li>
+<li class="toctree-l2"><a class="reference internal" href="autoapi/nodescale/nv/index.html">nodescale.nv</a></li>
+<li class="toctree-l2"><a class="reference internal" href="autoapi/nodescale/port/index.html">nodescale.port</a></li>
+<li class="toctree-l2"><a class="reference internal" href="autoapi/nodescale/safe/index.html">nodescale.safe</a></li>
+<li class="toctree-l2"><a class="reference internal" href="autoapi/nodescale/sys/index.html">nodescale.sys</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="autoapi/board/index.html">board</a></li>
+<li class="toctree-l1"><a class="reference internal" href="autoapi/machine/index.html">machine</a></li>
+<li class="toctree-l1"><a class="reference internal" href="autoapi/time/index.html">time</a></li>
+<li class="toctree-l1"><a class="reference internal" href="autoapi/_onewire/index.html">_onewire</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="autoapi/nodescale_features/index.html">nodescale_features</a><input aria-label="Toggle navigation of nodescale_features" class="toctree-checkbox" id="toctree-checkbox-2" name="toctree-checkbox-2" role="switch" type="checkbox"/><label for="toctree-checkbox-2"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="autoapi/nodescale_features/envsns/index.html">nodescale_features.envsns</a></li>
+</ul>
+</li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon no-toc" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          
+<section class="genindex-section">
+  <h1 id="index">Index</h1>
+  <div class="genindex-jumpbox"><a href="#_"><strong>_</strong></a> | <a href="#A"><strong>A</strong></a> | <a href="#B"><strong>B</strong></a> | <a href="#C"><strong>C</strong></a> | <a href="#D"><strong>D</strong></a> | <a href="#E"><strong>E</strong></a> | <a href="#F"><strong>F</strong></a> | <a href="#G"><strong>G</strong></a> | <a href="#H"><strong>H</strong></a> | <a href="#I"><strong>I</strong></a> | <a href="#J"><strong>J</strong></a> | <a href="#K"><strong>K</strong></a> | <a href="#L"><strong>L</strong></a> | <a href="#M"><strong>M</strong></a> | <a href="#N"><strong>N</strong></a> | <a href="#O"><strong>O</strong></a> | <a href="#P"><strong>P</strong></a> | <a href="#Q"><strong>Q</strong></a> | <a href="#R"><strong>R</strong></a> | <a href="#S"><strong>S</strong></a> | <a href="#T"><strong>T</strong></a> | <a href="#U"><strong>U</strong></a> | <a href="#V"><strong>V</strong></a> | <a href="#W"><strong>W</strong></a></div>
+</section>
+<section id="_" class="genindex-section">
+  <h2>_</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/port/index.html#nodescale.port.Request.__await__">__await__() (nodescale.port.Request method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.Pin.__call__">__call__() (machine.Pin method)</a>
+</li>
+        <li><a href="autoapi/nodescale/dm/index.html#nodescale.dm.Batch.__enter__">__enter__() (nodescale.dm.Batch method)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/dm/index.html#nodescale.dm.Batch.__exit__">__exit__() (nodescale.dm.Batch method)</a>
+</li>
+        <li>
+    _onewire
+
+        <ul>
+          <li><a href="autoapi/_onewire/index.html#module-_onewire">module</a>
+</li>
+        </ul></li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="A" class="genindex-section">
+  <h2>A</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/machine/index.html#machine.ADC">ADC (class in machine)</a>
+</li>
+        <li><a href="autoapi/nodescale/ble/index.html#nodescale.ble.advertise">advertise() (in module nodescale.ble)</a>
+</li>
+        <li><a href="autoapi/nodescale/ble/index.html#nodescale.ble.advertise_stop">advertise_stop() (in module nodescale.ble)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.AIR_TEMP">AIR_TEMP (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.ALARM">ALARM (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.ALARM_HYST">ALARM_HYST (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale/dm/index.html#nodescale.dm.alarm_set">alarm_set() (in module nodescale.dm)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.ALARM_STATE_ALARM">ALARM_STATE_ALARM (in module nodescale_features.envsns)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.ALARM_STATE_NO_ALARM">ALARM_STATE_NO_ALARM (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.ALARM_STATE_RETURNED_TO_NORMAL">ALARM_STATE_RETURNED_TO_NORMAL (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.ALARM_STATE_UNKNOWN">ALARM_STATE_UNKNOWN (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.ALARMS_ACK">ALARMS_ACK (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.ALARMS_ACTIVE">ALARMS_ACTIVE (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.ALARMS_RTN">ALARMS_RTN (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.UART.any">any() (machine.UART method)</a>
+</li>
+        <li><a href="autoapi/nodescale/index.html#nodescale.API_VERSION">API_VERSION (in module nodescale)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="B" class="genindex-section">
+  <h2>B</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/dm/index.html#nodescale.dm.Batch">Batch (class in nodescale.dm)</a>
+</li>
+        <li><a href="autoapi/nodescale/dm/index.html#nodescale.dm.batch">batch() (in module nodescale.dm)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li>
+    board
+
+        <ul>
+          <li><a href="autoapi/board/index.html#module-board">module</a>
+</li>
+        </ul></li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="C" class="genindex-section">
+  <h2>C</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/port/index.html#nodescale.port.call">call() (in module nodescale.port)</a>
+</li>
+        <li><a href="autoapi/nodescale/port/index.html#nodescale.port.call_async">call_async() (in module nodescale.port)</a>
+</li>
+        <li><a href="autoapi/nodescale/port/index.html#nodescale.port.call_into">call_into() (in module nodescale.port)</a>
+</li>
+        <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.chip_selects">chip_selects() (in module nodescale.safe)</a>
+</li>
+        <li><a href="autoapi/nodescale/port/index.html#nodescale.port.close">close() (in module nodescale.port)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/net/index.html#nodescale.net.contact">contact() (in module nodescale.net)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.Counter">Counter (class in machine)</a>
+</li>
+        <li><a href="autoapi/_onewire/index.html#onewire.crc8">crc8() (in module _onewire)</a>
+</li>
+        <li><a href="autoapi/nodescale/sys/index.html#nodescale.sys.CRITICAL">CRITICAL (in module nodescale.sys)</a>
+</li>
+        <li><a href="autoapi/nodescale/led/index.html#nodescale.led.CUSTOM">CUSTOM (in module nodescale.led)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="D" class="genindex-section">
+  <h2>D</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/sys/index.html#nodescale.sys.DEBUG">DEBUG (in module nodescale.sys)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.Counter.deinit">deinit() (machine.Counter method)</a>
+
+        <ul>
+          <li><a href="autoapi/machine/index.html#machine.I2C.deinit">(machine.I2C method)</a>
+</li>
+          <li><a href="autoapi/machine/index.html#machine.PWM.deinit">(machine.PWM method)</a>
+</li>
+          <li><a href="autoapi/machine/index.html#machine.SPI.deinit">(machine.SPI method)</a>
+</li>
+          <li><a href="autoapi/machine/index.html#machine.UART.deinit">(machine.UART method)</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/nv/index.html#nodescale.nv.delete">delete() (in module nodescale.nv)</a>
+</li>
+        <li><a href="autoapi/nodescale/port/index.html#nodescale.port.Request.done">done() (nodescale.port.Request method)</a>
+</li>
+        <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.Output.drive">drive() (nodescale.safe.Output method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.PWM.duty_ns">duty_ns() (machine.PWM method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.PWM.duty_u16">duty_u16() (machine.PWM method)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="E" class="genindex-section">
+  <h2>E</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.ENVSNS_ALM_BRD_ABSENT">ENVSNS_ALM_BRD_ABSENT (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.ENVSNS_ALM_HUM_HIGH">ENVSNS_ALM_HUM_HIGH (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.ENVSNS_ALM_HUM_LOW">ENVSNS_ALM_HUM_LOW (in module nodescale_features.envsns)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.ENVSNS_ALM_TEMP_HIGH">ENVSNS_ALM_TEMP_HIGH (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.ENVSNS_ALM_TEMP_LOW">ENVSNS_ALM_TEMP_LOW (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale/sys/index.html#nodescale.sys.ERROR">ERROR (in module nodescale.sys)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="F" class="genindex-section">
+  <h2>F</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/machine/index.html#machine.Counter.FALLING">FALLING (machine.Counter attribute)</a>
+</li>
+        <li><a href="autoapi/nodescale/led/index.html#nodescale.led.FAULT">FAULT (in module nodescale.led)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.UART.flush">flush() (machine.UART method)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.forget">forget() (in module nodescale.safe)</a>
+
+        <ul>
+          <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.Output.forget">(nodescale.safe.Output method)</a>
+</li>
+        </ul></li>
+        <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.Keepalive.frames">frames() (nodescale.safe.Keepalive method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.PWM.freq">freq() (machine.PWM method)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="G" class="genindex-section">
+  <h2>G</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/net/index.html#nodescale.net.gateway_status">gateway_status() (in module nodescale.net)</a>
+</li>
+        <li><a href="autoapi/nodescale/dm/index.html#nodescale.dm.get">get() (in module nodescale.dm)</a>
+
+        <ul>
+          <li><a href="autoapi/nodescale/nv/index.html#nodescale.nv.get">(in module nodescale.nv)</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/time/index.html#time.gmtime">gmtime() (in module time)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="H" class="genindex-section">
+  <h2>H</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.HEATER_EN">HEATER_EN (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.Pin.high">high() (machine.Pin method)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.HUM_HIGH">HUM_HIGH (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.HUM_LOW">HUM_LOW (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.HUMIDITY">HUMIDITY (in module nodescale_features.envsns)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="I" class="genindex-section">
+  <h2>I</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/machine/index.html#machine.I2C">I2C (class in machine)</a>
+</li>
+        <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.I2CFrame">I2CFrame (class in nodescale.safe)</a>
+</li>
+        <li><a href="autoapi/nodescale/led/index.html#nodescale.led.IDENTIFY">IDENTIFY (in module nodescale.led)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.idle">idle() (in module machine)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.Pin.IN">IN (machine.Pin attribute)</a>
+</li>
+        <li><a href="autoapi/nodescale/led/index.html#nodescale.led.indicate">indicate() (in module nodescale.led)</a>
+</li>
+        <li><a href="autoapi/nodescale/sys/index.html#nodescale.sys.INFO">INFO (in module nodescale.sys)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.Counter.init">init() (machine.Counter method)</a>
+
+        <ul>
+          <li><a href="autoapi/machine/index.html#machine.I2C.init">(machine.I2C method)</a>
+</li>
+          <li><a href="autoapi/machine/index.html#machine.Pin.init">(machine.Pin method)</a>
+</li>
+          <li><a href="autoapi/machine/index.html#machine.PWM.init">(machine.PWM method)</a>
+</li>
+          <li><a href="autoapi/machine/index.html#machine.SoftI2C.init">(machine.SoftI2C method)</a>
+</li>
+          <li><a href="autoapi/machine/index.html#machine.SPI.init">(machine.SPI method)</a>
+</li>
+          <li><a href="autoapi/machine/index.html#machine.UART.init">(machine.UART method)</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/machine/index.html#machine.Pin.irq">irq() (machine.Pin method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.Pin.IRQ_FALLING">IRQ_FALLING (machine.Pin attribute)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.Pin.IRQ_RISING">IRQ_RISING (machine.Pin attribute)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="J" class="genindex-section">
+  <h2>J</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/led/index.html#nodescale.led.JOINING">JOINING (in module nodescale.led)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="K" class="genindex-section">
+  <h2>K</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.Keepalive">Keepalive (class in nodescale.safe)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.KEY">KEY (in module nodescale_features.envsns)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/nv/index.html#nodescale.nv.KEYS">KEYS (in module nodescale.nv)</a>
+</li>
+        <li><a href="autoapi/nodescale/nv/index.html#nodescale.nv.keys">keys() (in module nodescale.nv)</a>
+</li>
+        <li><a href="autoapi/nodescale/net/index.html#nodescale.net.kind">kind() (in module nodescale.net)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="L" class="genindex-section">
+  <h2>L</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/time/index.html#time.localtime">localtime() (in module time)</a>
+</li>
+        <li><a href="autoapi/nodescale/sys/index.html#nodescale.sys.log">log() (in module nodescale.sys)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/machine/index.html#machine.Pin.low">low() (machine.Pin method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.SPI.LSB">LSB (machine.SPI attribute)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="M" class="genindex-section">
+  <h2>M</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li>
+    machine
+
+        <ul>
+          <li><a href="autoapi/machine/index.html#module-machine">module</a>
+</li>
+        </ul></li>
+        <li><a href="autoapi/nodescale/nv/index.html#nodescale.nv.MAX_SIZE">MAX_SIZE (in module nodescale.nv)</a>
+</li>
+        <li><a href="autoapi/board/index.html#board.MB1_AN">MB1_AN (in module board)</a>
+</li>
+        <li><a href="autoapi/board/index.html#board.MB1_CS">MB1_CS (in module board)</a>
+</li>
+        <li><a href="autoapi/board/index.html#board.MB1_I2C">MB1_I2C (in module board)</a>
+</li>
+        <li><a href="autoapi/board/index.html#board.MB1_INT">MB1_INT (in module board)</a>
+</li>
+        <li><a href="autoapi/board/index.html#board.MB1_MISO">MB1_MISO (in module board)</a>
+</li>
+        <li><a href="autoapi/board/index.html#board.MB1_MOSI">MB1_MOSI (in module board)</a>
+</li>
+        <li><a href="autoapi/board/index.html#board.MB1_PWM">MB1_PWM (in module board)</a>
+</li>
+        <li><a href="autoapi/board/index.html#board.MB1_RST">MB1_RST (in module board)</a>
+</li>
+        <li><a href="autoapi/board/index.html#board.MB1_RX">MB1_RX (in module board)</a>
+</li>
+        <li><a href="autoapi/board/index.html#board.MB1_SCK">MB1_SCK (in module board)</a>
+</li>
+        <li><a href="autoapi/board/index.html#board.MB1_SCL">MB1_SCL (in module board)</a>
+</li>
+        <li><a href="autoapi/board/index.html#board.MB1_SDA">MB1_SDA (in module board)</a>
+</li>
+        <li><a href="autoapi/board/index.html#board.MB1_SPI">MB1_SPI (in module board)</a>
+</li>
+        <li><a href="autoapi/board/index.html#board.MB1_TX">MB1_TX (in module board)</a>
+</li>
+        <li><a href="autoapi/board/index.html#board.MB1_UART">MB1_UART (in module board)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/time/index.html#time.mktime">mktime() (in module time)</a>
+</li>
+        <li>
+    module
+
+        <ul>
+          <li><a href="autoapi/_onewire/index.html#module-_onewire">_onewire</a>
+</li>
+          <li><a href="autoapi/board/index.html#module-board">board</a>
+</li>
+          <li><a href="autoapi/machine/index.html#module-machine">machine</a>
+</li>
+          <li><a href="autoapi/nodescale/index.html#module-nodescale">nodescale</a>
+</li>
+          <li><a href="autoapi/nodescale/ble/index.html#module-nodescale.ble">nodescale.ble</a>
+</li>
+          <li><a href="autoapi/nodescale/cli/index.html#module-nodescale.cli">nodescale.cli</a>
+</li>
+          <li><a href="autoapi/nodescale/dm/index.html#module-nodescale.dm">nodescale.dm</a>
+</li>
+          <li><a href="autoapi/nodescale/led/index.html#module-nodescale.led">nodescale.led</a>
+</li>
+          <li><a href="autoapi/nodescale/net/index.html#module-nodescale.net">nodescale.net</a>
+</li>
+          <li><a href="autoapi/nodescale/nv/index.html#module-nodescale.nv">nodescale.nv</a>
+</li>
+          <li><a href="autoapi/nodescale/port/index.html#module-nodescale.port">nodescale.port</a>
+</li>
+          <li><a href="autoapi/nodescale/safe/index.html#module-nodescale.safe">nodescale.safe</a>
+</li>
+          <li><a href="autoapi/nodescale/sys/index.html#module-nodescale.sys">nodescale.sys</a>
+</li>
+          <li><a href="autoapi/nodescale_features/index.html#module-nodescale_features">nodescale_features</a>
+</li>
+          <li><a href="autoapi/nodescale_features/envsns/index.html#module-nodescale_features.envsns">nodescale_features.envsns</a>
+</li>
+          <li><a href="autoapi/time/index.html#module-time">time</a>
+</li>
+        </ul></li>
+        <li><a href="autoapi/machine/index.html#machine.SPI.MSB">MSB (machine.SPI attribute)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="N" class="genindex-section">
+  <h2>N</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.NAME">NAME (in module nodescale_features.envsns)</a>
+</li>
+        <li>
+    nodescale
+
+        <ul>
+          <li><a href="autoapi/nodescale/index.html#module-nodescale">module</a>
+</li>
+        </ul></li>
+        <li>
+    nodescale.ble
+
+        <ul>
+          <li><a href="autoapi/nodescale/ble/index.html#module-nodescale.ble">module</a>
+</li>
+        </ul></li>
+        <li>
+    nodescale.cli
+
+        <ul>
+          <li><a href="autoapi/nodescale/cli/index.html#module-nodescale.cli">module</a>
+</li>
+        </ul></li>
+        <li>
+    nodescale.dm
+
+        <ul>
+          <li><a href="autoapi/nodescale/dm/index.html#module-nodescale.dm">module</a>
+</li>
+        </ul></li>
+        <li>
+    nodescale.led
+
+        <ul>
+          <li><a href="autoapi/nodescale/led/index.html#module-nodescale.led">module</a>
+</li>
+        </ul></li>
+        <li>
+    nodescale.net
+
+        <ul>
+          <li><a href="autoapi/nodescale/net/index.html#module-nodescale.net">module</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li>
+    nodescale.nv
+
+        <ul>
+          <li><a href="autoapi/nodescale/nv/index.html#module-nodescale.nv">module</a>
+</li>
+        </ul></li>
+        <li>
+    nodescale.port
+
+        <ul>
+          <li><a href="autoapi/nodescale/port/index.html#module-nodescale.port">module</a>
+</li>
+        </ul></li>
+        <li>
+    nodescale.safe
+
+        <ul>
+          <li><a href="autoapi/nodescale/safe/index.html#module-nodescale.safe">module</a>
+</li>
+        </ul></li>
+        <li>
+    nodescale.sys
+
+        <ul>
+          <li><a href="autoapi/nodescale/sys/index.html#module-nodescale.sys">module</a>
+</li>
+        </ul></li>
+        <li>
+    nodescale_features
+
+        <ul>
+          <li><a href="autoapi/nodescale_features/index.html#module-nodescale_features">module</a>
+</li>
+        </ul></li>
+        <li>
+    nodescale_features.envsns
+
+        <ul>
+          <li><a href="autoapi/nodescale_features/envsns/index.html#module-nodescale_features.envsns">module</a>
+</li>
+        </ul></li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="O" class="genindex-section">
+  <h2>O</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/machine/index.html#machine.Pin.off">off() (machine.Pin method)</a>
+</li>
+        <li><a href="autoapi/nodescale/led/index.html#nodescale.led.OK">OK (in module nodescale.led)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.Pin.on">on() (machine.Pin method)</a>
+</li>
+        <li><a href="autoapi/nodescale/ble/index.html#nodescale.ble.on_beacon">on_beacon() (in module nodescale.ble)</a>
+</li>
+        <li><a href="autoapi/nodescale/net/index.html#nodescale.net.on_change">on_change() (in module nodescale.net)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/port/index.html#nodescale.port.on_event">on_event() (in module nodescale.port)</a>
+</li>
+        <li><a href="autoapi/nodescale/dm/index.html#nodescale.dm.on_written">on_written() (in module nodescale.dm)</a>
+</li>
+        <li><a href="autoapi/nodescale/port/index.html#nodescale.port.open">open() (in module nodescale.port)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.Pin.OPEN_DRAIN">OPEN_DRAIN (machine.Pin attribute)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.Pin.OUT">OUT (machine.Pin attribute)</a>
+</li>
+        <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.Output">Output (class in nodescale.safe)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="P" class="genindex-section">
+  <h2>P</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/led/index.html#nodescale.led.pattern">pattern() (in module nodescale.led)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.Pin">Pin (class in machine)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.Pin.PULL_DOWN">PULL_DOWN (machine.Pin attribute)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/machine/index.html#machine.Pin.PULL_UP">PULL_UP (machine.Pin attribute)</a>
+</li>
+        <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.Output.pulse">pulse() (nodescale.safe.Output method)</a>
+</li>
+        <li><a href="autoapi/nodescale/nv/index.html#nodescale.nv.put">put() (in module nodescale.nv)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.PWM">PWM (class in machine)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="Q" class="genindex-section">
+  <h2>Q</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/board/index.html#board.QWIIC_I2C">QWIIC_I2C (in module board)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="R" class="genindex-section">
+  <h2>R</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.Output.ramp">ramp() (nodescale.safe.Output method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.SPI.read">read() (machine.SPI method)</a>
+
+        <ul>
+          <li><a href="autoapi/machine/index.html#machine.UART.read">(machine.UART method)</a>
+</li>
+        </ul></li>
+        <li><a href="autoapi/machine/index.html#machine.ADC.read_u16">read_u16() (machine.ADC method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.ADC.read_uv">read_uv() (machine.ADC method)</a>
+</li>
+        <li><a href="autoapi/_onewire/index.html#onewire.readbit">readbit() (in module _onewire)</a>
+</li>
+        <li><a href="autoapi/_onewire/index.html#onewire.readbyte">readbyte() (in module _onewire)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.UART.readchar">readchar() (machine.UART method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.I2C.readfrom">readfrom() (machine.I2C method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.I2C.readfrom_into">readfrom_into() (machine.I2C method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.I2C.readfrom_mem">readfrom_mem() (machine.I2C method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.I2C.readfrom_mem_into">readfrom_mem_into() (machine.I2C method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.I2C.readinto">readinto() (machine.I2C method)</a>
+
+        <ul>
+          <li><a href="autoapi/machine/index.html#machine.SPI.readinto">(machine.SPI method)</a>
+</li>
+          <li><a href="autoapi/machine/index.html#machine.UART.readinto">(machine.UART method)</a>
+</li>
+        </ul></li>
+        <li><a href="autoapi/machine/index.html#machine.UART.readline">readline() (machine.UART method)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/sys/index.html#nodescale.sys.ready">ready() (in module nodescale.sys)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.I2C.recover">recover() (machine.I2C method)</a>
+</li>
+        <li><a href="autoapi/nodescale/dm/index.html#nodescale.dm.REFUSED_BUSY">REFUSED_BUSY (in module nodescale.dm)</a>
+</li>
+        <li><a href="autoapi/nodescale/dm/index.html#nodescale.dm.REFUSED_ERROR">REFUSED_ERROR (in module nodescale.dm)</a>
+</li>
+        <li><a href="autoapi/nodescale/dm/index.html#nodescale.dm.REFUSED_NO_APP">REFUSED_NO_APP (in module nodescale.dm)</a>
+</li>
+        <li><a href="autoapi/nodescale/cli/index.html#nodescale.cli.register">register() (in module nodescale.cli)</a>
+
+        <ul>
+          <li><a href="autoapi/nodescale/dm/index.html#nodescale.dm.register">(in module nodescale.dm)</a>
+</li>
+        </ul></li>
+        <li><a href="autoapi/nodescale/net/index.html#nodescale.net.registered">registered() (in module nodescale.net)</a>
+</li>
+        <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.Keepalive.renew">renew() (nodescale.safe.Keepalive method)</a>
+</li>
+        <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.Keepalive.reply">reply() (nodescale.safe.Keepalive method)</a>
+</li>
+        <li><a href="autoapi/nodescale/port/index.html#nodescale.port.Request">Request (class in nodescale.port)</a>
+</li>
+        <li><a href="autoapi/_onewire/index.html#onewire.reset">reset() (in module _onewire)</a>
+</li>
+        <li><a href="autoapi/nodescale/sys/index.html#nodescale.sys.reset_cause">reset_cause() (in module nodescale.sys)</a>
+</li>
+        <li><a href="autoapi/nodescale/sys/index.html#nodescale.sys.restart_app">restart_app() (in module nodescale.sys)</a>
+</li>
+        <li><a href="autoapi/nodescale/port/index.html#nodescale.port.Request.result">result() (nodescale.port.Request method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.Counter.RISING">RISING (machine.Counter attribute)</a>
+</li>
+        <li><a href="autoapi/nodescale/cli/index.html#nodescale.cli.run">run() (in module nodescale.cli)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="S" class="genindex-section">
+  <h2>S</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.Output.safe">safe() (nodescale.safe.Output method)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.SAMPLE_INTERVAL">SAMPLE_INTERVAL (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale/ble/index.html#nodescale.ble.scan">scan() (in module nodescale.ble)</a>
+
+        <ul>
+          <li><a href="autoapi/machine/index.html#machine.I2C.scan">(machine.I2C method)</a>
+</li>
+        </ul></li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.SCHEMA">SCHEMA (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.SENSOR_OK">SENSOR_OK (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale/dm/index.html#nodescale.dm.set">set() (in module nodescale.dm)</a>
+</li>
+        <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.settle_ms">settle_ms() (in module nodescale.safe)</a>
+</li>
+        <li><a href="autoapi/time/index.html#time.sleep">sleep() (in module time)</a>
+</li>
+        <li><a href="autoapi/time/index.html#time.sleep_ms">sleep_ms() (in module time)</a>
+</li>
+        <li><a href="autoapi/time/index.html#time.sleep_us">sleep_us() (in module time)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/machine/index.html#machine.soft_reset">soft_reset() (in module machine)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.SoftI2C">SoftI2C (class in machine)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.SPI">SPI (class in machine)</a>
+</li>
+        <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.SPIFrame">SPIFrame (class in nodescale.safe)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.I2C.start">start() (machine.I2C method)</a>
+</li>
+        <li><a href="autoapi/nodescale/net/index.html#nodescale.net.state">state() (in module nodescale.net)</a>
+</li>
+        <li><a href="autoapi/nodescale/ble/index.html#nodescale.ble.stats">stats() (in module nodescale.ble)</a>
+
+        <ul>
+          <li><a href="autoapi/machine/index.html#machine.I2C.stats">(machine.I2C method)</a>
+</li>
+          <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.Keepalive.stats">(nodescale.safe.Keepalive method)</a>
+</li>
+          <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.Output.stats">(nodescale.safe.Output method)</a>
+</li>
+        </ul></li>
+        <li><a href="autoapi/machine/index.html#machine.I2C.stop">stop() (machine.I2C method)</a>
+
+        <ul>
+          <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.Keepalive.stop">(nodescale.safe.Keepalive method)</a>
+</li>
+        </ul></li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="T" class="genindex-section">
+  <h2>T</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.TEMP_HIGH">TEMP_HIGH (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/nodescale_features/envsns/index.html#nodescale_features.envsns.TEMP_LOW">TEMP_LOW (in module nodescale_features.envsns)</a>
+</li>
+        <li><a href="autoapi/time/index.html#time.ticks_add">ticks_add() (in module time)</a>
+</li>
+        <li><a href="autoapi/time/index.html#time.ticks_cpu">ticks_cpu() (in module time)</a>
+</li>
+        <li><a href="autoapi/time/index.html#time.ticks_diff">ticks_diff() (in module time)</a>
+</li>
+        <li><a href="autoapi/time/index.html#time.ticks_ms">ticks_ms() (in module time)</a>
+</li>
+        <li><a href="autoapi/time/index.html#time.ticks_us">ticks_us() (in module time)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li>
+    time
+
+        <ul>
+          <li><a href="autoapi/time/index.html#module-time">module</a>
+</li>
+        </ul></li>
+        <li><a href="autoapi/time/index.html#time.time">time() (in module time)</a>
+</li>
+        <li><a href="autoapi/time/index.html#time.time_ns">time_ns() (in module time)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.time_pulse_us">time_pulse_us() (in module machine)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.Pin.toggle">toggle() (machine.Pin method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.UART.txdone">txdone() (machine.UART method)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="U" class="genindex-section">
+  <h2>U</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/machine/index.html#machine.UART">UART (class in machine)</a>
+</li>
+        <li><a href="autoapi/nodescale/sys/index.html#nodescale.sys.unique_id">unique_id() (in module nodescale.sys)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/sys/index.html#nodescale.sys.uptime_ms">uptime_ms() (in module nodescale.sys)</a>
+</li>
+        <li><a href="autoapi/nodescale/sys/index.html#nodescale.sys.utc">utc() (in module nodescale.sys)</a>
+</li>
+        <li><a href="autoapi/nodescale/sys/index.html#nodescale.sys.utc_s">utc_s() (in module nodescale.sys)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="V" class="genindex-section">
+  <h2>V</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/dm/index.html#nodescale.dm.validate">validate() (in module nodescale.dm)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.Counter.value">value() (machine.Counter method)</a>
+
+        <ul>
+          <li><a href="autoapi/machine/index.html#machine.Pin.value">(machine.Pin method)</a>
+</li>
+          <li><a href="autoapi/nodescale/safe/index.html#nodescale.safe.Output.value">(nodescale.safe.Output method)</a>
+</li>
+        </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/sys/index.html#nodescale.sys.versions">versions() (in module nodescale.sys)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="W" class="genindex-section">
+  <h2>W</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/nodescale/sys/index.html#nodescale.sys.WARNING">WARNING (in module nodescale.sys)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.I2C.write">write() (machine.I2C method)</a>
+
+        <ul>
+          <li><a href="autoapi/machine/index.html#machine.SPI.write">(machine.SPI method)</a>
+</li>
+          <li><a href="autoapi/machine/index.html#machine.UART.write">(machine.UART method)</a>
+</li>
+        </ul></li>
+        <li><a href="autoapi/machine/index.html#machine.SPI.write_readinto">write_readinto() (machine.SPI method)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="autoapi/_onewire/index.html#onewire.writebit">writebit() (in module _onewire)</a>
+</li>
+        <li><a href="autoapi/_onewire/index.html#onewire.writebyte">writebyte() (in module _onewire)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.UART.writechar">writechar() (machine.UART method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.I2C.writeto">writeto() (machine.I2C method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.I2C.writeto_mem">writeto_mem() (machine.I2C method)</a>
+</li>
+        <li><a href="autoapi/machine/index.html#machine.I2C.writevto">writevto() (machine.I2C method)</a>
+</li>
+    </ul></td>
+  </tr></table>
+</section>
+
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          
+          
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; Firia
+            </div>
+            Made with 
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer no-toc">
+      
+      
+      
+    </aside>
+  </div>
+</div><script src="_static/documentation_options.js?v=3b5cce75"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/scripts/furo.js?v=46bd48cc"></script>
+    </body>
+</html>

@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# The stand-in for every command install.sh runs on a host, for test_install.sh: each call is
+# one line of STUB_DIR/calls.log ("<command> <args>"), and the few answers install.sh reads come
+# from files in STUB_DIR:
+#
+#   arch        what `dpkg --print-architecture` prints (default arm64)
+#   installed   the packages `dpkg -s` finds, one per line; `apt-get install` adds to it
+#   fail/<cmd>  makes <cmd> exit 1
+#   units/<u>   a unit's state for `systemctl is-enabled` (enabled, disabled, masked; default
+#               disabled); enable, disable and mask set it
+#
+#   images.tsv  "<ref> <id>": the images docker knows
+#   load.tsv    the "<ref> <id>" lines `docker load` adds; registry.tsv those `compose pull` adds
+#   containers  the stack's container ids; `compose up -d` makes new ones when the images
+#               changed since the last up, and `compose ps -q` prints them
+#   health      the HTTP status curl -w prints (default 200)
+#   keys.tsv    "<url> <fingerprint>": the primary key `gpg --show-keys` reads in a key fetched
+#               from <url>; a key from any other URL has none it can read
+#   services    the services `compose config --services` prints (default: gateway-server,
+#               caddy, docker-proxy)
+#   owner       present when the gateway has an owner, for `gw-setup-code status`; the code
+#               `gw-setup-code new` prints is ABCD-EFGH-JKMN
+#
+# curl -o copies a file:// URL's file; for a file:// URL with no file it fails with curl's
+# exit 37, as real curl does, whatever -o names. For any other URL it writes the URL itself,
+# which stands for the key at it. gpg --dearmor -o writes an empty file.
+#
+# Each command in this folder is a link to this file.
+set -uo pipefail
+S="${STUB_DIR:?}"
+cmd="$(basename "$0")"
+echo "$cmd $*" >> "$S/calls.log"
+[ -e "$S/fail/$cmd" ] && exit 1
+touch "$S/installed"
+case "$cmd" in
+  dpkg)
+    case "${1:-}" in
+      --print-architecture) cat "$S/arch" 2> /dev/null || echo arm64 ;;
+      -s) grep -qx "${2:-}" "$S/installed"; exit $? ;;
+    esac
+    ;;
+  systemctl)
+    mkdir -p "$S/units"
+    verb="${1:-}"; shift || true
+    units=(); for a in "$@"; do case "$a" in -*) ;; *) units+=("$a") ;; esac; done
+    case "$verb" in
+      is-enabled) state="$(cat "$S/units/${units[0]}" 2> /dev/null || echo disabled)"; echo "$state"; [ "$state" = enabled ] ;;
+      enable) for u in "${units[@]}"; do echo enabled > "$S/units/$u"; done ;;
+      disable) for u in "${units[@]}"; do echo disabled > "$S/units/$u"; done ;;
+      mask) for u in "${units[@]}"; do echo masked > "$S/units/$u"; done ;;
+    esac
+    exit $?
+    ;;
+  curl)
+    out="" url="" prev=""
+    for a in "$@"; do
+      if [ "$prev" = -o ]; then out="$a"; else case "$a" in https://* | http://* | file://*) url="$a" ;; esac; fi
+      prev="$a"
+    done
+    case "$url" in file://*) [ -f "${url#file://}" ] || exit 37 ;; esac
+    if [ -n "$out" ] && [ "$out" != /dev/null ]; then
+      case "$url" in
+        file://*) cp "${url#file://}" "$out" 2> /dev/null || exit 37 ;;
+        *) printf '%s\n' "$url" > "$out" ;;
+      esac
+    fi
+    if [[ " $* " == *" -w "* ]]; then cat "$S/health" 2> /dev/null || printf 200; fi
+    ;;
+  gpg)
+    if [[ " $* " == *" --show-keys "* ]]; then
+      fpr="$(awk -v u="$(head -n 1 "${*: -1}")" '$1 == u { print $2 }' "$S/keys.tsv" 2> /dev/null)"
+      [ -z "$fpr" ] || printf 'pub:-:4096:1:%s::::::::::\nfpr:::::::::%s:\n' "${fpr: -16}" "$fpr"
+    else
+      prev=""; for a in "$@"; do [ "$prev" = -o ] && : > "$a"; prev="$a"; done
+    fi
+    ;;
+  ip)
+    printf '%s\n' "2: eth0    inet 192.0.2.10/24 brd 192.0.2.255 scope global eth0" \
+      "3: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0" \
+      "4: br-1a2b3c    inet 172.18.0.1/16 brd 172.18.255.255 scope global br-1a2b3c" \
+      "5: tun0    inet6 fd12:3456::1/64 scope global" \
+      "2: eth0    inet6 2001:db8::10/64 scope global"
+    ;;
+  docker)
+    touch "$S/images.tsv"
+    args=" $* "
+    if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
+      ref="${*: -1}"; id="$(awk -v r="$ref" '$1 == r { id = $2 } END { print id }' "$S/images.tsv")"
+      [ -n "$id" ] && echo "$id"; [ -n "$id" ]; exit $?
+    elif [ "${1:-}" = load ]; then
+      cat "$S/load.tsv" >> "$S/images.tsv" 2> /dev/null
+    elif [ "${1:-}" = compose ]; then
+      if [[ "$args" == *" pull "* ]]; then cat "$S/registry.tsv" >> "$S/images.tsv" 2> /dev/null
+      elif [[ "$args" == *" config --services "* ]]; then
+        cat "$S/services" 2> /dev/null || printf 'gateway-server\ncaddy\ndocker-proxy\n'
+      elif [[ "$args" == *" up "* ]]; then
+        stamp="$(cksum < "$S/images.tsv")"
+        if [ ! -s "$S/containers" ] || [ "$stamp" != "$(cat "$S/up.stamp" 2> /dev/null)" ]; then
+          printf 'c%s-1\nc%s-2\n' "$RANDOM" "$RANDOM" > "$S/containers"; echo "$stamp" > "$S/up.stamp"
+        fi
+      elif [[ "$args" == *" ps "* ]]; then cat "$S/containers" 2> /dev/null
+      elif [[ "$args" == *" gw-setup-code status "* ]]; then
+        if [ -e "$S/owner" ]; then echo "owner: yes"; else echo "owner: none yet"; fi
+      elif [[ "$args" == *" gw-setup-code new "* ]]; then echo ABCD-EFGH-JKMN
+      fi
+    fi
+    ;;
+  apt-get)
+    if [ "${1:-}" = install ]; then
+      for a in "$@"; do case "$a" in -* | install) ;; *) grep -qx "$a" "$S/installed" || echo "$a" >> "$S/installed" ;; esac; done
+    fi
+    ;;
+esac
+exit 0

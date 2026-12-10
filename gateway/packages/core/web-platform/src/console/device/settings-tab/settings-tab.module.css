@@ -1,0 +1,201 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/*
+ * The device Settings tab. Desktop: Device beside Alarm thresholds, Service
+ * below at full width. Below 75em the cards stack. On a phone each card is a
+ * list of rows, each opening its own editor.
+ */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--mantine-spacing-md);
+  align-items: start;
+}
+
+.grid[data-single] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 74.99em) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+}
+
+/* A block (the name, the location): its own heading, then its fields. */
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-block: 10px;
+  border-top: 1px solid var(--ct-color-border-panel);
+}
+
+.blockHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-xs);
+}
+
+/* One setting: its name, its value, and CHANGE, on one line. */
+.setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  column-gap: var(--mantine-spacing-md);
+  row-gap: 4px;
+  padding-block: 8px;
+  border-top: 1px solid var(--ct-color-border-panel);
+}
+
+.list > :first-child,
+.list > :first-child > .block,
+.list > :first-child > .setting {
+  border-top: 0;
+  padding-top: 0;
+}
+
+/* A to-do row keeps its top space, so the tint does not touch its text. */
+.list > [data-todo] > .block,
+.list > [data-todo] > .setting {
+  padding-top: 8px;
+}
+
+/* A to-do row's hairline runs edge to edge above its tint, as the tint does,
+   rather than inset by the card's padding inside it. */
+.list > [data-todo] {
+  border-top: 1px solid var(--ct-color-border-panel);
+}
+
+.list > [data-todo] > * {
+  border-top: 0;
+}
+
+.list > [data-todo]:first-child {
+  border-top: 0;
+}
+
+.label {
+  min-width: 0;
+}
+
+.value {
+  text-align: right;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.full {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 35.99em) {
+  .setting {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .label {
+    grid-column: 1 / -1;
+  }
+
+  .value {
+    text-align: left;
+  }
+}
+
+/*
+ * A disabled field keeps the value readable: the theme's disabled fade would
+ * leave a viewer squinting at what is set.
+ */
+.readOnly input {
+  opacity: 1;
+  color: var(--mantine-color-text);
+  -webkit-text-fill-color: var(--mantine-color-text);
+}
+
+/* The line under the In service switch: plain small text, tight under the
+   label, starting at the edge of the label's column rather than indented
+   with the label's own text. */
+.serviceLine {
+  padding-inline-start: 0;
+  margin-top: 0;
+  font-size: var(--mantine-font-size-xs);
+  line-height: var(--mantine-line-height-xs);
+}
+
+/* The Service card, while the node is not in service: the setup edge inside its left side. */
+.service[data-todo-card] > * {
+  box-shadow: inset 4px 0 0 var(--ct-color-setup-edge);
+}
+
+/* A phone's row: the setting and its value, opening the editor below it. */
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-sm);
+  min-height: 48px;
+  padding-block: 6px;
+  padding-inline: 0;
+  border: 0;
+  border-top: 1px solid var(--ct-color-border-panel);
+  background: transparent;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.list > :first-child > .row {
+  border-top: 0;
+}
+
+/* A to-do row's hairline is its wrapper's, above the tint; the row keeps its
+   48 px with the hairline counted in, as every other row does. */
+.list > [data-todo]:not(:first-child) > .row {
+  min-height: 47px;
+}
+
+.row[aria-disabled='true'] {
+  cursor: default;
+}
+
+.rowLabel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rowEnd {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  color: var(--mantine-color-dimmed);
+}
+
+.rowValue {
+  color: var(--mantine-color-text);
+  font-size: var(--mantine-font-size-sm);
+}
+
+.rowEditor {
+  padding-bottom: var(--mantine-spacing-sm);
+}
+
+/* The Settings tab's "N left": the setup colours, smaller than the tab's label. */
+.tabLeft {
+  height: 18px;
+  padding-inline: 6px;
+  font-size: 10px;
+  background-color: var(--ct-color-setup-badge-bg);
+  color: var(--ct-color-setup-badge-text);
+}

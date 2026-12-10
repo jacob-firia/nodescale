@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Compose fixture for the updater's real-Docker test lane (it_update.sh).
+#
+# It keeps compose.yml's update-relevant shape: the same pin variables with the same fallbacks,
+# gateway-server reading .env through env_file with the pins blanked in its environment, a
+# named data volume, healthchecks, and a mesh-forming wisun-br (container wsbrd) the updater
+# must never touch. Host networking, devices and journald are left out, and every name carries
+# IT_NAME, so a run cannot collide with a real stack or another run. It has compose.yml's three
+# base services too, so tests/compose.mac-test.yml can be given after it.
+name: ${IT_NAME:?}
+
+services:
+  wisun-br:
+    image: ${WISUN_BR_IMAGE:-${REGISTRY:-localhost}/wisun-br:${WSBRD_TAG:-latest}${WISUN_BR_DIGEST:+@${WISUN_BR_DIGEST}}}
+    container_name: ${IT_NAME:?}-wsbrd
+    command: ["wisun-br"]
+    restart: unless-stopped
+    labels: [nodescale-test=1]
+
+  gateway-server:
+    image: ${GATEWAY_SERVER_IMAGE:-${REGISTRY:-localhost}/gateway-server:${GATEWAY_TAG:-latest}${GATEWAY_SERVER_DIGEST:+@${GATEWAY_SERVER_DIGEST}}}
+    container_name: ${IT_NAME:?}-gateway-server
+    command: ["gateway-server"]
+    restart: unless-stopped
+    labels: [nodescale-test=1]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - WISUN_BR_IMAGE=
+      - GATEWAY_SERVER_IMAGE=
+      - CADDY_IMAGE=
+      - TFTPD_IMAGE=
+      - WISUN_BR_DIGEST=
+      - GATEWAY_SERVER_DIGEST=
+      - CADDY_DIGEST=
+      - TFTPD_HPA_DIGEST=
+    volumes:
+      - gateway-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c",
+        "import urllib.request; resp = urllib.request.urlopen('http://127.0.0.1:8080/api/health'); exit(0 if resp.code == 200 else 1)"]
+      interval: 2s
+      timeout: 5s
+      start_period: 6s
+      retries: 2
+
+  tftpd-hpa:
+    image: ${TFTPD_IMAGE:-${REGISTRY:-localhost}/tftpd-hpa:latest${TFTPD_HPA_DIGEST:+@${TFTPD_HPA_DIGEST}}}
+    container_name: ${IT_NAME:?}-tftpd-hpa
+    command: ["tftpd-hpa"]
+    restart: unless-stopped
+    labels: [nodescale-test=1]
+    # The stand-in ignores SIGTERM, so every stop takes this long: the window to kill a recreate.
+    stop_grace_period: 15s
+
+  docker-proxy:
+    # A third-party image at a fixed tag in compose.yml, with no pin variable.
+    image: ${REGISTRY:-localhost}/docker-proxy:v1
+    container_name: ${IT_NAME:?}-docker-proxy
+    command: ["docker-proxy"]
+    restart: unless-stopped
+    labels: [nodescale-test=1]
+
+  caddy:
+    image: ${CADDY_IMAGE:-${REGISTRY:-localhost}/caddy:latest${CADDY_DIGEST:+@${CADDY_DIGEST}}}
+    container_name: ${IT_NAME:?}-caddy
+    command: ["caddy"]
+    restart: unless-stopped
+    labels: [nodescale-test=1]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os; os.kill(1, 0)"]
+      interval: 2s
+      timeout: 5s
+      start_period: 2s
+      retries: 2
+
+volumes:
+  gateway-data:
+    labels: [nodescale-test=1]

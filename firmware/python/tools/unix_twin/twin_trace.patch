@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+diff --git a/py/bc.h b/py/bc.h
+index 8caac6d..053aa40 100644
+--- a/py/bc.h
++++ b/py/bc.h
+@@ -245,7 +245,7 @@ typedef struct _mp_code_state_t {
+     #if MICROPY_STACKLESS
+     struct _mp_code_state_t *prev;
+     #endif
+-    #if MICROPY_PY_SYS_SETTRACE
++    #if MICROPY_PY_SYS_SETTRACE || MICROPY_TWIN_TRACE
+     struct _mp_code_state_t *prev_state;
+     struct _mp_obj_frame_t *frame;
+     #endif
+diff --git a/py/mpstate.h b/py/mpstate.h
+index 7335309..00b8b0d 100644
+--- a/py/mpstate.h
++++ b/py/mpstate.h
+@@ -320,7 +320,7 @@ typedef struct _mp_state_thread_t {
+     // If MP_OBJ_STOP_ITERATION is propagated then this holds its argument.
+     mp_obj_t stop_iteration_arg;
+ 
+-    #if MICROPY_PY_SYS_SETTRACE
++    #if MICROPY_PY_SYS_SETTRACE || MICROPY_TWIN_TRACE
+     mp_obj_t prof_trace_callback;
+     bool prof_callback_is_executing;
+     struct _mp_code_state_t *current_code_state;
+diff --git a/py/runtime.c b/py/runtime.c
+index dcfb968..3eff0ed 100644
+--- a/py/runtime.c
++++ b/py/runtime.c
+@@ -164,7 +164,7 @@ void mp_init(void) {
+     MP_STATE_VM(sys_mutable[MP_SYS_MUTABLE_PS2]) = MP_OBJ_NEW_QSTR(MP_QSTR__dot__dot__dot__space_);
+     #endif
+ 
+-    #if MICROPY_PY_SYS_SETTRACE
++    #if MICROPY_PY_SYS_SETTRACE || MICROPY_TWIN_TRACE
+     MP_STATE_THREAD(prof_trace_callback) = MP_OBJ_NULL;
+     MP_STATE_THREAD(prof_callback_is_executing) = false;
+     MP_STATE_THREAD(current_code_state) = NULL;
+diff --git a/py/runtime.h b/py/runtime.h
+index 7547cad..45ea027 100644
+--- a/py/runtime.h
++++ b/py/runtime.h
+@@ -177,7 +177,7 @@ static inline void mp_thread_init_state(mp_state_thread_t *ts, size_t stack_size
+     ts->nlr_jump_callback_top = NULL;
+     ts->mp_pending_exception = MP_OBJ_NULL;
+ 
+-    #if MICROPY_PY_SYS_SETTRACE
++    #if MICROPY_PY_SYS_SETTRACE || MICROPY_TWIN_TRACE
+     ts->prof_trace_callback = MP_OBJ_NULL;
+     ts->prof_callback_is_executing = false;
+     ts->current_code_state = NULL;
+diff --git a/py/vm.c b/py/vm.c
+index ed0ddd6..efa87c4 100644
+--- a/py/vm.c
++++ b/py/vm.c
+@@ -187,6 +187,14 @@
+     } \
+ } while(0)
+ 
++#elif MICROPY_TWIN_TRACE
++// The heap twin's tracing build (tools/unix_twin/): the chain of bytecode
++// frames kept, with no frame objects, so an allocation can name its caller.
++#define FRAME_SETUP() do { MP_STATE_THREAD(current_code_state) = code_state; } while (0)
++#define FRAME_ENTER() do { code_state->prev_state = MP_STATE_THREAD(current_code_state); } while (0)
++#define FRAME_LEAVE() do { MP_STATE_THREAD(current_code_state) = code_state->prev_state; } while (0)
++#define FRAME_UPDATE()
++#define TRACE_TICK(current_ip, current_sp, is_exception)
+ #else // MICROPY_PY_SYS_SETTRACE
+ #define FRAME_SETUP()
+ #define FRAME_ENTER()

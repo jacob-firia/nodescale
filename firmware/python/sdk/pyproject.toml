@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# nodescale-sdk: what an application developer installs to build node applications, with no
+# clone of the platform. It carries the bundle tool and its formats from firmware/python/
+# (tools/bundle.py, the spec_v1 and set_v1 codecs, the committed core set modules and the
+# shared drivers), copied into the wheel at build time, so the package and the tree build the
+# same bundles (hatch_build.py). `uv build firmware/python/sdk` builds the sdist, then the wheel
+# from it, as an installer from source would.
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "nodescale-sdk"
+# The framework's one version (VERSION); scripts/release/check_versions.py keeps them equal.
+version = "0.7.0"
+license = "Apache-2.0"
+description = "Create, declare and build NodeScale node applications"
+readme = "README.md"
+requires-python = ">=3.10"
+# PyPI's build of the MicroPython the node runs (v1.29.0): byte-identical output to the
+# vendored compiler, and no C toolchain to install.
+dependencies = ["mpy-cross==1.29.0.post2"]
+
+[project.optional-dependencies]
+# `nodescale pack check` reads YAML manifests against a JSON schema. Pins match the catalog's.
+pack = ["pyyaml==6.0.1", "jsonschema==4.23.0"]
+# `nodescale app test` runs an application's tests/ with pytest and the plugin below.
+test = ["pytest>=8,<9"]
+
+[project.scripts]
+nodescale = "nodescale_sdk.cli:main"
+
+# The `node` fixture, for any pytest run in an environment with the SDK installed.
+[project.entry-points.pytest11]
+nodescale = "nodescale_sdk.testing.plugin"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/nodescale_sdk"]
+exclude = ["__pycache__", "*.pyc"]
+
+# hatch_build.py adds the bundle tool and its formats from firmware/python/ under
+# nodescale_sdk/_fw/, from the tree or from an sdist.
+[tool.hatch.build.hooks.custom]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["__pycache__", "*.pyc"]

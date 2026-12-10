@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "sets": {
+    "envsns": {
+      "label": "Environment",
+      "help": "Temperature and humidity from the mikroBUS click board, with threshold alarms",
+      "alarms": {
+        "state": 20, "active": 21, "rtn": 22, "ack": 23,
+        "bits": {
+          "0": {"label": "Temperature high", "severity": "warning"},
+          "1": {"label": "Temperature low", "severity": "warning"},
+          "2": {"label": "Humidity high", "severity": "warning"},
+          "3": {"label": "Humidity low", "severity": "info"},
+          "4": {"label": "Sensor board absent", "severity": "critical"}
+        }
+      },
+      "props": {
+        "1":  {"label": "Air temperature", "unit": "°C", "decimals": 1, "min": -40, "max": 125, "kind": "measurement"},
+        "2":  {"label": "Humidity", "unit": "%RH", "decimals": 0, "min": 0, "max": 100, "kind": "measurement"},
+        "3":  {"label": "Sensor responding", "kind": "state", "enum": {"0": "No", "1": "Yes"}},
+        "4":  {"label": "Sample interval", "unit": "s", "min": 1, "max": 3600, "kind": "setting", "writable": true, "commission": true},
+        "5":  {"label": "Heater", "kind": "setting", "writable": true, "enum": {"0": "Off", "1": "On"}},
+        "6":  {"label": "High temperature alarm at", "unit": "°C", "decimals": 1, "min": -40, "max": 125, "kind": "setting", "writable": true},
+        "7":  {"label": "Low temperature alarm at", "unit": "°C", "decimals": 1, "min": -40, "max": 125, "kind": "setting", "writable": true},
+        "8":  {"label": "High humidity alarm at", "unit": "%RH", "decimals": 0, "min": 0, "max": 100, "kind": "setting", "writable": true},
+        "9":  {"label": "Low humidity alarm at", "unit": "%RH", "decimals": 0, "min": 0, "max": 100, "kind": "setting", "writable": true},
+        "10": {"label": "Alarm hysteresis", "unit": "°C or %RH", "decimals": 1, "min": 0, "max": 20, "kind": "setting", "writable": true},
+        "20": {"label": "Alarm", "kind": "alarm_state", "enum": {"0": "Normal", "1": "Alarm", "2": "Unknown", "3": "Returned to normal"}},
+        "21": {"label": "Active alarms", "kind": "alarm_bits"},
+        "22": {"label": "Returned-to-normal alarms", "kind": "alarm_bits"},
+        "23": {"label": "Acknowledge", "kind": "alarm_ack", "writable": true}
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+# The hosts install.sh installs a gateway on, one per line: os-release ID, os-release
+# VERSION_ID, the dpkg architecture, then the name it gives the host. install.sh refuses any
+# other, and test_install.sh reads this file for its refusal cases, so a host is added here and
+# nowhere else. Raspberry Pi OS (64-bit) identifies as debian on arm64; its 32-bit build
+# (raspbian, armhf) is refused.
+debian 13 arm64 Raspberry Pi OS (64-bit) or Debian 13, arm64
+debian 13 amd64 Debian 13, amd64

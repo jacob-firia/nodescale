@@ -1,0 +1,4 @@
+api_version = 0x020a00
+bsi = 4711
+pan_id = 0x1a2b
+network_name = NodeScale

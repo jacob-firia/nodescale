@@ -1,0 +1,15 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.mono {
+  font-family: var(--mantine-font-family-monospace);
+  font-variant-numeric: lining-nums tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.time {
+  font-family: var(--mantine-font-family-monospace);
+  font-variant-numeric: lining-nums tabular-nums;
+}

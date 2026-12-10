@@ -1,0 +1,40 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "project",
+      "displayName": "dk_fg25_app, debug and release",
+      "generator": "Ninja Multi-Config",
+      "binaryDir": "${sourceDir}/build",
+      "toolchainFile": "${sourceDir}/toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_CONFIGURATION_TYPES": "debug;release"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "debug",
+      "displayName": "dk_fg25_app (debug)",
+      "configurePreset": "project",
+      "configuration": "debug",
+      "targets": [
+        "dk_fg25_app"
+      ]
+    },
+    {
+      "name": "release",
+      "displayName": "dk_fg25_app (release)",
+      "configurePreset": "project",
+      "configuration": "release",
+      "targets": [
+        "dk_fg25_app"
+      ]
+    }
+  ]
+}

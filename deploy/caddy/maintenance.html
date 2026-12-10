@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+<!--
+  Maintenance fallback served by Caddy when gateway-server is unreachable, so
+  an operator sees a stated outage rather than a connection error.
+
+  This file is baked into the caddy image at /etc/caddy/maintenance.html
+  (deploy/caddy/Dockerfile, built by deploy/build-images.sh).
+
+  SELF-CONTAINED MANDATE — no external CSS, JS, fonts, or images. gateway-server
+  (which serves /assets/*, /fonts/*, /favicon.svg) is by definition unreachable
+  when this page is shown. The page carries no wordmark face of its own,
+  so the wordmark and all body/heading text render from the platform system font
+  stack — nothing is embedded, keeping the page trivially self-contained.
+
+  THEME — the inline <head> script picks light/dark to match the gateway web
+  app, resolving in order: a ?theme=light|dark URL override (handy for
+  previewing) -> the app's persisted preference (localStorage 'iot-preferences')
+  -> Mantine's own key ('mantine-color-scheme-value') -> the OS
+  prefers-color-scheme. This page is same-origin with the SPA, so those
+  localStorage keys are readable here.
+
+  LAST CONNECTED — the web app's backend-health store persists `lastSeenAt`
+  (epoch ms) to localStorage['iot-backend-health'] on each successful API
+  round-trip. This page reads it (same-origin) to show "last connected at
+  HH:MM" while it waits; the line stays hidden until a heartbeat exists.
+
+  RECOVERY — the inline script at the bottom polls /api/health every 5 s. On the
+  first 200 we hard-navigate to /login so the operator can re-authenticate.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gateway — Reconnecting</title>
+
+  <script>
+    // Resolve the color scheme BEFORE first paint to avoid a flash. Mirrors the
+    // gateway web app: ?theme= override -> 'iot-preferences' (Zustand persist)
+    // -> 'mantine-color-scheme-value' (Mantine) -> OS preference.
+    (function applyColorScheme() {
+      function resolve() {
+        try {
+          var override = new URLSearchParams(window.location.search).get('theme')
+          if (override === 'light' || override === 'dark') return override
+
+          var prefs = JSON.parse(
+            window.localStorage.getItem('iot-preferences') || 'null'
+          )
+          var pref = prefs && prefs.state && prefs.state.theme
+          if (pref === 'light' || pref === 'dark') return pref
+
+          var mantine = window.localStorage.getItem('mantine-color-scheme-value')
+          if (mantine === 'light' || mantine === 'dark') return mantine
+        } catch (err) {
+          // localStorage blocked or unparseable — fall through to OS preference.
+        }
+        return window.matchMedia &&
+          window.matchMedia('(prefers-color-scheme: dark)').matches
+          ? 'dark'
+          : 'light'
+      }
+      document.documentElement.setAttribute(
+        'data-mantine-color-scheme',
+        resolve()
+      )
+    })()
+  </script>
+
+  <style>
+    /*
+     * Design tokens lifted from @iot/ui (shared/src/theme/tokens.css). Light is
+     * the default; the [data-mantine-color-scheme] block overrides for dark. The
+     * app does not override Mantine's default gray scale, so those hexes are
+     * used as-is; dark uses "True Tungsten".
+     */
+    :root {
+      --mx-bg-from: #f1f3f5;          /* mantine gray-1 */
+      --mx-bg-to: #e9ecef;            /* mantine gray-2 */
+      --mx-card-bg: #ffffff;          /* --ct-color-surface-panel (light) */
+      --mx-card-border: #ced4da;      /* --ct-color-border-panel -> gray-4 */
+      --mx-heading: #495057;          /* --ct-color-text-heading -> gray-7 */
+      --mx-wordmark: #000000;         /* wordmark letters — black on the white card */
+      --mx-dimmed: #868e96;           /* gray-6 — body + supplementary text, matches login dimmed */
+      --mx-accent: #228be6;           /* accent blue (brand base) */
+      --mx-shadow:
+        0 1.25rem 1.5625rem -0.3125rem rgba(0, 0, 0, 0.05),
+        0 0.625rem 0.625rem -0.3125rem rgba(0, 0, 0, 0.04);
+      color-scheme: light;
+    }
+
+    [data-mantine-color-scheme='dark'] {
+      --mx-bg-from: #0e0e0e;          /* tungsten dark-8 — app background */
+      --mx-bg-to: #050505;            /* tungsten dark-9 — chassis */
+      --mx-card-bg: #1f1f1f;          /* --ct-color-surface-panel (dark) -> dark-6 */
+      --mx-card-border: #404040;      /* --ct-color-border-panel (dark) -> dark-4 */
+      --mx-heading: #a3a3a3;          /* --ct-color-text-heading (dark) -> dark-1 */
+      --mx-wordmark: #ffffff;         /* wordmark letters — white on the dark card */
+      --mx-dimmed: #737373;           /* tungsten dark-2 — body + supplementary text */
+      --mx-accent: #228be6;           /* accent blue holds in both schemes */
+      --mx-shadow:
+        0 1.25rem 1.5625rem -0.3125rem rgba(0, 0, 0, 0.45),
+        0 0.625rem 0.625rem -0.3125rem rgba(0, 0, 0, 0.4);
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: 2rem 1rem;
+      display: grid;
+      place-items: center;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI',
+                   system-ui, Roboto, 'Helvetica Neue', Arial, sans-serif;
+      color: var(--mx-dimmed);
+      /* 135deg gradient — identical construction to the login page background */
+      background: linear-gradient(
+        135deg,
+        var(--mx-bg-from) 0%,
+        var(--mx-bg-to) 100%
+      );
+    }
+
+    /* The card — mirrors the login <Card shadow="xl" radius="md" maw={400}>. */
+    .card {
+      width: 100%;
+      max-width: 400px;
+      padding: 1.5rem;                /* mantine spacing lg */
+      background: var(--mx-card-bg);
+      border: 1px solid var(--mx-card-border);
+      border-radius: 0.5rem;          /* mantine radius md */
+      box-shadow: var(--mx-shadow);
+      text-align: center;
+    }
+    @media (min-width: 48em) {
+      .card { padding: 2rem; }         /* mantine spacing xl at the sm breakpoint */
+    }
+
+    /* Brand block — the product wordmark + tagline, same slot as the login
+       header. De-branded to a plain, letter-spaced system-font wordmark; a
+       product-specific bundle can swap in its own face here. */
+    .brand {
+      margin-bottom: 1.5rem;
+    }
+    .wordmark {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI',
+                   system-ui, sans-serif;
+      font-weight: 600;
+      font-size: 1.5rem;
+      letter-spacing: 0.15em;
+      line-height: 1.2;
+      color: var(--mx-wordmark);
+    }
+    @media (min-width: 48em) {
+      .wordmark { font-size: 2rem; }
+    }
+    .wordmark .accent { color: var(--mx-accent); }
+    .tagline {
+      margin: 0.25rem 0 0;
+      font-size: 0.875rem;
+      color: var(--mx-dimmed);
+    }
+
+    /* Status indicator + copy. */
+
+    /* Dots loader — mirrors Mantine's <Loader type="dots">, the variant the
+       login "Sign In" button uses. Three dots; the middle one is offset half a
+       cycle so dots 1 + 3 pulse against dot 2. Geometry and timing are lifted
+       verbatim from @mantine/core's Loader.css. */
+    .dots {
+      --loader-size: 36px;            /* Mantine loader size "md" */
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: calc(var(--loader-size) / 10);
+      width: var(--loader-size);
+      height: var(--loader-size);
+      margin: 0 auto 1.25rem;
+    }
+    .dots .dot {
+      width: calc(var(--loader-size) / 3 - var(--loader-size) / 15);
+      height: calc(var(--loader-size) / 3 - var(--loader-size) / 15);
+      border-radius: 50%;
+      background: var(--mx-accent);
+      animation: dot-pulse 0.8s infinite linear;
+    }
+    .dots .dot:nth-child(2) {
+      animation-delay: 0.4s;
+    }
+    @keyframes dot-pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50%      { transform: scale(0.6); opacity: 0.5; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .dots .dot { animation-duration: 2.4s; }
+    }
+
+    .status {
+      margin: 0 0 0.5rem;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI',
+                   system-ui, sans-serif;
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      color: var(--mx-heading);
+    }
+    p.message {
+      margin: 0.375rem 0;
+      font-size: 0.95rem;
+      line-height: 1.5;
+      color: var(--mx-dimmed);
+    }
+
+    /* "Last connected at HH:MM" — populated by the showLastConnected script
+       below; ships hidden, revealed only when a heartbeat timestamp exists. */
+    .last-seen {
+      margin: 1.5rem 0 0;
+      font-size: 0.8rem;
+      color: var(--mx-dimmed);
+    }
+  </style>
+</head>
+<body>
+  <main class="card" role="status" aria-live="polite">
+    <div class="brand">
+      <h1 class="wordmark">G<span class="accent">A</span>TEWAY</h1>
+      <p class="tagline">Device Gateway</p>
+    </div>
+
+    <div class="dots" aria-hidden="true">
+      <span class="dot"></span>
+      <span class="dot"></span>
+      <span class="dot"></span>
+    </div>
+
+    <h2 class="status">Reconnecting…</h2>
+    <p class="message">We’ve lost connection with the gateway.</p>
+    <p class="message">We’re automatically trying to reconnect — this page will refresh on its own once the connection is back.</p>
+    <p class="last-seen" hidden></p>
+  </main>
+
+  <script>
+    // Poll /api/health every 5 s. The first 200 means FastAPI is responsive —
+    // hard-navigate to /login so the operator can re-authenticate.
+    //
+    // /api/health (shallow probe) rather than /api/health/ready (deeper DB-ready
+    // check): /api/health has needed no sign-in since this page was first
+    // written, while /api/health/ready was added later — an older deployed
+    // gateway-server image would 401 on /ready and never let this page detect
+    // recovery. Switch to /api/health/ready once every gateway runs the newer
+    // image.
+    (function pollForRecovery() {
+      var POLL_INTERVAL_MS = 5000
+
+      async function check() {
+        try {
+          var res = await fetch('/api/health', { cache: 'no-store' })
+          if (res.ok) {
+            // Hard navigation so any stale JS state is dropped.
+            window.location.replace('/login')
+            return
+          }
+        } catch (err) {
+          // Network error — gateway still down. Retry next tick.
+        }
+        setTimeout(check, POLL_INTERVAL_MS)
+      }
+
+      // Brief delay so a fast restart doesn't fire a request the very instant
+      // Caddy serves this page.
+      setTimeout(check, 1000)
+    })()
+  </script>
+
+  <script>
+    // Show "last connected at HH:MM" if the SPA left a heartbeat behind.
+    // The web app's backend-health store persists `lastSeenAt` (epoch ms) to
+    // localStorage['iot-backend-health'] on each successful API round-trip;
+    // same-origin, so this page can read it. Absent/unparseable -> stay hidden.
+    (function showLastConnected() {
+      var el = document.querySelector('.last-seen')
+      if (!el) return
+      try {
+        var raw = window.localStorage.getItem('iot-backend-health')
+        var lastSeenAt = raw && JSON.parse(raw).state.lastSeenAt
+        if (typeof lastSeenAt === 'number' && isFinite(lastSeenAt)) {
+          el.textContent =
+            'Last connected at ' +
+            new Date(lastSeenAt).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          el.hidden = false
+        }
+      } catch (err) {
+        // No heartbeat written yet, or unparseable — leave the line hidden.
+      }
+    })()
+  </script>
+</body>
+</html>

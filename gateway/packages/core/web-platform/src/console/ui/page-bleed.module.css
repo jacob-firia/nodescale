@@ -1,0 +1,19 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/*
+ * A page that fills the shell's content area to the window's edges, as a table
+ * or a map needs, so neither sits inside a second margin: it cancels the content padding on every
+ * side, and the page's own container sets the space around its table.
+ */
+
+.bleed {
+  position: relative;
+  /* Keeps the map's layers below the shell's header and slide-out navigation. */
+  isolation: isolate;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: calc(-1 * var(--mantine-spacing-lg));
+}

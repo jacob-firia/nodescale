@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# At boot, `nodescale-gateway update recover`: an update a shutdown or a power cut interrupted is
+# finished if its new image turns healthy, and rolled back if not, before anything else runs one.
+[Unit]
+Description=Finish or roll back an interrupted gateway update
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+Environment=NODESCALE_DIR=/opt/nodescale
+ExecStart=/usr/local/bin/nodescale-gateway update recover
+
+[Install]
+WantedBy=multi-user.target

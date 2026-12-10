@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""sign-release: sign a gateway release manifest for `nodescale-gateway update`.
+
+    deploy/sign-release <manifest.json> --key <signer> --profile <test-key|production> [--out FILE]
+
+Writes a detached signature over the manifest's exact bytes (default: <manifest>.sig, beside
+it), the file `nodescale-gateway update` checks against the gateway's trusted release key before
+it reads anything from the manifest: manifest.json.sig in a release bundle, <URL>.sig next to a
+manifest served at a URL. Sign the manifest last: any change to it afterwards, even one byte, and
+the gateway refuses the release.
+
+The signature is ECDSA P-256 over the SHA-256 of the bytes, DER-encoded, which a gateway checks
+with `openssl dgst -sha256 -verify <key> -signature <sig> <manifest>`. It signs through the
+same swappable signer as firmware signing (firmware/python/tools/sign.py). `--key` is one of:
+
+- a path to a PEM private key, or `local:<path>`;
+- `gcpkms:projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>/cryptoKeyVersions/<v>`, a
+  key version in Google Cloud KMS, whose private key never leaves KMS. It needs the packages
+  deploy/release/requirements-kms.txt pins and Application Default Credentials.
+
+Any other signer added to sign.py's make_signer works here unchanged. The production profile
+refuses a key on firmware/python/tools/signing-denylist.txt (keys whose private half is public). Make a key with `sign.py genkey`; give the gateway its
+public half with `nodescale-gateway update trust <key>.pub.pem`.
+
+It verifies the signature with the signer's public key before writing it, and prints the
+key's fingerprint, which `nodescale-gateway update trust` prints for the same key.
+
+Exits 0 on success, 1 on a failure (the reason on stderr), 2 on a usage error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "firmware" / "python" / "tools"))
+from cryptography.exceptions import InvalidSignature  # noqa: E402
+from cryptography.hazmat.primitives import hashes  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
+from sign import PROFILES, SignError, check_profile, fingerprint, make_signer  # noqa: E402
+
+
+def sign_release(manifest: Path, key: str, profile: str, out: Path) -> str:
+    """Sign `manifest` into `out`; returns the signing key's fingerprint."""
+    signer = make_signer(key)
+    check_profile(signer, profile)
+    try:
+        data = manifest.read_bytes()
+    except OSError as e:
+        raise SignError(f"cannot read {manifest}: {e}") from None
+    signature = signer.sign_digest(hashlib.sha256(data).digest())
+    try:
+        signer.public_key().verify(signature, data, ec.ECDSA(hashes.SHA256()))
+    except InvalidSignature:
+        raise SignError("the signer's signature does not verify with its own public key") from None
+    out.write_bytes(signature)
+    return fingerprint(signer.public_key())
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="sign-release", description="Sign a gateway release manifest.")
+    parser.add_argument("manifest", type=Path)
+    parser.add_argument("--key", required=True, help="the signer: a PEM private key path, local:<path>, or gcpkms:<Cloud KMS key version>")
+    parser.add_argument("--profile", required=True, choices=PROFILES)
+    parser.add_argument("--out", type=Path, help="the signature file (default: <manifest>.sig)")
+    args = parser.parse_args(argv)
+    out = args.out or args.manifest.with_name(args.manifest.name + ".sig")
+    try:
+        fp = sign_release(args.manifest, args.key, args.profile, out)
+    except SignError as e:
+        print(f"sign-release: {e}", file=sys.stderr)
+        return 1
+    print(f"sign-release: {out} (key {fp})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

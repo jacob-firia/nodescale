@@ -1,0 +1,11 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.root {
+  /* Tabular figures for all numeric content within cards */
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.metrics {
+  /* Consistent label-value styling */
+}

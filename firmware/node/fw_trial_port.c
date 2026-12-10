@@ -1,0 +1,186 @@
+// SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+// SPDX-License-Identifier: Apache-2.0
+
+/* The self-recovery policy on the chip the core runs on (fw_trial_port.h). */
+
+#include "fw_trial_port.h"
+
+#include <stdio.h>
+
+#include "app.h"
+#include "app_log.h"
+#include "device_config.h"
+#include "features.h"
+#include "fw_fetch.h"
+#include "fw_slot_owner.h"
+#include "fw_target.h"
+#include "fw_trial.h"
+#include "log_ring.h"
+#include "net_core.h"
+#include "nv_keys.h"
+#include "nvm3_default.h"
+#include "tftp_get.h"
+
+#define TICK_MS 1000
+
+static fw_trial_t s_trial;
+
+static void save(void)
+{
+  Ecode_t err;
+  if (s_trial.rec.state == FW_TRIAL_NONE) {
+    err = nvm3_deleteObject(nvm3_defaultHandle, NV_KEY_FW_TRIAL);
+    if (err == ECODE_NVM3_ERR_KEY_NOT_FOUND) {
+      err = ECODE_NVM3_OK;
+    }
+  } else {
+    err = nvm3_writeData(nvm3_defaultHandle, NV_KEY_FW_TRIAL, &s_trial.rec, sizeof s_trial.rec);
+  }
+  if (err != ECODE_NVM3_OK) {
+    core_log(APP_LOG_LEVEL_ERROR, "ERROR: the core's trial record did not write (0x%lx)\n", (unsigned long)err);
+    return;  // still dirty: the next tick tries again
+  }
+  fw_trial_saved(&s_trial);
+}
+
+static uint32_t uptime_ms(void)
+{
+  return (uint32_t)get_system_time_ms();
+}
+
+static void fetched(fw_fetch_result_t result)
+{
+  app_log_info("Self-recovery: fetching v%.1f %s\n", (double)s_trial.rec.prev_version, fw_fetch_result_name(result));
+  fw_trial_fetched(&s_trial, result == FW_FETCH_OK, uptime_ms());
+}
+
+static void report(node_properties_t *w)
+{
+  fw_target_props_t self = fw_target_props(fw_target_applied(FW_APPLY_SELF), w);
+  switch (fw_trial_report(&s_trial)) {
+    case FW_TRIAL_REPORT_REVERTED:
+      *self.sta = FW_OTA_ERROR;
+      *self.err = FW_OTA_ERR_REVERTED;
+      break;
+    case FW_TRIAL_REPORT_REVERT_PENDING:
+      if (!s_trial.fetching) {
+        *self.sta = FW_OTA_ERROR;
+        *self.err = FW_OTA_ERR_REVERT_PENDING;
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+static void tick(void *arg)
+{
+  (void)arg;
+  node_properties_t *w = features_get_node();
+  fw_image_target_t self = fw_target_applied(FW_APPLY_SELF)->target;
+  float fed_cur = *fw_target_props(fw_target_applied(FW_APPLY_FED), w).cur;
+  fw_trial_state_t before = (fw_trial_state_t)s_trial.rec.state;
+
+  // The confirm: the radio chip answered on the coprocessor link (its version came in
+  // the link's hello) and the gateway acknowledged the registration.
+  if ((before == FW_TRIAL_ON_TRIAL || before == FW_TRIAL_REVERTING || before == FW_TRIAL_AWAITING) &&
+      fed_cur != 0.0f && net_core_registered()) {
+    fw_trial_confirm(&s_trial);
+    app_log_info("Self-recovery: core v%.1f confirmed\n", (double)FW_MAIN_VERSION);
+  }
+
+  net_addr_t gateway;
+  bool have_gateway = net_core_gateway(&gateway);
+  bool can_fetch = have_gateway && !fw_fetch_active() && !fw_slot_held() && !fw_slot_check_pending();
+  float prev = s_trial.rec.prev_version;
+  bool prev_armed = prev > 0.0f && fw_version_eq(fw_slot_armed_version(), prev);
+
+  switch (fw_trial_next(&s_trial, uptime_ms(), can_fetch, prev_armed)) {
+    case FW_TRIAL_DO_NOTHING:
+      break;
+    case FW_TRIAL_DO_SAVE:
+      save();
+      break;
+    case FW_TRIAL_DO_FETCH: {
+      char name[TFTP_GET_FILENAME_MAX];
+      fw_fetch_filename(name, sizeof name, self, prev);
+      app_log_info("Self-recovery: fetching the previous core %s (attempt %u)\n", name,
+                   (unsigned)s_trial.rec.fetch_fails);
+      if (!fw_fetch_start(self, prev, &gateway, fetched)) {
+        fw_trial_fetched(&s_trial, false, uptime_ms());
+      }
+      break;
+    }
+    case FW_TRIAL_DO_INSTALL:
+      app_log_info("Self-recovery: reinstalling the previous core v%.1f\n", (double)prev);
+      (void)fw_slot_commit_if_armed(prev);  // refused now (a check pending), asked again next tick
+      break;
+  }
+  if ((fw_trial_state_t)s_trial.rec.state != before) {
+    log_ring_put(APP_LOG_LEVEL_WARNING, LOG_SRC_CORE, "self-recovery: %s -> %s\n", fw_trial_state_name(before),
+                 fw_trial_state_name((fw_trial_state_t)s_trial.rec.state));
+  }
+  report(w);
+}
+
+void fw_trial_port_init(void)
+{
+  fw_trial_record_t rec;
+  uint32_t type;
+  size_t len;
+  bool present = nvm3_getObjectInfo(nvm3_defaultHandle, NV_KEY_FW_TRIAL, &type, &len) == ECODE_NVM3_OK;
+  if (present && (len != sizeof rec ||
+                  nvm3_readData(nvm3_defaultHandle, NV_KEY_FW_TRIAL, &rec, sizeof rec) != ECODE_NVM3_OK)) {
+    rec.magic = 0;  // there, but not a record: dropped
+  }
+  fw_trial_boot(&s_trial, present ? &rec : NULL, FW_MAIN_VERSION);
+  if (s_trial.dirty) {
+    save();
+  }
+  switch ((fw_trial_state_t)s_trial.rec.state) {
+    case FW_TRIAL_ON_TRIAL:
+      app_log_info("Self-recovery: core v%.1f on trial, boot %u of %u\n", (double)FW_MAIN_VERSION,
+                   (unsigned)s_trial.rec.boots, (unsigned)FW_TRIAL_MAX_BOOTS);
+      break;
+    case FW_TRIAL_REVERTING:
+    case FW_TRIAL_AWAITING:
+      core_log(APP_LOG_LEVEL_WARNING, "Self-recovery: core v%.1f never confirmed; putting back v%.1f\n",
+               (double)FW_MAIN_VERSION, (double)s_trial.rec.prev_version);
+      break;
+    case FW_TRIAL_REVERTED:
+      core_log(APP_LOG_LEVEL_WARNING, "Self-recovery: v%.1f reinstalled; v%.1f is refused while the goal names it\n",
+               (double)FW_MAIN_VERSION, (double)s_trial.rec.new_version);
+      break;
+    default:
+      break;
+  }
+  if (register_periodic_event(tick, TICK_MS) == NULL) {
+    core_log(APP_LOG_LEVEL_ERROR, "ERROR: the self-recovery tick did not start\n");
+  }
+}
+
+void fw_trial_port_committing(float version)
+{
+  fw_trial_commit(&s_trial, version, FW_MAIN_VERSION);
+  if (s_trial.dirty) {
+    save();  // before the reboot: the new core's first boot must find it
+  }
+}
+
+void fw_trial_port_show(void)
+{
+  const fw_trial_record_t *r = &s_trial.rec;
+  if (r->state == FW_TRIAL_NONE) {
+    printf("\r\ntrial: none");
+    return;
+  }
+  printf("\r\ntrial: %s, v%.1f (previous v%.1f), boot %u, %u fetches (%lu this boot)%s",
+         fw_trial_state_name((fw_trial_state_t)r->state), (double)r->new_version, (double)r->prev_version,
+         (unsigned)r->boots, (unsigned)r->fetch_fails, (unsigned long)s_trial.fetches,
+         s_trial.fetching ? ", fetching" : "");
+}
+
+bool fw_trial_port_owns_goal(float goal)
+{
+  return fw_trial_owns_goal(&s_trial, goal);
+}

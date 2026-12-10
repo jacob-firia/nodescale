@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "sets": {
+    "{{name}}": {
+      "label": "{{name}}",
+      "props": {
+        "1": {"label": "Samples", "kind": "counter"},
+        "2": {"label": "Sample interval", "unit": "s", "min": 1, "max": 3600, "kind": "setting", "writable": true,
+              "commission": true}
+      }
+    }
+  }
+}

@@ -1,0 +1,109 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Demo Default Scenario: the NodeScale core demo mock fleet
+#
+# This is the default scenario for the **demo** product (no packs,
+# src/composition/demo.py → create_app(packs=[]) → NodeFactory.compose(packs=[])). It
+# names ONLY core-baseline mock templates — the generic platform's device
+# presence, firmware lifecycle, and connectivity-health surfaces — and no pack's
+# template. That makes it the scenario that proves the core runs alone: every node registers,
+# classifies to a core kind, and appears in GET /api/v1/nodes on a tree with
+# no packs, so the mock fleet proves the core SIL target compiles and boots on
+# the core's C sources alone.
+#
+# Why these templates: under the demo composition NodeFactory registers only the
+# core baseline (connectivity_issue / register_then_die / flap_after_n /
+# deaf_after_n / firmware_update / envsensor / schema_app). A scenario that named
+# a pack's template would fail loud at NodeFactory.create_node with the verbatim
+# "Unknown template" ValueError, which the standalone control plane and the dev
+# MockNet route surface as a 4xx, never a 500.
+#
+# firmware_update reports only the base node + pwr feature sets (generic
+# node; see the golden_master.yaml note on the role-less node) and is
+# deterministic in steady state, so these nodes read as healthy generic
+# nodes out of the box.
+#
+# envsensor is the demo's environmental-sensor node: the envsns
+# temp/humidity feature set (demo-range key 64) plus the always-on
+# node/pwr base and the tagctl BLE capability the role bundles. It carries no
+# pack's code, so it rides the core mock-template baseline (register_core_templates) and is
+# the core's tag-capable template. Two are seeded below: one nominal, one
+# parked above its high-temperature threshold to exercise the envsns alarm
+# quartet. Keep this scenario to core templates; a pack's template here would
+# break the strip proof.
+#
+# Node ordering note (mirrors default.yaml): nodes are listed in numerical order
+# so the YAML index matches the tst_node-N suffix — MockNetwork allocates CoAP
+# ports sequentially (coap_port_base + i) and the gateway derives a node's port
+# from its name (tst_node-N → 5700+N-1).
+
+name: Demo Default
+description: >
+  Demo (NodeScale core) fleet: four generic nodes reporting base
+  node/pwr data, one connectivity-degraded node, and two environmental-sensor
+  (envsns) nodes — one nominal, one in a high-temperature alarm. Core
+  templates only — this is the scenario that proves the core runs alone, and it
+  boots the demo mock fleet.
+
+gateway_interface: ""
+coap_port_base: 5700
+udp_port: 2112
+
+nodes:
+  # tst_node-1 — generic node (healthy). Base node/pwr only; classifies as
+  # the "unknown" NodeViewModel kind (no role-bearing feature set).
+  - template: firmware_update
+    device_id: "tst_node-1"
+    config:
+      initial_main_version: 0.2
+      initial_coproc_version: 0.1
+
+  # tst_node-2 — generic node (healthy).
+  - template: firmware_update
+    device_id: "tst_node-2"
+    config:
+      initial_main_version: 0.2
+      initial_coproc_version: 0.1
+
+  # tst_node-3 — generic node (healthy).
+  - template: firmware_update
+    device_id: "tst_node-3"
+    config:
+      initial_main_version: 0.2
+      initial_coproc_version: 0.1
+
+  # tst_node-4 — generic node (healthy).
+  - template: firmware_update
+    device_id: "tst_node-4"
+    config:
+      initial_main_version: 0.2
+      initial_coproc_version: 0.1
+
+  # tst_node-5 — connectivity-degraded node: registers with the gateway but
+  # answers only a fraction of polls, so the fleet shows a device with poor
+  # link health (the generic connectivity-monitoring surface).
+  - template: connectivity_issue
+    device_id: "tst_node-5"
+    config:
+      flaky_probability: 0.5
+      offline_probability: 0.0
+
+  # tst_node-6 — nominal environmental-sensor node (envsensor role: envsns +
+  # tagctl + base node/pwr). Readings sit well inside the default thresholds, so
+  # it reports NO_ALARM and drifts gently around ~22 C / ~45 %RH.
+  - template: envsensor
+    device_id: "tst_node-6"
+    config:
+      air_temp: 22.0
+      humidity: 45.0
+
+  # tst_node-7 — over-temperature environmental-sensor node: parked at ~68 C,
+  # above the default 60 C temp_high threshold, so it latches ENVSNS_ALM_TEMP_HIGH
+  # (bit 0) and reports the envsns alarm quartet in the ALARM state — the demo's
+  # environmental-alarm surface.
+  - template: envsensor
+    device_id: "tst_node-7"
+    config:
+      air_temp: 68.0
+      humidity: 45.0

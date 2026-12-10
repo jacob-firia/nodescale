@@ -1,0 +1,45 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.root {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-around;
+  align-items: flex-start;
+  gap: var(--mantine-spacing-md);
+}
+
+/* Clustered variants: stats read as one fixed-gap group instead of drifting
+   apart on wide cards — pinned left or centered. Row gap stays at the base
+   spacing for wrapped rows. */
+.justifyStart,
+.justifyCenter {
+  column-gap: 44px;
+}
+
+.justifyStart {
+  justify-content: flex-start;
+}
+
+.justifyCenter {
+  justify-content: center;
+}
+
+.justifyStart .item,
+.justifyCenter .item {
+  align-items: flex-start;
+}
+
+@container base-card (max-width: 200px) {
+  .root {
+    flex-direction: column;
+    align-items: center;
+  }
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}

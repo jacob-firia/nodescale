@@ -1,0 +1,16 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* A badge row in the time card. When the badge does not fit beside its
+   label it wraps onto a line of its own, whole, and keeps to the right edge
+   like a wrapped DataField value; in a narrow card (the DataField's own
+   breakpoint) it starts at the left, under the label. */
+.badgeRow > :last-child {
+  margin-inline-start: auto;
+}
+
+@container base-card (max-width: 280px) {
+  .badgeRow > :last-child {
+    margin-inline-start: 0;
+  }
+}

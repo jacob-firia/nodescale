@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# What the console's builds, tests and dev server leave here. The app sits outside the web
+# workspace's folder (gateway/), so that folder's .gitignore does not reach it.
+*.log
+.vite
+.turbo/
+.eslintcache
+*.local
+test-results/
+playwright-report/
+.e2e-server-port
+.e2e-*server-port.setup-code
+.e2e-*-server-port

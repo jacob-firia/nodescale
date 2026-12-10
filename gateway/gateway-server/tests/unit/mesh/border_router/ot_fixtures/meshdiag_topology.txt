@@ -1,0 +1,7 @@
+id:61 rloc16:0xf400 ext-addr:e257f89ffc7f2014 ver:5 - me - leader
+    3-links:{ 05 62 }
+id:05 rloc16:0x1400 ext-addr:f24a0384c84a87f2 ver:5
+    3-links:{ 61 62 }
+id:62 rloc16:0xf800 ext-addr:c223e8e91a1d6521 ver:5
+    3-links:{ 05 61 }
+Done

@@ -1,0 +1,10 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* A tile that takes two of the row's three columns from a small laptop up (the Asset Tags card,
+   whose list runs in two columns). Below that the row is one column and it takes the width. */
+@media (min-width: 62em) {
+  .wide {
+    grid-column: span 2;
+  }
+}

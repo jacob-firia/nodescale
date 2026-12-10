@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# What NodeScale publishes, read by scripts/release/check_versions.py.
+#
+# Every published package carries the one version in VERSION. Every pyproject.toml in the
+# repository is listed in exactly one of the three lists below, so a new Python project has to
+# say whether it ships.
+
+[python]
+# Built and published at each release, at VERSION.
+publish = [
+  "gateway/gateway-server",
+  "firmware/python/sdk",
+]
+# Projects used inside the repository only; their version is not released.
+never = [
+  "shared",
+]
+# Third-party code carried as-is; its version is its upstream's.
+vendored = [
+  "firmware/micropython/tools/mpremote",
+]
+
+# Files that also state a published package's version as `__version__ = "<version>"`.
+version_files = [
+  "firmware/python/sdk/src/nodescale_sdk/__init__.py",
+]
+
+[npm]
+# Every package.json is private: the web packages ship inside the gateway, not to a registry.
+all_private = true

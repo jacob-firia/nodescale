@@ -1,0 +1,91 @@
+{
+  "events": [
+    {
+      "at": "2026-11-12T10:00:00+00:00",
+      "data": {
+        "alarm": {
+          "acknowledged": false,
+          "acknowledged_at": null,
+          "alarm_id": 0,
+          "alarm_type": "high_temperature",
+          "device_name": "Sensor 7",
+          "feature_set": "envsns",
+          "label": "Temperature high",
+          "node_id": "node-0007",
+          "occurrence_count": 1,
+          "returned_to_normal": false,
+          "rtn_at": null,
+          "severity": "warning",
+          "started_at": "2026-11-12T10:00:00+00:00",
+          "tripped_at": "2026-11-12T10:00:00+00:00",
+          "uuid": "7d1f8f2a-5b0e-4c3a-9f1e-2b6d8c4a1e3f"
+        },
+        "transition": "raise"
+      },
+      "kind": "alarm",
+      "seq": 42,
+      "session": "5f0c6a1e9b2d4c7e8a1f3b5d7c9e0a2b"
+    },
+    {
+      "at": "2026-11-12T10:05:00+00:00",
+      "data": {
+        "alarm": {
+          "acknowledged": false,
+          "acknowledged_at": null,
+          "alarm_id": 0,
+          "alarm_type": "high_temperature",
+          "device_name": "Sensor 7",
+          "feature_set": "envsns",
+          "label": "Temperature high",
+          "node_id": "node-0007",
+          "occurrence_count": 1,
+          "returned_to_normal": true,
+          "rtn_at": "2026-11-12T10:05:00+00:00",
+          "severity": "warning",
+          "started_at": "2026-11-12T10:00:00+00:00",
+          "tripped_at": "2026-11-12T10:00:00+00:00",
+          "uuid": "7d1f8f2a-5b0e-4c3a-9f1e-2b6d8c4a1e3f"
+        },
+        "transition": "clear"
+      },
+      "kind": "alarm",
+      "seq": 43,
+      "session": "5f0c6a1e9b2d4c7e8a1f3b5d7c9e0a2b"
+    },
+    {
+      "at": "2026-11-12T10:06:00+00:00",
+      "data": {
+        "alarm": {
+          "acknowledged": true,
+          "acknowledged_at": "2026-11-12T10:06:00+00:00",
+          "alarm_id": 0,
+          "alarm_type": "high_temperature",
+          "device_name": "Sensor 7",
+          "feature_set": "envsns",
+          "label": "Temperature high",
+          "node_id": "node-0007",
+          "occurrence_count": 1,
+          "returned_to_normal": true,
+          "rtn_at": "2026-11-12T10:05:00+00:00",
+          "severity": "warning",
+          "started_at": "2026-11-12T10:00:00+00:00",
+          "tripped_at": "2026-11-12T10:00:00+00:00",
+          "uuid": "7d1f8f2a-5b0e-4c3a-9f1e-2b6d8c4a1e3f"
+        },
+        "transition": "ack"
+      },
+      "kind": "alarm",
+      "seq": 44,
+      "session": "5f0c6a1e9b2d4c7e8a1f3b5d7c9e0a2b"
+    }
+  ],
+  "gateway": {
+    "id": "0123456789abcdef0123456789abcdef",
+    "name": "North field",
+    "product": "demo",
+    "version": "1.4.0"
+  },
+  "schema": "nodescale.connector/1",
+  "sent_at": "2026-11-12T10:07:01+00:00",
+  "stability": "experimental"
+}

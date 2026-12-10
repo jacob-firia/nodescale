@@ -1,0 +1,489 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Builds, signs and publishes a gateway release: one bundle per architecture
+# (deploy/build-images.sh --bundle), its manifest signed with the project release key in Google
+# Cloud KMS (deploy/sign-release), verified the way a gateway verifies it, and attached to a
+# GitHub release. docs/release-signing.md says how the keys and the gateway's trust set work.
+#
+# - A tag v<VERSION> makes a draft release for that tag; a person reviews and publishes it.
+# - A tag v<VERSION>-rc.<n> (n from 1) is a release candidate: the same run, signed with the
+#   release key, made a draft release marked prerelease, so the release path (the approvers
+#   included) is proven before the release itself. Its bundles carry VERSION, as the release's do.
+# - A manual run with dry_run (the default) is a dry run: the same build and signature,
+#   published as a prerelease named dryrun-<run id> and titled DRY RUN. A dry run signs only with a key no gateway trusts: the sign job fails when the
+#   key is under deploy/keys/release/ or on deploy/keys/refused.txt, so a dry run's manifest never
+#   installs. It verifies with the public key KMS returns, checked against the fingerprint in the
+#   RELEASE_KEY_FINGERPRINT variable. A manual run with dry_run off must run on a v<VERSION> or
+#   v<VERSION>-rc.<n> tag.
+# - A release (not a dry run) fails in its plan job while deploy/keys/root/ holds fewer root keys
+#   than deploy/keys/threshold asks: install.sh refuses a default install from such a tree.
+#
+# Only the sign job can reach the key: it alone gets an OIDC token, runs in the `release`
+# environment, and holds no write access. Its configuration is in repository variables, never
+# secrets, and it fails naming any that is unset:
+#   GCP_WIF_PROVIDER         the workload identity provider's full resource name
+#   GCP_SIGNER_SA            the service account allowed to sign with the key
+#   KMS_KEY_VERSION          projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>/cryptoKeyVersions/<v>
+#   RELEASE_KEY_FINGERPRINT  the SHA-256 fingerprint of that key version's public key
+# No step prints them; the fingerprint alone is public. Every action is pinned to a commit, and
+# tools are downloaded at pinned versions and checked against their SHA-256 sums.
+name: release
+
+on:
+  push:
+    # Tags only: the signing identity is bound to v* tags, so a branch push could not sign.
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: publish a prerelease named dryrun-<run id>, not a draft release for a tag"
+        type: boolean
+        default: true
+
+permissions: {}
+
+# One release at a time: a second run waits for the first rather than racing it to the key or
+# to the release.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The architectures every release carries; the build matrix below lists the same two.
+  ARCHES: amd64 arm64
+  UV_VERSION: 0.6.10
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      dry_run: ${{ steps.plan.outputs.dry_run }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Dry run or release, and the version
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          [[ -n "$version" ]] || { echo "::error::VERSION is empty"; exit 1; }
+          case "$EVENT/$GITHUB_REF_TYPE" in
+            push/branch) dry_run=true ;;
+            push/tag) dry_run=false ;;
+            workflow_dispatch/*) [[ "$INPUT_DRY_RUN" == true ]] && dry_run=true || dry_run=false ;;
+            *) echo "::error::unexpected trigger $EVENT on a $GITHUB_REF_TYPE"; exit 1 ;;
+          esac
+          prerelease=false
+          if [[ "$dry_run" == false ]]; then
+            rc="^v${version//./\\.}-rc\\.[1-9][0-9]*$"
+            if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == "v$version" ]]; then
+              :
+            elif [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ $rc ]]; then
+              prerelease=true
+            else
+              echo "::error::a release runs on the tag v$version or v$version-rc.<n> (VERSION); this run is on $GITHUB_REF_TYPE $GITHUB_REF_NAME"; exit 1
+            fi
+            # A default install copies deploy/keys/ as the gateway's trust set, and refuses a tree
+            # with fewer root keys than deploy/keys/threshold: such a set refuses every key
+            # statement, so the first one published would strand every gateway installed from it.
+            need="$(head -n 1 deploy/keys/threshold | tr -d '[:space:]')"
+            [[ "$need" =~ ^[1-9][0-9]*$ ]] || { echo "::error::deploy/keys/threshold is not a positive number"; exit 1; }
+            held=0 seen=" "
+            for f in deploy/keys/root/*.pub.pem; do
+              [[ -f "$f" ]] || continue
+              # Uncompressed P-256 only (91 bytes of DER), as the gateway and install.sh read one.
+              [[ "$(openssl pkey -pubin -in "$f" -outform DER | wc -c)" -eq 91 ]] ||
+                { echo "::error::$f is not an uncompressed ECDSA P-256 public key"; exit 1; }
+              fp="$(openssl pkey -pubin -in "$f" -outform DER | openssl dgst -sha256 -r | cut -d' ' -f1)"
+              [[ "$seen" == *" $fp "* ]] || { seen="$seen$fp "; held=$((held + 1)); }
+            done
+            [[ "$held" -ge "$need" ]] || {
+              echo "::error::deploy/keys/root/ holds $held root key(s) and deploy/keys/threshold asks for $need: a release needs the project's root keys committed first (docs/release-signing.md)"; exit 1; }
+          fi
+          echo "dry_run=$dry_run" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release $version, dry run: $dry_run, release candidate: $prerelease"
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            uv_target: x86_64-unknown-linux-gnu
+            uv_sha256: d58885f055fdb726d12cdd1cc54119432a0e4557c8e8ba04ca1d625058b98832
+            gitleaks_arch: x64
+            gitleaks_sha256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            uv_target: aarch64-unknown-linux-gnu
+            uv_sha256: 527f0adc3bcf841a3a0df0d3fef8db277b8afffac588d80948638719b611a8c2
+            gitleaks_arch: arm64
+            gitleaks_sha256: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tools
+        env:
+          UV_TARGET: ${{ matrix.uv_target }}
+          UV_SHA256: ${{ matrix.uv_sha256 }}
+          GITLEAKS_ARCH: ${{ matrix.gitleaks_arch }}
+          GITLEAKS_SHA256: ${{ matrix.gitleaks_sha256 }}
+        run: |
+          set -euo pipefail
+          tools=$RUNNER_TEMP/tools; mkdir -p "$tools/bin"; cd "$tools"
+          fetch() { curl -fsSL --retry 3 -o "$3" "$1" && echo "$2  $3" | sha256sum -c -; }
+          fetch "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$UV_TARGET.tar.gz" "$UV_SHA256" uv.tgz
+          tar -xzf uv.tgz --strip-components=1 -C bin "uv-$UV_TARGET/uv" "uv-$UV_TARGET/uvx"
+          fetch "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION}_linux_${GITLEAKS_ARCH}.tar.gz" "$GITLEAKS_SHA256" gitleaks.tgz
+          tar -xzf gitleaks.tgz -C bin gitleaks
+          echo "$tools/bin" >> "$GITHUB_PATH"
+          "$tools/bin/uv" --version && "$tools/bin/gitleaks" version && python3 --version && docker buildx version
+
+      - name: Release checks (licences, versions, the SDK's packages, secrets)
+        run: scripts/check-release
+
+      - name: Build the bundle
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          deploy/build-images.sh --arch "$ARCH" --bundle "out/$ARCH"
+          jq -e --arg v "$VERSION" --arg a "$ARCH" '.format == "gateway-release-bundle/1" and .version == $v and .arch == $a' "out/$ARCH/manifest.json" >/dev/null \
+            || { echo "::error::out/$ARCH/manifest.json does not name version $VERSION and arch $ARCH"; exit 1; }
+          ls -l "out/$ARCH"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle-${{ matrix.arch }}
+          path: out/${{ matrix.arch }}/
+          if-no-files-found: error
+          # images.tar is compressed layers already.
+          compression-level: 0
+          retention-days: 7
+
+  sign:
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Created by GitHub on first use. Where the plan allows, give it required reviewers and limit
+    # it to v* tags; the job reads nothing from it.
+    environment: release
+    permissions:
+      id-token: write
+      contents: read
+      # Reads this run's approvals for the signing record.
+      actions: read
+    env:
+      DRY_RUN: ${{ needs.plan.outputs.dry_run }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+      GCP_SIGNER_SA: ${{ vars.GCP_SIGNER_SA }}
+      KMS_KEY_VERSION: ${{ vars.KMS_KEY_VERSION }}
+      RELEASE_KEY_FINGERPRINT: ${{ vars.RELEASE_KEY_FINGERPRINT }}
+    steps:
+      - name: The signing configuration is set
+        run: |
+          set -euo pipefail
+          for v in GCP_WIF_PROVIDER GCP_SIGNER_SA KMS_KEY_VERSION; do
+            [[ -z "${!v}" ]] || echo "::add-mask::${!v}"
+          done
+          missing=""
+          for v in GCP_WIF_PROVIDER GCP_SIGNER_SA KMS_KEY_VERSION RELEASE_KEY_FINGERPRINT; do
+            [[ -n "${!v}" ]] || missing="$missing $v"
+          done
+          [[ -z "$missing" ]] || { echo "::error::repository variable(s) not set:$missing (Settings, Secrets and variables, Actions, Variables)"; exit 1; }
+          [[ "$KMS_KEY_VERSION" =~ ^projects/[^/]+/locations/[^/]+/keyRings/[^/]+/cryptoKeys/[^/]+/cryptoKeyVersions/[0-9]+$ ]] \
+            || { echo "::error::KMS_KEY_VERSION is not a key version's resource name (projects/.../cryptoKeyVersions/<n>)"; exit 1; }
+          [[ "$RELEASE_KEY_FINGERPRINT" =~ ^[0-9a-f]{64}$ ]] \
+            || { echo "::error::RELEASE_KEY_FINGERPRINT is not 64 lowercase hex digits"; exit 1; }
+          echo "signing configuration set; key fingerprint $RELEASE_KEY_FINGERPRINT"
+
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bundle-*
+          path: out
+
+      - name: Each images.tar matches its manifest
+        run: |
+          set -euo pipefail
+          for a in $ARCHES; do
+            m="out/bundle-$a/manifest.json"
+            [[ -f "$m" && -f "out/bundle-$a/images.tar" ]] || { echo "::error::no bundle for $a"; exit 1; }
+            jq -e --arg v "$VERSION" --arg a "$a" '.format == "gateway-release-bundle/1" and .version == $v and .arch == $a' "$m" >/dev/null \
+              || { echo "::error::$m does not name version $VERSION and arch $a"; exit 1; }
+            want="$(jq -r .images_sha256 "$m")"
+            got="$(sha256sum "out/bundle-$a/images.tar" | cut -d' ' -f1)"
+            [[ "$got" == "$want" ]] || { echo "::error::$a: images.tar is $got, the manifest says $want"; exit 1; }
+            echo "$a: images.tar $got matches"
+          done
+
+      - name: Approvals of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" \
+            --jq '[.[] | select(.state == "approved") | {login: .user.login, comment: .comment, environments: [.environments[].name]}]' \
+            > "$RUNNER_TEMP/approvals.json"
+          jq -r 'if length == 0 then "approvals: none" else "approvals: " + ([.[].login] | join(", ")) end' "$RUNNER_TEMP/approvals.json"
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SIGNER_SA }}
+
+      - name: Signer's Python
+        env:
+          UV_SHA256: d58885f055fdb726d12cdd1cc54119432a0e4557c8e8ba04ca1d625058b98832
+        run: |
+          set -euo pipefail
+          tools=$RUNNER_TEMP/tools; mkdir -p "$tools/bin"; cd "$tools"
+          curl -fsSL --retry 3 -o uv.tgz "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$UV_SHA256  uv.tgz" | sha256sum -c -
+          tar -xzf uv.tgz --strip-components=1 -C bin uv-x86_64-unknown-linux-gnu/uv
+          bin/uv venv --quiet --python python3.12 "$RUNNER_TEMP/venv"
+          cd "$GITHUB_WORKSPACE"
+          # Every package the signer needs (cryptography included), each pinned with its hashes.
+          "$tools/bin/uv" pip install --quiet --require-hashes --python "$RUNNER_TEMP/venv/bin/python" -r deploy/release/requirements-kms.txt
+
+      - name: The key that verifies
+        run: |
+          set -euo pipefail
+          fp_of() { openssl pkey -pubin -in "$1" -outform DER | sha256sum | cut -d' ' -f1; }
+          # The public key KMS holds for this key version (sign.py checks its CRC32C).
+          kms_fp="$("$RUNNER_TEMP/venv/bin/python" -I - "$RUNNER_TEMP/kms.pub.pem" <<'PY'
+          import os, sys
+          sys.path.insert(0, os.path.join(os.environ["GITHUB_WORKSPACE"], "firmware", "python", "tools"))
+          from cryptography.hazmat.primitives import serialization
+          from sign import SignError, fingerprint, make_signer
+          try:
+              key = make_signer("gcpkms:" + os.environ["KMS_KEY_VERSION"]).public_key()
+          except SignError as e:
+              sys.exit(f"cannot read the KMS public key: {e}")
+          with open(sys.argv[1], "wb") as f:
+              f.write(key.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
+          print(fingerprint(key))
+          PY
+          )"
+          [[ "$kms_fp" == "$RELEASE_KEY_FINGERPRINT" ]] \
+            || { echo "::error::the KMS key's fingerprint is $kms_fp; RELEASE_KEY_FINGERPRINT says $RELEASE_KEY_FINGERPRINT"; exit 1; }
+          refused=false
+          if [[ -f deploy/keys/refused.txt ]] && grep -qix "$kms_fp" <(awk '$1 !~ /^#/ && NF { print $1 }' deploy/keys/refused.txt); then
+            refused=true
+          fi
+          committed=""
+          for f in deploy/keys/release/*.pub.pem; do
+            [[ -f "$f" ]] || continue
+            if [[ "$(fp_of "$f")" == "$kms_fp" ]]; then committed="$f"; break; fi
+          done
+          # A manifest a dry run signs is published, and would install on every gateway that trusts
+          # its key: a dry run signs only with a key no gateway trusts, or ever did.
+          if [[ "$DRY_RUN" == true ]]; then
+            why=""
+            [[ -z "$committed" ]] || why="it is committed as $committed"
+            [[ "$refused" == false ]] || why="${why:+$why, and }it is on deploy/keys/refused.txt"
+            [[ -z "$why" ]] || {
+              echo "::error::a dry run signs only with a key no gateway trusts: key $kms_fp is not one ($why). Point KMS_KEY_VERSION at the dry-run key version"; exit 1; }
+          fi
+          [[ "$refused" == false ]] || { echo "::error::key $kms_fp is on deploy/keys/refused.txt"; exit 1; }
+          if [[ -n "$committed" ]]; then
+            cp "$committed" "$RUNNER_TEMP/verify.pub.pem"
+            echo "KEY_SOURCE=$committed" >> "$GITHUB_ENV"
+            echo "key $kms_fp is committed as $committed"
+          elif [[ "$DRY_RUN" == true ]]; then
+            cp "$RUNNER_TEMP/kms.pub.pem" "$RUNNER_TEMP/verify.pub.pem"
+            echo "KEY_SOURCE=kms (DRY RUN: a key no gateway trusts)" >> "$GITHUB_ENV"
+            echo "::warning::DRY RUN: key $kms_fp is not a key any gateway trusts; verifying with the public key KMS returns"
+          else
+            echo "::error::no key under deploy/keys/release/ has the fingerprint $kms_fp; a release is signed only with a committed key"; exit 1
+          fi
+          echo "KEY_FINGERPRINT=$kms_fp" >> "$GITHUB_ENV"
+
+      - name: Sign and verify each manifest
+        run: |
+          set -euo pipefail
+          for a in $ARCHES; do
+            m="out/bundle-$a/manifest.json"
+            "$RUNNER_TEMP/venv/bin/python" deploy/sign-release "$m" --key "gcpkms:$KMS_KEY_VERSION" --profile production
+            # What a gateway runs.
+            openssl dgst -sha256 -verify "$RUNNER_TEMP/verify.pub.pem" -signature "$m.sig" "$m"
+          done
+
+      - name: Signing record
+        run: |
+          set -euo pipefail
+          mkdir -p signed
+          arches='[]'
+          for a in $ARCHES; do
+            d="out/bundle-$a"
+            mkdir -p "signed/$a"
+            cp "$d/manifest.json" "$d/manifest.json.sig" "signed/$a/"
+            arches="$(jq -c --arg a "$a" \
+              --arg m "$(sha256sum "$d/manifest.json" | cut -d' ' -f1)" \
+              --arg s "$(sha256sum "$d/manifest.json.sig" | cut -d' ' -f1)" \
+              --arg i "$(jq -r .images_sha256 "$d/manifest.json")" \
+              '. + [{arch: $a, manifest_sha256: $m, signature_sha256: $s, images_sha256: $i}]' <<< "$arches")"
+          done
+          cp "$RUNNER_TEMP/verify.pub.pem" signed/release-key.pub.pem
+          jq -n \
+            --arg version "$VERSION" --arg tag "$GITHUB_REF_NAME" --arg commit "$GITHUB_SHA" --arg ref "$GITHUB_REF" \
+            --argjson dry_run "$DRY_RUN" --arg fp "$KEY_FINGERPRINT" --arg source "$KEY_SOURCE" \
+            --argjson arches "$arches" --slurpfile approvals "$RUNNER_TEMP/approvals.json" \
+            --arg run_id "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            --arg run_url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --arg actor "$GITHUB_ACTOR" --arg triggering "$GITHUB_TRIGGERING_ACTOR" \
+            --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{format: "nodescale-signing-record/1", run: (if $dry_run then "DRY RUN: not a release, signed with a key no gateway trusts; do not install" else "release" end),
+              version: $version, tag: (if $dry_run then null else $tag end), commit: $commit, ref: $ref,
+              dry_run: $dry_run, key_fingerprint: $fp, verified_with: $source, arches: $arches,
+              run_id: $run_id, run_attempt: $attempt, run_url: $run_url,
+              actor: $actor, triggering_actor: $triggering, approvers: $approvals[0], signed_at: $at}' \
+            > signed/signing-record.json
+          cat signed/signing-record.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: signed/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [plan, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      DRY_RUN: ${{ needs.plan.outputs.dry_run }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bundle-*
+          path: out
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: signed
+
+      - name: Check and pack each architecture
+        run: |
+          set -euo pipefail
+          fp="$(jq -r .key_fingerprint signed/signing-record.json)"
+          key_fp="$(openssl pkey -pubin -in signed/release-key.pub.pem -outform DER | sha256sum | cut -d' ' -f1)"
+          [[ "$key_fp" == "$fp" ]] || { echo "::error::the signed key is $key_fp, the record says $fp"; exit 1; }
+          epoch="$(git log -1 --format=%ct)"
+          mkdir -p dist
+          for a in $ARCHES; do
+            name="nodescale-gateway-$VERSION-$a"
+            stage="pack/$name"
+            mkdir -p "$stage/release-keys"
+            cp "signed/$a/manifest.json" "signed/$a/manifest.json.sig" "$stage/"
+            mv "out/bundle-$a/images.tar" "$stage/"
+            cmp -s "$stage/manifest.json" "out/bundle-$a/manifest.json" \
+              || { echo "::error::$a: the signed manifest is not the one built"; exit 1; }
+            [[ "$(sha256sum "$stage/images.tar" | cut -d' ' -f1)" == "$(jq -r .images_sha256 "$stage/manifest.json")" ]] \
+              || { echo "::error::$a: images.tar does not match the manifest"; exit 1; }
+            openssl dgst -sha256 -verify signed/release-key.pub.pem -signature "$stage/manifest.json.sig" "$stage/manifest.json"
+            # The key statements a gateway applies before it checks the signature.
+            shopt -s nullglob
+            for s in deploy/keys/statements/*.json deploy/keys/statements/*.json.sigs; do cp "$s" "$stage/release-keys/"; done
+            shopt -u nullglob
+            tar -C pack --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$epoch" -cf "dist/$name.tar" "$name"
+            size="$(stat -c %s "dist/$name.tar")"
+            # GitHub refuses a release asset of 2 GiB or more.
+            (( size < 2147483648 )) || { echo "::error::dist/$name.tar is $size bytes, over a release asset's 2 GiB"; exit 1; }
+            rm -rf "$stage"
+          done
+          cp signed/signing-record.json dist/
+          (cd dist && sha256sum -- *.tar signing-record.json > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fp="$(jq -r .key_fingerprint signed/signing-record.json)"
+          if [[ "$DRY_RUN" == true ]]; then
+            tag="dryrun-$GITHUB_RUN_ID"
+            title="DRY RUN $GITHUB_RUN_ID of NodeScale gateway $VERSION: not a release, do not install"
+          elif [[ "$PRERELEASE" == true ]]; then
+            tag="$GITHUB_REF_NAME"
+            title="NodeScale gateway $VERSION, release candidate $GITHUB_REF_NAME"
+          else
+            tag="$GITHUB_REF_NAME"
+            title="NodeScale gateway $VERSION"
+          fi
+          {
+            echo "NodeScale gateway $VERSION, built from $GITHUB_SHA."
+            echo
+            if [[ "$DRY_RUN" == true ]]; then
+              echo "**DRY RUN.** A test of the release workflow, signed with a key no gateway trusts. Do not install it."
+              echo
+            elif [[ "$PRERELEASE" == true ]]; then
+              echo "**Release candidate** $GITHUB_REF_NAME of $VERSION, signed with the release key: it proves the release path before the release. Its bundles carry version $VERSION; install the release, not the candidate."
+              echo
+            fi
+            echo "Each manifest is signed by the release key with the SHA-256 fingerprint"
+            echo
+            echo "    $fp"
+            echo
+            if [[ "$DRY_RUN" != true ]]; then
+              echo "Compare it with the release keys in SECURITY.md. To install:"
+              echo
+              echo '    sha256sum -c SHA256SUMS'
+              echo "    tar -xf nodescale-gateway-$VERSION-<arch>.tar"
+              echo "    sudo deploy/install.sh --bundle nodescale-gateway-$VERSION-<arch>"
+              echo
+            fi
+            echo "signing-record.json records the run, the key and each manifest's SHA-256."
+          } > notes.md
+          if [[ "$DRY_RUN" == true ]]; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+              --title "$title" --notes-file notes.md dist/*
+          else
+            rc_flag=()
+            [[ "$PRERELEASE" == true ]] && rc_flag=(--prerelease)
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft "${rc_flag[@]}" \
+              --title "$title" --notes-file notes.md dist/*
+          fi
+          echo "release $tag created ($([[ "$DRY_RUN" == true ]] && echo prerelease || { [[ "$PRERELEASE" == true ]] && echo "draft prerelease" || echo draft; }))"

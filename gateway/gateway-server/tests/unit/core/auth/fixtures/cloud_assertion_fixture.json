@@ -1,0 +1,16 @@
+{
+  "_comment": "Cross-language contract fixture: assertions a cloud issuer signs for a gateway, minted at a fixed clock so they verify forever under an injected clock and never rot. The signing key was a throwaway generated for this fixture and discarded - only the public half is here, and no private key belongs in this repo. Regenerate only when the token contract changes deliberately; a failure here means the issuer and the gateway have drifted apart.",
+  "fixedClockEpochSeconds": 1770000000,
+  "audience": "fixture-machine-id-0001",
+  "publicKeyJwk": {
+    "kid": "fixture-2026-02",
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "bCzOHqB4jkZGIITZwpqdpTj8ylGe4dRkOJ6Za9F0la4"
+  },
+  "tokens": {
+    "agentNonAdmin": "eyJhbGciOiJFZERTQSIsImtpZCI6ImZpeHR1cmUtMjAyNi0wMiJ9.eyJraW5kIjoiYWdlbnQiLCJpc19hZG1pbiI6ZmFsc2UsImlzcyI6ImZpeHR1cmUtY2xvdWQiLCJzdWIiOiJkZXZAZXhhbXBsZS5jb206Y2xhdWRlIiwiYXVkIjoiZml4dHVyZS1tYWNoaW5lLWlkLTAwMDEiLCJpYXQiOjE3NzAwMDAwMDAsImV4cCI6MTc3MDAwMzYwMCwianRpIjoiN2FkMDk1MjUtNjM0Yi00ZjZiLWExYTEtOTMxMmUxMGE0ZTZkIn0.z0C-5ic7Ji0g7jppX0ldeSIv_DdUkjrc1PtvQKrWxX98fUKR-F2rUt14UkcKimrG2AX9Tg21DbPCBjXRnMKfCQ",
+    "humanAdmin": "eyJhbGciOiJFZERTQSIsImtpZCI6ImZpeHR1cmUtMjAyNi0wMiJ9.eyJraW5kIjoiaHVtYW4iLCJpc19hZG1pbiI6dHJ1ZSwiaXNzIjoiZml4dHVyZS1jbG91ZCIsInN1YiI6ImRldkBleGFtcGxlLmNvbSIsImF1ZCI6ImZpeHR1cmUtbWFjaGluZS1pZC0wMDAxIiwiaWF0IjoxNzcwMDAwMDAwLCJleHAiOjE3NzAwMDM2MDAsImp0aSI6IjVlY2ZhYTVlLTczMDYtNGVkOS04MGQxLTUzZjUxZjUzMzI1OSJ9.SKkrHmBEIUVFUucU9qC8ByNDroEokHp6GldEYYyfT_D9LFRDUm4B2dMK35NTu8wvsb6ffmChVbkzQ4Or-EDdCQ",
+    "withSid": "eyJhbGciOiJFZERTQSIsImtpZCI6ImZpeHR1cmUtMjAyNi0wMiJ9.eyJraW5kIjoiYWdlbnQiLCJpc19hZG1pbiI6ZmFsc2UsInNpZCI6InNlc3MtZml4dHVyZS00MiIsImlzcyI6ImZpeHR1cmUtY2xvdWQiLCJzdWIiOiJkZXZAZXhhbXBsZS5jb206Y2xhdWRlIiwiYXVkIjoiZml4dHVyZS1tYWNoaW5lLWlkLTAwMDEiLCJpYXQiOjE3NzAwMDAwMDAsImV4cCI6MTc3MDAwMzYwMCwianRpIjoiMmJjZjMxN2QtOWQ4ZC00ZjNhLWEyNTgtZGM3ZjUwYTdiYzcwIn0.YzqLQ2XAZ2tLuPdvlKZLYIfhKtEhk1BrIOSO5LfeIcTEhWQ57xSAVJ-FTqm6-SSpl7uODYroTggkveAjEJHQDA"
+  }
+}

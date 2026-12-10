@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# gitleaks configuration for NodeScale: the default rules, with two allowlists. Run through
+# scripts/check-release (scripts/release/check_secrets.py), which also checks that the first
+# allowlist's paths are exactly scripts/release/dev-default-secrets.toml's.
+title = "NodeScale"
+
+[extend]
+useDefault = true
+
+# Documented dev defaults, one path per entry of scripts/release/dev-default-secrets.toml,
+# where each has its reason. Add a path here only together with its entry there.
+[[allowlists]]
+description = "documented dev defaults (scripts/release/dev-default-secrets.toml)"
+paths = [
+  '''(^|/)firmware/python/tests/vectors/gbl/test-key\.pem$''',
+  '''(^|/)gateway/gateway-server/tests/unit/mesh/border_router/ot_fixtures/dataset_active\.txt$''',
+  '''(^|/)gateway/gateway-server/tests/unit/core/auth/fixtures/cloud_assertion_fixture\.json$''',
+  '''(^|/)deploy/openthread/entrypoint\.sh$''',
+  '''(^|/)deploy/tests/test_openthread_scripts\.sh$''',
+]
+
+# Not secrets: content digests and corpus keys in the gateway's generated golden files, which
+# the generic-api-key rule mistakes for keys.
+[[allowlists]]
+description = "digests and corpus keys in generated golden files"
+regexTarget = "line"
+regexes = [
+  # The demo manifest's artifact digests sit under the artifacts' names.
+  '''"(openapi_snapshot_sha256|features_desc_sha256|api_corpus)": "[0-9a-f]+"''',
+  '''"corpus_key": "''',
+  # The same key when gitleaks reads a large file in chunks and the line it
+  # hands the allowlist starts mid-word, anywhere in "corpus_key": a corpus key
+  # is "<act> <METHOD> <path>".
+  '''key": "[A-Z]\d+-[a-z-]+ (GET|POST|PUT|PATCH|DELETE) /''',
+]
+
+# Not secrets: Python type annotations that name a private-key class (a field or alias typed
+# `Ed25519PrivateKey`), which the generic-api-key rule reads as `name: <key>`. Only a line that is
+# nothing but such an annotation matches; a value assigned from anything else is still scanned.
+[[allowlists]]
+description = "type annotations naming a private-key class"
+regexTarget = "line"
+regexes = [
+  '''^\s*(private_key|PrivateKey)\s*[:=]\s*(Ed25519PrivateKey|ec\.EllipticCurvePrivateKey|PrivateKey)(\s*\|\s*(Ed25519PrivateKey|ec\.EllipticCurvePrivateKey))?\s*$''',
+]
+
+# A documented dev default that sits on one line of a larger file gets an allowlist described
+# "documented dev-default lines (scripts/release/dev-default-secrets.toml)", with
+# regexTarget = "line" and one escaped phrase per entry of that file that has a `line`. Any
+# finding on a line holding the phrase is let through, nothing else in the file. (A global
+# allowlist's paths and regexes are alternatives, so a path would let through the whole file.)
+# With no entry that has a `line` the allowlist is left out, since gitleaks refuses an empty one.
+
+[[allowlists]]
+description = "documented dev-default lines (scripts/release/dev-default-secrets.toml)"
+regexTarget = "line"
+regexes = [
+  '''DEV_THREAD_NETWORK_KEY''',
+]

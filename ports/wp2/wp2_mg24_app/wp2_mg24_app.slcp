@@ -1,0 +1,123 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Silicon Labs Project Configuration Tools: slcp, v0, Component selection file.
+project_name: wp2_mg24_app
+label: wp2_mg24_app
+description: |
+  The WP2 board's MG24 coprocessor (firmware/docs/TheoryOfOps.md section 7):
+  OpenThread as a full Thread device and BLE (AltBeacon advertising and
+  scanning, no connections) on FreeRTOS through the SDK's dynamic
+  multiprotocol, served to the FG25 over the coprocessor link (FG_UART, USART0 TX PC06 /
+  RX PC07) by the link server. The NodeScale runtime and the link server are
+  compiled in from CMakeLists.txt. Logging goes to SEGGER RTT over the
+  Tag-Connect SWD header.
+category: NodeScale
+package: NodeScale
+quality: experimental
+source:
+- {path: main.c}
+- {path: app_init.c}
+include:
+- path: .
+sdk: {id: simplicity_sdk, version: 2026.6.1}
+toolchain_settings: []
+component:
+- {id: EFR32MG24A010F1024IM40}
+- {id: app_log}
+- {id: bootloader_interface}
+- {id: clock_manager}
+- {id: device_init}
+- {id: iostream_retarget_stdio}
+- {id: iostream_rtt}
+- instance: [FG_UART]
+  id: iostream_usart
+# The header UART (svc_port.c): EUSART0 on the 40-pin header's MG24 UART, with
+# RTS and CTS, relayed to the FG25 without being read.
+- instance: [HDR_UART]
+  id: iostream_eusart
+- {id: printf}
+- instance: [LED]
+  id: simple_led
+- {id: sl_main}
+- {id: sleeptimer}
+# The RTOS OpenThread's RTOS layer is tested with; the runtime uses CMSIS-OS2.
+- {id: freertos}
+- {id: freertos_heap_3}
+# OpenThread: a full Thread device, its CLI (fed by the link's ot_cli, not a
+# UART) and factory diagnostics (ot diag over the link).
+- {id: ot_stack_ftd}
+- {id: ot_cli_source}
+- {id: ot_diags}
+- {id: ot_crash_handler}
+- {id: ot_reset_utils}
+- {id: nvm3_lib}
+# BLE, non-connectable (TheoryOfOps.md 7.3): legacy advertising and scanning only.
+- {id: bluetooth_stack}
+- {id: bluetooth_feature_system}
+- {id: bluetooth_feature_gap}
+- {id: bluetooth_feature_legacy_advertiser}
+- {id: bluetooth_feature_legacy_scanner}
+- {id: gatt_configuration}
+- {id: rail_lib_multiprotocol}
+requires:
+- {name: cmsis_rtos2}
+# The application starts above the 64 kB wp2_mg24_boot_app.
+template_contribution:
+- {name: memory_ram_start, priority: 0, value: 536870912}
+- {name: memory_ram_size, priority: 0, value: 131072}
+- {name: memory_flash_start, priority: 0, value: 134283264}
+- {name: memory_flash_size, priority: 0, value: 983040}
+configuration:
+- {name: SL_BT_CONFIG_MAX_TX_POWER, value: '(100)'}
+- {name: SL_CLOCK_MANAGER_HFXO_FREQ, value: '40000000'}
+- {name: SL_CLOCK_MANAGER_HFXO_PRECISION, value: '10'}
+- {name: SL_CLOCK_MANAGER_LFXO_PRECISION, value: '20'}
+- {name: SL_CLOCK_MANAGER_HFRCO_DPLL_EN, value: '1'}
+- {name: SL_CLOCK_MANAGER_DPLL_FREQ, value: '80000000'}
+- {name: SL_CLOCK_MANAGER_SYSCLK_SOURCE, value: 'CMU_SYSCLKCTRL_CLKSEL_HFRCODPLL'}
+- {name: SL_CLOCK_MANAGER_PCLK_DIVIDER, value: 'CMU_SYSCLKCTRL_PCLKPRESC_DIV2'}
+- {name: SL_IOSTREAM_EUSART_HDR_UART_BAUDRATE, value: '921600'}
+- {name: SL_IOSTREAM_EUSART_HDR_UART_FLOW_CONTROL_TYPE, value: 'SL_IOSTREAM_EUSART_UART_FLOW_CTRL_CTS_RTS'}
+- {name: SL_IOSTREAM_EUSART_HDR_UART_PERIPHERAL, value: 'EUSART0'}
+- {name: SL_IOSTREAM_EUSART_HDR_UART_PERIPHERAL_NO, value: '0'}
+- {name: SL_IOSTREAM_EUSART_HDR_UART_TX_PORT, value: 'SL_GPIO_PORT_A'}
+- {name: SL_IOSTREAM_EUSART_HDR_UART_TX_PIN, value: '5'}
+- {name: SL_IOSTREAM_EUSART_HDR_UART_RX_PORT, value: 'SL_GPIO_PORT_A'}
+- {name: SL_IOSTREAM_EUSART_HDR_UART_RX_PIN, value: '6'}
+- {name: SL_IOSTREAM_EUSART_HDR_UART_CTS_PORT, value: 'SL_GPIO_PORT_A'}
+- {name: SL_IOSTREAM_EUSART_HDR_UART_CTS_PIN, value: '7'}
+- {name: SL_IOSTREAM_EUSART_HDR_UART_RTS_PORT, value: 'SL_GPIO_PORT_A'}
+- {name: SL_IOSTREAM_EUSART_HDR_UART_RTS_PIN, value: '8'}
+- {name: SL_IOSTREAM_USART_FG_UART_BAUDRATE, value: '921600'}
+- {name: SL_IOSTREAM_USART_FG_UART_PERIPHERAL, value: 'USART0'}
+- {name: SL_IOSTREAM_USART_FG_UART_PERIPHERAL_NO, value: '0'}
+- {name: SL_IOSTREAM_USART_FG_UART_TX_PORT, value: 'SL_GPIO_PORT_C'}
+- {name: SL_IOSTREAM_USART_FG_UART_TX_PIN, value: '6'}
+- {name: SL_IOSTREAM_USART_FG_UART_RX_PORT, value: 'SL_GPIO_PORT_C'}
+- {name: SL_IOSTREAM_USART_FG_UART_RX_PIN, value: '7'}
+- {name: SL_SIMPLE_LED_LED_PORT, value: 'SL_GPIO_PORT_D'}
+- {name: SL_SIMPLE_LED_LED_PIN, value: '3'}
+- {name: SL_APPLICATION_PRODUCT_ID, value: "{'F','i','r','i','a',0x20,'W','P','2',0x20,'M','G','2','4',0,0}"}
+- {name: SL_CLOCK_MANAGER_LFXO_EN, value: 1}
+- {name: SL_CLOCK_MANAGER_HFXO_EN, value: SL_CLOCK_MANAGER_HFXO_EN_ENABLE}
+# The LF branches (sleeptimer, so every OpenThread timer, and WDOG0) run from
+# the board's 32.768 kHz crystal, the LFXO, not the LFRCO (TheoryOfOps.md 7.1,
+# "LF clock").
+- {name: SL_CLOCK_MANAGER_DEFAULT_LF_CLOCK_SOURCE, value: SL_CLOCK_MANAGER_DEFAULT_LF_CLOCK_SOURCE_LFXO}
+- {name: SL_STACK_SIZE, value: 4608}
+- {name: SL_MAIN_START_TASK_STACK_SIZE_BYTES, value: 4096}
+- {name: configTIMER_TASK_PRIORITY, value: 53}
+- {name: CIRCULAR_QUEUE_LEN_MAX, value: 16}
+- {name: OPENTHREAD_CONFIG_LOG_OUTPUT, value: OPENTHREAD_CONFIG_LOG_OUTPUT_NONE}
+- {name: OPENTHREAD_CONFIG_TMF_NETDIAG_CLIENT_ENABLE, value: 0}
+# A whole IPv6 datagram (1280) plus its envelope crosses the link in one
+# frame; the receive buffer holds what arrives while AppMain is busy.
+- {name: SL_IOSTREAM_USART_FG_UART_RX_BUFFER_SIZE, value: 2048}
+- {name: SL_IOSTREAM_EUSART_HDR_UART_RX_BUFFER_SIZE, value: 1024}
+config_file:
+- override:
+    component: gatt_configuration
+    file_id: gatt_configuration_file_id
+  path: config/btconf/gatt_configuration.btconf
+  directory: btconf

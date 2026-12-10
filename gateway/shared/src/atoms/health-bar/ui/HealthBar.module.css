@@ -1,0 +1,77 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* ---------------------------------------------------------------------------
+ * HealthBar
+ *
+ * Responsive metric row layout. Wide cards use a single-row grid
+ * (label | value | bar); narrow cards stack to two rows so the bar
+ * always has enough width to communicate threshold context.
+ *
+ * The `base-card` container is established by `BaseCard`; HealthBar
+ * adapts based on the host card's width, not the viewport.
+ * --------------------------------------------------------------------------- */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+}
+
+/* ---- Default (wide) layout: one row, three columns ----------------------- */
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(56px, max-content) auto 1fr;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+}
+
+.labelGroup {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.labelIcon {
+  flex-shrink: 0;
+}
+
+.labelText {
+  letter-spacing: 0.05em;
+}
+
+.valueText {
+  min-width: 3.5ch; /* fits "100%" / "99.9%" without overflow */
+  font-variant-numeric: tabular-nums;
+}
+
+.barSlot {
+  min-width: 0; /* allow grid track to shrink */
+}
+
+/* ---- Narrow card: stack label/value above the bar ------------------------ */
+
+@container base-card (max-width: 320px) {
+  .row {
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto auto;
+    column-gap: var(--mantine-spacing-xs);
+    row-gap: 4px;
+    align-items: center;
+  }
+  .labelGroup {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .valueText {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .barSlot {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}

@@ -1,0 +1,51 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The Mesh Network card's foot: one small chip per link the gateway reports (cloud, VPN, each
+   radio), a dot for its state and its name, quieter than a badge so an off link does not read as
+   a fault. */
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: var(--mantine-spacing-md) 0 0;
+  padding: var(--mantine-spacing-xs) 0 0;
+  list-style: none;
+  border-top: 1px solid
+    light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-4));
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: var(--mantine-radius-sm);
+  background: light-dark(
+    var(--mantine-color-gray-1),
+    var(--mantine-color-dark-6)
+  );
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mantine-color-gray-6);
+}
+
+.dot[data-tone='normal'] {
+  background: var(--mantine-color-green-6);
+}
+
+.dot[data-tone='warning'] {
+  background: var(--mantine-color-yellow-6);
+}
+
+.dot[data-tone='critical'] {
+  background: var(--mantine-color-red-6);
+}

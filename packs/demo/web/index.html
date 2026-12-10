@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+<html lang="en" data-theme="light">
+  <head>
+    <!-- A reverse proxy that serves the console under a path prefix rewrites
+         this tag, so ./assets/ resolve through the proxy. Keep the exact form. -->
+    <base href="/">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Every face is self-hosted (src/index.css), so the console loads with no
+         internet: the open console makes no request off the gateway. -->
+    <title>NodeScale</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,383 @@
+<!-- SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# Running a gateway
+
+This folder builds the gateway's container images and runs them with Docker Compose on a Linux
+host: a Raspberry Pi, a small PC, or any machine with Docker. With no radio the gateway runs the
+reference application's mock fleet, so the console has nodes to show from the first start.
+
+## Build and run
+
+```bash
+deploy/build-images.sh                      # localhost/gateway-server, caddy, tftpd-hpa
+sudo mkdir -p /opt/nodescale && sudo chown "$USER" /opt/nodescale
+cp deploy/compose.yml /opt/nodescale/
+cp deploy/.env.example /opt/nodescale/.env   # then edit it
+sudo mkdir -p /var/lib/iot-gateway/data /var/log/iot-gateway /srv/tftp
+sudo chown 1000:1000 /var/lib/iot-gateway/data /var/log/iot-gateway /srv/tftp
+cd /opt/nodescale && docker compose up -d
+```
+
+The console is at `http://<gateway>:8000`. To build on one machine and run on another, write a
+release bundle (`deploy/build-images.sh --arch arm64 --bundle OUT`) and `docker load -i
+OUT/images.tar` on the gateway; nothing is pulled from a registry.
+
+## Install with install.sh, and the release key
+
+`install.sh` does the steps above on a Raspberry Pi OS (64-bit) or Debian 13 host with systemd,
+and sets up the host around them (`install.sh --help` lists every step and option):
+
+```bash
+deploy/build-images.sh                       # on the gateway: the images, built here
+sudo deploy/install.sh                       # runs them, with the mock fleet
+```
+
+By default the gateway trusts the project's keys. On its first run the installer copies the
+trust set in `deploy/keys/` (`keys/README.md`) to `/opt/nodescale/trust/`, applies the key
+statements there, and prints each project release key's fingerprint: compare them with
+`SECURITY.md`, read from the repository's own page. A re-run keeps the trust set the gateway
+has, so it never moves back. Images built on the gateway itself have no signature to check.
+
+A bundle built on another machine must be signed by a key the gateway trusts. A bundle the
+project's release workflow signed installs with no option. A bundle you build yourself needs
+either your own key or `--unsigned`:
+
+```bash
+deploy/build-images.sh --arch arm64 --bundle OUT                 # on the build machine
+sudo deploy/install.sh --bundle OUT --release-key release.pub.pem    # signed with your key (below)
+sudo deploy/install.sh --bundle OUT --unsigned                       # or: checked by nothing
+```
+
+With neither, a bundle no trusted key signed is refused before anything is loaded; so is an
+`install.sh --registry` release (below). From a tree whose `deploy/keys/` holds no project
+release key, `install.sh --bundle` and `install.sh --registry` refuse before they change
+anything, and name both options.
+
+`--release-key PEM` is the public half of the key you sign your releases with: a file you make,
+not one that comes with this repository. With it, the installer trusts that key alone (the
+owner key, as `nodescale-gateway update trust` writes it) before it reads a bundle, installs
+only a bundle or a `--registry` release signed by it, and does not install the project's trust
+set. A re-run without the
+option keeps the owner key. To install a signed bundle:
+
+```bash
+firmware/python/tools/sign.py genkey --name release     # once; prints the key's fingerprint
+#   -> ~/.config/nodescale/keys/release.pem (keep it there) and release.pub.pem (give it out)
+deploy/build-images.sh --arch arm64 --bundle OUT
+deploy/sign-release OUT/manifest.json --key ~/.config/nodescale/keys/release.pem --profile production
+#   -> OUT/manifest.json.sig
+sudo deploy/install.sh --bundle OUT --release-key release.pub.pem   # on the gateway
+```
+
+Copy `release.pub.pem` to the gateway beside the bundle, and check the fingerprint the installer
+prints against the one `genkey` printed. `sign.py` and `sign-release` need Python with the
+`cryptography` package. A key can also be trusted later, or replaced, with
+`nodescale-gateway update trust` ("Signing releases" below).
+
+`--unsigned` trusts no key: it installs a bundle, or a `--registry` release, without checking
+its signature, says so in capitals, and leaves every update refused until a key is trusted. It
+cannot go with `--release-key`. On a gateway that already trusts a key or a trust set, it keeps
+them.
+
+To install from a registry, push the images with a release manifest, sign the manifest, and serve
+both at an https:// URL (or copy them to the gateway and give a file:// URL):
+
+```bash
+deploy/build-images.sh --arch arm64 --registry registry.example.org/gw --push --manifest release.json
+deploy/sign-release release.json --key ~/.config/nodescale/keys/release.pem --profile production
+#   -> release.json.sig, served beside release.json
+sudo deploy/install.sh --registry registry.example.org/gw --manifest https://example.org/gw/release.json \
+  --release-key release.pub.pem
+```
+
+`--registry` needs `--manifest`, and is refused without it. The manifest must be signed by a key
+the gateway trusts, as a bundle must: the owner key (`--release-key`, or one trusted before), else
+a release key of the project's trust set; the key statements in `release-keys/` beside the
+manifest's URL are applied first, as `nodescale-gateway update` applies them. With no key trusted
+it is refused before any change, unless `--unsigned`. The installer checks the manifest's
+signature before it reads it, pins each image in `.env` by the digest the manifest gives
+(`GATEWAY_SERVER_IMAGE=<repo>@sha256:...`, as `nodescale-gateway update` pins one), and pulls the
+images by those digests; with `--unsigned` too.
+
+## Dev defaults
+
+Out of the box the gateway is set up for a bench, not a site:
+
+- **HTTP, not HTTPS.** The console and its sign-in cookie travel in clear on :8000, readable by
+  anything on the same network. A new gateway has no certificate of its own to serve.
+- **No owner.** The gateway starts with an empty users file (`AUTH_USERS_FILE`, on the data
+  volume). Until someone claims it with the one-time setup code `nodescale-gateway setup-code`
+  prints, nobody can sign in. No code is ever written to a log or to `install.sh`'s output.
+- **The mock fleet.** With `COMPOSE_PROFILES` empty there is no radio and no border router.
+- **A published Thread key.** The Thread border router falls back to a key anyone can look up,
+  with a warning in its log, so a bench network forms with no setup. Anyone in radio range can
+  join a network formed with it. Replace it before a network carries anything:
+
+| Default | Value | Set in | Replace it with |
+|---|---|---|---|
+| `OT_DEV_NETWORK_KEY` | `6ba0785efbf6c9a9156e2d153ba2faab` | `openthread/entrypoint.sh` | `OT_NETWORK_KEY` in `.env` (32 hex digits), and the same key on the nodes |
+
+`OT_DEV_NETWORK_KEY` is the key node firmware built with the framework's defaults carries.
+`install.sh --radio thread` sets a random `OT_NETWORK_KEY` of the gateway's own.
+
+- **No Wi-SUN credentials in the image.** The Wi-SUN border router has no fallback: with no
+  `br_key.pem`, `br_cert.pem` and `ca_cert.pem` in `wsbrd/config/` it logs which are missing and
+  idles. `install.sh --radio wisun` makes them with `wsbrd/site-ca.sh`: a site CA of the
+  gateway's own in `wsbrd/site-ca/` (its key `ca.key`, 0600, and in `node/` the nodes'
+  `ca.pem`, `device.pem` and `device.key`), and the border router's certificate under it. Nodes
+  join only with the site's credentials, built into their image from `wsbrd/site-ca/node/` by the
+  firmware's `tools/wisun_credentials.py` (the build setting that names the folder is in
+  `firmware/docs/TheoryOfOps.md`, 5.6); node firmware built with the framework's
+  defaults carries the Wi-SUN stack's published demonstration chain, which this network does not trust.
+  Keep `wsbrd/site-ca/` as safe as `.env`: whoever holds `ca.key` can admit any node. To use an
+  authority of your own instead, put its three files in `wsbrd/config/` before installing; they
+  are kept.
+
+### HTTPS with your own certificate
+
+`tls/compose.tls.yml` adds an HTTPS site on port 8443 (`TLS_PORT` in `.env`) with a certificate
+you provide; HTTP on :8000 stays. Caddy obtains no certificate itself, so it works on a site
+network with no way to the internet.
+
+```bash
+mkdir -p /opt/nodescale/tls/certs
+cp deploy/tls/compose.tls.yml deploy/tls/tls.caddy /opt/nodescale/tls/
+cp fullchain.pem /opt/nodescale/tls/certs/cert.pem    # the certificate, then any intermediates
+cp privkey.pem /opt/nodescale/tls/certs/key.pem
+chmod 600 /opt/nodescale/tls/certs/key.pem
+cd /opt/nodescale && docker compose -f compose.yml -f tls/compose.tls.yml up -d
+```
+
+Over HTTPS the session cookie is marked `Secure`, so the browser never sends it back over
+plain HTTP; over HTTP it is not, or no one could stay signed in. gateway-server decides from the
+request's scheme, which the HTTPS site passes on as `X-Forwarded-Proto` and which gateway-server
+believes only from a proxy on the loopback. `TLS_CERT_DIR` in `.env` points at another folder of
+`cert.pem` and `key.pem`.
+
+### AI assistants (MCP)
+
+`agent/compose.agent.yml` adds the agent host: an MCP endpoint at `/mcp`, through caddy, for an
+AI assistant's client. Each person makes their own agent key in the console (Connect an Agent),
+choosing viewer (reads only) or operator (writes too, such as commissioning a node), and pastes
+the line the page shows, which holds the URL and the key; rotating or turning off the key in the
+same place ends its session at once. The key acts as its person, never above their role now. It
+goes only to gateway-server's exchange route; every other call carries the session it maps to.
+
+```bash
+cp -r deploy/agent /opt/nodescale/
+cd /opt/nodescale && docker compose -f compose.yml -f agent/compose.agent.yml up -d
+```
+
+Then paste the line Connect an Agent shows into a terminal on the assistant's computer. For
+Claude Code it has this form:
+
+```bash
+claude mcp remove -s user nodescale-<site> 2>/dev/null; claude mcp add --transport http -s user nodescale-<site> http://<gateway>:8000/mcp --header "Authorization: Bearer <agent key>"
+```
+
+`nodescale-<site>` is the name the gateway gives itself: the `AGENT_SERVER_PREFIX` setting
+(`nodescale` by default) and its site name, else its host name, at most 32 characters. The line
+removes an entry of that name first, so pasting it again replaces the entry.
+
+The agent host serves `/mcp` only by a name of the gateway's own: a loopback name, an IP
+address, or a name in `AGENT_HOST_ALLOWED_HOSTS` in `.env`, which `install.sh` sets to the
+host's name and `<name>.local`. A request by any other Host, or from a browser page on another
+site (its Origin), is refused 403 before its key is read, so a page cannot rebind its own name to
+the gateway's address and use a key the browser holds. Reach the gateway by another name (a DNS
+name of your own, say) and add it to the setting, comma-separated.
+
+### Reporting to a receiver
+
+The gateway's outbound connector (experimental) sends a heartbeat and every alarm transition
+to a receiver you run, set by an owner through `PUT /api/v1/connector/settings`. It is off
+until then. Its settings, the bearer token included, are stored unencrypted in
+`/data/connector.json`, mode 0600, on the data volume. The receiver's URL must be `https://`;
+`CONNECTOR_ALLOW_HTTP=true` in `.env` accepts `http://`, for a development receiver only.
+[`docs/connector/`](../docs/connector/README.md) has what is sent, the settings and an example
+receiver.
+
+### The radio
+
+The border routers are built with `deploy/build-images.sh --border-routers`. Each builds an
+upstream project from source: wisun-br-linux, under its own licence,
+the Silicon Labs Master Software License Agreement, not this repository's; and OpenThread. Each takes
+minutes on its own architecture and about an hour under emulation.
+
+**Wi-SUN.** Set `COMPOSE_PROFILES=radio` and `BORDER_ROUTER=wsbrd` in `.env`, which starts
+wisun-br and tftpd-hpa beside the rest, and copy `deploy/wsbrd/` to `wsbrd/` beside
+compose.yml. Give the network its name in `wsbrd/config/wsbrd.conf` (`network_name`) and its
+certificates in `wsbrd/config/` (above). The radio co-processor is on `/dev/ttyACM0`
+(`uart_device`).
+
+**Thread.** Add `openthread/compose.thread.yml`, with `BORDER_ROUTER=openthread` and the
+network's `OT_NETWORK_NAME` and `OT_NETWORK_KEY` in `.env`, and copy `deploy/openthread/` to
+`openthread/` beside compose.yml:
+
+```bash
+docker compose -f compose.yml -f openthread/compose.thread.yml up -d
+```
+
+With no radio device at the configured path, either border router logs `no radio device at
+<path>; idle` and waits, rather than restart in a loop. A gateway with more than one radio can
+name each one's settings in a radio file (`radio/radio-config.sh` says how) and give the
+service its radio's name in `RADIO`.
+
+## The host command
+
+`host/nodescale-gateway` (installed as `/usr/local/bin/nodescale-gateway`) reads the gateway's
+`compose.yml` and `.env` in `/opt/nodescale` (another folder: `NODESCALE_DIR`).
+
+```bash
+nodescale-gateway status                 # each service's state and health, the console, the version, the release keys, the last update
+nodescale-gateway logs                   # every service's last 200 lines
+nodescale-gateway logs gateway-server -f # one service's, following
+nodescale-gateway setup-code             # a new one-time code to claim the gateway, or recover its owner
+nodescale-gateway setup-code status      # whether it has an owner and a code waits to be used
+```
+
+`status` exits 0 when every service is running (and healthy, where it has a healthcheck) and the
+console answers `/api/health` through caddy, and 1 otherwise, so a monitor can run it.
+
+## The site key, and what to back up
+
+The gateway signs every application bundle uploaded to it with its **site key**, and a secure
+node installs only bundles that key signed. The key is
+`/var/lib/iot-gateway/data/keys/site.key` (0600, uid 1000), made at the first upload. Nothing
+backs it up for you: `update` copies `.env` and the database, not the key folder. Lose it with no
+copy, and every secure node needs a new key typed at its USB console.
+[`docs/site-key.md`](../docs/site-key.md) has the backup and restore commands, what a lost key
+costs, and how to replace one. Keep a copy of `.env`, `wsbrd/site-ca/` (Wi-SUN) and the key
+folder off the gateway.
+
+## Updating
+
+`host/nodescale-gateway update` moves the gateway to a release, one service at a time, with no
+hosted service involved. Install it as `/usr/local/bin/nodescale-gateway`, with the gateway's
+`compose.yml` and `.env` in `/opt/nodescale` (another folder: `NODESCALE_DIR`).
+
+```bash
+nodescale-gateway update check --manifest https://example.org/gateway/release.json
+nodescale-gateway update apply --manifest https://example.org/gateway/release.json
+nodescale-gateway update apply --bundle /media/usb/release     # offline: manifest.json + images.tar
+nodescale-gateway update status                                 # the newest job's record
+```
+
+A release is a signed manifest: `build-images.sh --registry R --push --manifest release.json` writes
+one (`gateway-release/1`: the version, the architecture, and each image's reference and
+registry digest) for you to serve at an https:// URL, and `--bundle` writes the offline kind,
+a folder of `manifest.json` and `images.tar`. For each service the release changes, apply:
+
+1. applies the key statements beside the release, then checks the manifest's signature with
+   the gateway's trusted release keys ("Signing releases" below), before it reads anything from
+   it: an unsigned manifest, one changed after signing, or one signed by a key the gateway does
+   not trust is refused (exit 3) and nothing is pulled or loaded. A bundle's manifest gives
+   `images.tar`'s SHA-256, so the signature covers the images too: a changed `images.tar` is
+   refused the same way;
+
+2. checks there is room (`UPDATE_MIN_FREE_MB`, 1024) and that every container matches the
+   compose files (a hand edit since the last `docker compose up` is drift, and stops it);
+3. pulls the image by digest, or loads the bundle (no tag the gateway already has moves);
+4. for gateway-server, reads the database's migration heads and the new image's: an image older
+   than the database is refused, since it would not start on it, unless `--restore-from <job>`
+   names an update whose database backup is at that image's head. It then backs the database up;
+5. pins the image in `.env` (`<SVC>_IMAGE`), and checks with a dry run that only that one
+   container would change;
+6. recreates the container and waits for its healthcheck (`UPDATE_VERIFY_TIMEOUT_S`, 420 s).
+
+If anything fails after the pin, `.env` goes back byte for byte, the previous image is started
+again, and the database is restored if the new image migrated it. It stops at the first
+service that fails. It never touches wisun-br or openthread: replacing a border router
+re-forms the mesh, so those move with their radio, by hand. It updates agent-host only on a
+gateway that runs the agent overlay (`agent/compose.agent.yml`); elsewhere it leaves it alone.
+
+Each job's record is in `/opt/nodescale/updates/<job>/` (`state.json`, `job.log`, the `.env`
+and database backups), and every state any job passed through in `updates/history.jsonl`.
+`updates/` and each job's folder are 0700 and every file in them 0600, whatever `.env`'s own
+mode: the backups hold `.env`'s secrets and the database.
+Exit codes: 0 done or nothing to do, 1 a job failed (rolled back where it had started), 2 a
+usage error, 3 refused before any change, 4 no such job.
+
+### Signing releases, and which key a gateway trusts
+
+A release is signed with `deploy/sign-release` (needs Python with `cryptography`), after the
+manifest is final:
+
+```bash
+firmware/python/tools/sign.py genkey --name release        # once: a P-256 key outside the repository
+deploy/sign-release release.json --key ~/.config/nodescale/keys/release.pem --profile production
+#   -> release.json.sig: serve it beside release.json (<URL>.sig), or keep it beside a bundle's
+#      manifest.json as manifest.json.sig
+```
+
+The signature is ECDSA P-256 over the manifest's bytes. `--key` goes through the same signer
+as firmware signing: a local key file, or a Cloud KMS key version (`gcpkms:...`), which the
+project's release workflow uses. The production profile refuses any key whose private half has
+been published.
+
+A gateway trusts one of two things:
+
+- **An owner key**, the public half of your own release key, at
+  `/opt/nodescale/release-key.pub.pem` (`UPDATE_TRUSTED_KEY` in `update.conf` names another
+  file). When it is there it is the only trusted key, and the project's keys are not used.
+  To trust one, or replace it:
+
+  ```bash
+  nodescale-gateway update trust release.pub.pem    # prints the key's fingerprint; compare it
+  ```
+
+  It refuses anything that is not a P-256 public key, a private key included, and a key on the
+  trust set's refused list. Check the fingerprint it prints against the one `sign.py genkey` or
+  `sign-release` printed for the key.
+- **The project trust set** in `/opt/nodescale/trust/`, which `install.sh` copies from
+  `deploy/keys/`: up to four release keys, any of which may sign a release, and three root keys,
+  held offline by different people, which sign only key statements. A release must verify with
+  one of the release keys not on the refused list; with none, every update is refused.
+
+The project trust set changes by **key statements**: `release-keys/<N>.json`, the set's next
+version, with its signatures in `<N>.json.sigs`. A statement is valid when it is exactly the next
+version and 2 of the root keys the gateway holds signed it; one that changes the root keys or the
+threshold also needs its own new threshold of its new root keys. A release carries the project's
+statements beside it (in a bundle's `release-keys/`, or `release-keys/` beside the manifest's
+URL), and `update check` and `update apply` apply them, in order, before they check the
+manifest's signature, so a release signed by a newly added key verifies. A statement that is
+there but not valid refuses the update (`bad_key_statement`, exit 3), and nothing changes: the
+whole chain applies, or none of it. The maintainers make and sign statements with
+`deploy/sign-keys` (`deploy/keys/README.md`).
+
+```bash
+nodescale-gateway update keys                           # which keys this gateway trusts, and why
+nodescale-gateway update keys --bundle /media/usb/release   # apply the statements beside a release
+nodescale-gateway update keys --manifest https://example.org/gateway/release.json
+```
+
+A gateway that never receives a statement keeps trusting the keys it has; one with an owner key
+ignores statements altogether.
+
+Three systemd units in `host/systemd/` go in `/etc/systemd/system/`:
+
+| Unit | What it does |
+|---|---|
+| `nodescale-update-recover.service` | At boot, `update recover`: an update a shutdown or power cut interrupted is finished if its new image turns healthy, and rolled back if not |
+| `nodescale-update.timer` | Daily, `nodescale-update.service`: `update scheduled` |
+| `nodescale-update.service` | Checks the release `UPDATE_MANIFEST_URL` names, and applies it only when `UPDATE_AUTO_APPLY=true` |
+
+Both settings are in `update.conf` beside compose.yml (`host/update.conf.example`), not in
+`.env`, because gateway-server reads all of `.env`. Out of the box the timer checks nothing;
+with a URL set it checks and logs what it found (`journalctl -u nodescale-update`), and applies
+only once you turn that on.
+
+## What runs
+
+| Service | Listens on | What it does |
+|---|---|---|
+| caddy | :8000 (and :8443 with TLS) | The reverse proxy; the maintenance page while gateway-server is down |
+| gateway-server | 127.0.0.1:8080 | The gateway server, its API and its console |
+| docker-proxy | 127.0.0.1:2375 | The narrow Docker API gateway-server restarts wisun-br through |
+| agent-host | 127.0.0.1:8090 (agent overlay) | The MCP endpoint for AI assistants, at /mcp through caddy |
+| wisun-br | (radio) | The Wi-SUN border router |
+| openthread | (Thread overlay) | The Thread border router |
+| tftpd-hpa | UDP 69 (radio) | Firmware images for nodes |
+
+Every service is host-networked and logs to journald (`journalctl CONTAINER_NAME=caddy`).
+AGENTS.md has the rules for changing anything here.

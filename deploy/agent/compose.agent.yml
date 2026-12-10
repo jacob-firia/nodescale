@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# The agent host, as an overlay on compose.yml: the MCP endpoint for an AI assistant's client,
+# at /mcp through caddy. The session's role decides what it may write.
+#
+#   docker compose -f compose.yml -f agent/compose.agent.yml up -d
+#
+# A person signs an agent in with their own agent key, made in the console (Connect an agent),
+# by pasting the line it shows. The agent host exchanges each request's key at gateway-server
+# for the session it maps to, and only that session reaches gateway-server's other routes. It
+# holds nothing between requests, so it starts on its own, with no depends_on, and answers 503
+# while gateway-server is down; caddy answers 503 for /mcp while the agent host is.
+#
+# Image: AGENT_HOST_IMAGE, or <registry>/agent-host:<GATEWAY_TAG>, + AGENT_HOST_DIGEST to pin a
+# digest (see compose.yml). It moves with gateway-server's tag, whose exchange route it calls.
+
+services:
+  agent-host:
+    image: ${AGENT_HOST_IMAGE:-${REGISTRY:-localhost}/agent-host:${GATEWAY_TAG:-latest}${AGENT_HOST_DIGEST:+@${AGENT_HOST_DIGEST}}}
+    container_name: agent-host
+    restart: unless-stopped
+    logging:
+      driver: journald
+      options:
+        tag: "{{.Name}}"
+    network_mode: host
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - NODESCALE_GATEWAY_URL=http://127.0.0.1:8080
+      - AGENT_HOST_BIND=127.0.0.1
+      - AGENT_HOST_PORT=8090
+      # The gateway's own names a request to /mcp may carry as its Host, beside loopback
+      # names and IP addresses (install.sh sets its hostname and <hostname>.local in .env).
+      - AGENT_HOST_ALLOWED_HOSTS=${AGENT_HOST_ALLOWED_HOSTS:-}
+
+  # The agent host's image pins, blanked as compose.yml blanks the others:
+  # gateway-server's env_file hands it the whole .env, so without these an
+  # update that pins agent-host would change gateway-server's configuration too.
+  gateway-server:
+    environment:
+      - AGENT_HOST_IMAGE=
+      - AGENT_HOST_DIGEST=
+
+  caddy:
+    volumes:
+      - ./agent/agent-host.caddy:/etc/caddy/routes.d/agent-host.caddy:ro
+      - ./agent/agent-host.errors.caddy:/etc/caddy/errors.d/agent-host.caddy:ro

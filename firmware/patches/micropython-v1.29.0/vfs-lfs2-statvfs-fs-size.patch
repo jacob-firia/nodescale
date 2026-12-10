@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+diff --git a/extmod/vfs_lfsx.c b/extmod/vfs_lfsx.c
+--- a/extmod/vfs_lfsx.c
++++ b/extmod/vfs_lfsx.c
+@@ -414,12 +414,14 @@ static mp_obj_t MP_VFS_LFSx(stat)(mp_obj_t self_in, mp_obj_t path_in) {
+ }
+ static MP_DEFINE_CONST_FUN_OBJ_2(MP_VFS_LFSx(stat_obj), MP_VFS_LFSx(stat));
+
++#if LFS_BUILD_VERSION == 1
+ static int LFSx_API(traverse_cb)(void *data, LFSx_API(block_t) bl) {
+     (void)bl;
+     uint32_t *n = (uint32_t *)data;
+     *n += 1;
+     return LFSx_MACRO(_ERR_OK);
+ }
++#endif
+
+ static mp_obj_t MP_VFS_LFSx(statvfs)(mp_obj_t self_in, mp_obj_t path_in) {
+     (void)path_in;
+@@ -428,7 +430,13 @@ static mp_obj_t MP_VFS_LFSx(statvfs)(mp_obj_t self_in, mp_obj_t path_in) {
+     #if LFS_BUILD_VERSION == 1
+     int ret = LFSx_API(traverse)(&self->lfs, LFSx_API(traverse_cb), &n_used_blocks);
+     #else
+-    int ret = LFSx_API(fs_traverse)(&self->lfs, LFSx_API(traverse_cb), &n_used_blocks);
++    // lfs2_fs_size(), not lfs2_fs_traverse(): the traverse also visits each
++    // directory's pair through its entry in the parent, so every directory
++    // counted twice and a full file system read as negative free blocks.
++    LFSx_API(ssize_t) ret = LFSx_API(fs_size)(&self->lfs);
++    if (ret >= 0) {
++        n_used_blocks = ret;
++    }
+     #endif
+     if (ret < 0) {
+         mp_raise_OSError(-ret);

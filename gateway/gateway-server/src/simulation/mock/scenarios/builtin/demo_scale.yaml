@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Demo Scale Scenario: the reference application's fleet at site size.
+#
+# Two hundred nodes of the demo's own core templates, for reads that must stay
+# fast on a whole site (the facts API's site snapshot is measured against it).
+# 160 environmental sensors carry the envsns set, so each node reports a full
+# application set as a real node does; 40 generic nodes report the base
+# node/pwr sets only. One sensor in ten is parked above its high-temperature
+# threshold, so the alarm side of a read is exercised too.
+#
+# Ids are tst_node-1 to tst_node-200 in YAML order (MockNetwork numbers a
+# tst_node pattern across every entry), which matches the gateway's
+# name-derived CoAP ports (tst_node-N -> coap_port_base + N - 1).
+
+name: Demo Scale
+description: >
+  The reference application's fleet at site size: 160 environmental sensors
+  (sixteen in a high-temperature alarm) and 40 generic nodes.
+
+gateway_interface: ""
+coap_port_base: 5700
+udp_port: 2112
+
+nodes:
+  - template: envsensor
+    count: 144
+    id_pattern: "tst_node-{i}"
+    config:
+      air_temp: 22.0
+      humidity: 45.0
+
+  - template: envsensor
+    count: 16
+    id_pattern: "tst_node-{i}"
+    config:
+      air_temp: 68.0
+      humidity: 45.0
+
+  - template: firmware_update
+    count: 40
+    id_pattern: "tst_node-{i}"
+    config:
+      initial_main_version: 0.2
+      initial_coproc_version: 0.1

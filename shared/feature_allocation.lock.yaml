@@ -1,0 +1,190 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# shared/feature_allocation.lock.yaml
+#
+# AUTHORITATIVE record of every integer key ever handed out on the CBOR wire
+# contract: feature-set keys, the contract-critical property keys, and their
+# owning pack + lifecycle status (active / planned / legacy / retired).
+# The data-model fragments (shared/features_core.py, features_demo.py and each
+# registered pack's, assembled by features_desc.py) stay the source of truth
+# for SHAPE (types, access, init, descriptions); this lock is the source of
+# truth for NUMBERS and OWNERSHIP. A set lives in the fragment of its pack.
+# This file holds the core's sets; each pack's sets, their tombstones, their
+# inventory and the reserved enable-mask bits they hold live in that pack's
+# own lock, packs/<pack>/feature_allocation.lock.yaml, and
+# gateway/gateway-server/src/mesh/allocation_lock.py merges them into one view.
+# gateway/gateway-server/tests/unit/architecture/test_allocation_lock.py checks
+# this lock and each pack lock under packs/ against the fragments, in CI with
+# the gateway's unit tests; a build that adds packs runs the same check over
+# its own locks.
+#
+# Edit rules:
+#   - Append-only within a pack's range; every edit is a reviewed commit.
+#   - NEVER move a key (give it to another set or owner) and NEVER reuse a
+#     retired/reserved key. Ranges bind NEW allocations only; grandfathered
+#     entries keep their historical out-of-range keys forever.
+#   - A set may be renamed: its key, position and property keys stay, and
+#     every section below that names it takes the new name in the same
+#     commit. The test finds each set by its pack and key, so it reports a
+#     name that differs as a rename and still checks the set.
+#   - A key is unique within the core and one pack (TheoryOfOps.md 5.3): a node
+#     reports its pack (app.pack), and the gateway reads its keys in that
+#     pack's namespace beside the core's. The core's range is its own; an
+#     application pack's range sits in [32, 0xEF] (NV-capable) and may overlap
+#     another pack's. Set names stay unique across every pack.
+#   - `position` is a set's node.featureMask bit, and is as permanent as its
+#     key: an image carrying only some sets keeps each one's bit. Positions are
+#     append-only too (next free: 13). A core set needs one; an application
+#     pack's new set takes none (a node reports it once registered).
+#   - Removing a property means tombstoning its key: add it to the set's
+#     retired_keys in its fragment AND to retired_properties below.
+#     The test refuses an inventory key that vanished or changed name without
+#     one, including in UPDATE_ALLOCATION_LOCK=1 mode.
+#   - The derivable section (property_inventory, in each lock) regenerates
+#     when that test runs with UPDATE_ALLOCATION_LOCK=1, the way
+#     UPDATE_SNAPSHOTS=1 regenerates a snapshot. From gateway/gateway-server:
+#       UPDATE_ALLOCATION_LOCK=1 uv run pytest tests/unit/architecture/test_allocation_lock.py
+#     Review the diff and commit it.
+schema_version: 1
+
+ranges:  # inclusive; bind NEW allocations only; application packs may overlap
+  core:  { feature_keys: [1, 31],  note: "the framework's core sets" }
+
+feature_sets:
+  - { key: 1,  name: node,    pack: core,  status: active, position: 0, always_on: true }
+  - { key: 6,  name: pwr,     pack: core,  status: active, position: 5, always_on: true }
+  - { key: 9,  name: tagctl,  pack: core,  status: active, position: 8 }  # BLE asset tags; the demo product uses it
+  - { key: 12, name: thrdnet, pack: core,  status: active, position: 11, note: "a Thread node's own mesh report (identity + uplink); opt-in: only images that name it carry it, never the whole-model image" }
+  - { key: 13, name: app,     pack: core,  status: active, position: 12, note: "the application bundle a node runs and the one the gateway wants (TheoryOfOps 6.3); opt-in: only the node core names it" }
+
+# The enable-mask position of each pack set that has one. Positions are one
+# namespace for every pack. The framework's packs' are here; the bits in
+# reserved_pack_positions are left for other packs, and a pack that claims
+# one names it in its own lock. A pack's new set takes none.
+pack_set_positions:
+  envsns: 10
+reserved_pack_positions: [1, 2, 3, 4, 6, 7, 9]
+
+properties:
+  node:
+    tracked:
+      - { key: 10, name: fwMainCur,   type: FLOAT,  access: READ }  # version signal only; a node declares its sets by featSets
+      - { key: 27, name: featureMask, type: UINT32, access: READ, status: legacy, note: "positional enable-mask declaration, deprecated by featSets: a node's sets are read from its featSets. Never reuse key 27." }
+      - { key: 36, name: featSets,    type: UINT8_ARRAY, access: READ, status: active, note: "key-indexed enabled-set declaration. Key 36, not 29: 29-34 is the contiguous OTA status block (fwMainSta..reportSeq), so featSets takes the first key past the set's high-water mark." }
+
+# Property tombstones: key -> the name it had. Never reused -- an existing device
+# can still send one. Mirrors each FeatureSet's retired_keys in the
+# fragments; the test cross-checks both directions.
+retired_properties:
+  node:   { 7: inpV, 8: inpI, 20: battSoc }
+
+# --- BEGIN GENERATED: property_inventory (regen: UPDATE_ALLOCATION_LOCK=1) ---
+property_inventory:
+  node:
+    ledA1: 1
+    ledA2: 2
+    ledB1: 3
+    uptime: 4
+    meshRssi: 5
+    do_id: 6
+    sysTmp: 9
+    fwMainCur: 10
+    fwMainSet: 11
+    fwMainPct: 12
+    fwCoprocCur: 13
+    fwCoprocSet: 14
+    fwCoprocPct: 15
+    utcSync: 16
+    lat: 17
+    lon: 18
+    elevation: 19
+    alarm: 21
+    alarms_active: 22
+    alarms_rtn: 23
+    alarms_ack: 24
+    coprocAnt: 25
+    rebootTmo: 26
+    featureMask: 27
+    fwMainCmt: 28
+    fwMainSta: 29
+    fwCoprocSta: 30
+    fwMainArm: 31
+    fwMainErr: 32
+    fwCoprocErr: 33
+    reportSeq: 34
+    commissioned: 35
+    featSets: 36
+    logSeq: 37
+  pwr:
+    vIn: 1
+    iIn: 2
+    vBat: 3
+    iBat: 4
+    tmpBat: 5
+    iChgSet: 6
+    iChgTrm: 7
+    enChg: 8
+    chgVsel: 9
+    iLim: 10
+    minVin: 11
+    chgStat: 12
+    faults: 13
+    batSoc: 14
+    htrLvl: 15
+    htrOn: 16
+    batSocSet: 17
+    htrMode: 18
+    htrTgtC: 19
+    htrHystC: 20
+    htrLvdV: 21
+    htrMinSoc: 22
+    lowBattLockout: 23
+    chgWhy: 24
+    tsCfg: 25
+    chgRegsLen: 26
+    chgRegs: 27
+    coprocAge: 28
+    inDayS: 29
+    chgDayS: 30
+  tagctl:
+    scan_en: 1
+    scan_interval: 2
+    rssi_thresh: 3
+    tag_timeout: 4
+    tag_count: 8
+    alarm: 12
+    alarms_active: 13
+    alarms_rtn: 14
+    alarms_ack: 15
+    tag_rssi: 16
+    tag_mac: 19
+  thrdnet:
+    rloc16: 1
+    extAddr: 2
+    role: 3
+    upRloc16: 4
+    upExtAddr: 5
+    pathCost: 6
+    upRssi: 7
+    upMargin: 8
+    brRloc16: 9
+  app:
+    cur: 1
+    set: 2
+    sta: 3
+    err: 4
+    hash: 5
+    pct: 6
+    fsFmt: 7
+    faultCnt: 8
+    fault: 9
+    pack: 10
+    crashCnt: 11
+    exc: 12
+    dev: 13
+    wrongNet: 14
+    wrRefused: 15
+    holdTry: 16
+    nvBudgetRefused: 17
+# --- END GENERATED: property_inventory ---

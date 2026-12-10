@@ -1,0 +1,44 @@
+{
+  "events": [
+    {
+      "at": "2026-11-12T10:01:00+00:00",
+      "data": {
+        "alarms": {
+          "active_unacknowledged": 1,
+          "annunciated": 1
+        },
+        "health": {
+          "non_ok": [
+            {
+              "component": "mesh",
+              "reason": "1 node offline",
+              "state": "DEGRADED"
+            }
+          ],
+          "state": "DEGRADED"
+        },
+        "nodes": {
+          "online": 6,
+          "total": 7
+        },
+        "queue": {
+          "depth": 1,
+          "dropped": 0
+        },
+        "uptime_s": 3600
+      },
+      "kind": "heartbeat",
+      "seq": 41,
+      "session": "5f0c6a1e9b2d4c7e8a1f3b5d7c9e0a2b"
+    }
+  ],
+  "gateway": {
+    "id": "0123456789abcdef0123456789abcdef",
+    "name": "North field",
+    "product": "demo",
+    "version": "1.4.0"
+  },
+  "schema": "nodescale.connector/1",
+  "sent_at": "2026-11-12T10:07:01+00:00",
+  "stability": "experimental"
+}

@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# pre-push: the secret scan (scripts/release/check_secrets.py) on the changes of the commits
+# being pushed, which takes about a second. Turn it on in a clone of this repository with:
+#
+#     git config core.hooksPath scripts/hooks
+while read -r _ local _ _; do
+  case "$local" in *[!0]*) ;; *) continue ;; esac  # a deletion pushes no commits
+  python3 -I "$(dirname "$0")/../release/check_secrets.py" --commits "$local --not --remotes" || exit 1
+done

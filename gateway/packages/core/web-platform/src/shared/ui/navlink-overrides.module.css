@@ -1,0 +1,74 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/**
+ * NavLink overrides
+ *
+ * Wired via theme.components.NavLink.classNames in mantine-theme.ts.
+ * No .tsx sibling — Mantine applies these classes to every NavLink in the app.
+ */
+.root {
+  border-radius: var(--mantine-radius-default);
+  margin: 0;
+
+  &[data-active] {
+    background-color: color-mix(
+      in srgb,
+      var(--mantine-color-brand-blue-5) 20%,
+      transparent
+    );
+    color: var(--mantine-color-brand-blue-4);
+
+    &:hover {
+      background-color: color-mix(
+        in srgb,
+        var(--mantine-color-brand-blue-5) 25%,
+        transparent
+      );
+    }
+  }
+
+  @mixin light {
+    &[data-active] {
+      background-color: color-mix(
+        in srgb,
+        var(--mantine-color-brand-blue-7) 15%,
+        transparent
+      );
+      color: var(--mantine-color-brand-blue-9);
+
+      &:hover {
+        background-color: color-mix(
+          in srgb,
+          var(--mantine-color-brand-blue-7) 20%,
+          transparent
+        );
+      }
+    }
+  }
+}
+
+.label {
+  font-weight: 500;
+}
+
+/*
+ * Collapsed-sidebar overrides
+ *
+ * Applied per-instance from Navigation when the sidebar is collapsed.
+ * Mantine merges classNames so the theme-wired `.root` / `.label` stay
+ * applied; these classes only contribute the collapsed deltas and win
+ * via source order (both selectors have equal specificity).
+ */
+.collapsed {
+  justify-content: center;
+  padding-inline: 8px;
+}
+
+.collapsedSection {
+  margin: 0;
+}
+
+.collapsedBody {
+  display: none;
+}

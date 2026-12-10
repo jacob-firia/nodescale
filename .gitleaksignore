@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Findings gitleaks reports that are kept for now, one fingerprint per line (path:rule:line),
+# never with their value, each with a comment saying why. Prefer fixing the finding, or an
+# allowlist in .gitleaks.toml when a finding must stay: a fingerprint names a line number and
+# goes stale when the file changes above it.

@@ -1,0 +1,33 @@
+{
+  "name": "@iot/nodescale-web",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "install:gateway-server": "cd gateway-server && uv sync",
+    "install:all": "pnpm install && pnpm install:gateway-server",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "lint:fix": "turbo run lint:fix",
+    "test": "turbo run test --concurrency=1",
+    "test:browser": "turbo run test:browser",
+    "typecheck": "turbo run typecheck",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test:gateway-server": "cd gateway-server && uv run pytest -m unit --ignore=tests/e2e"
+  },
+  "devDependencies": {
+    "@eslint-community/eslint-plugin-eslint-comments": "^4.7.2",
+    "@types/node": "^22.0.0",
+    "@vitest/browser": "^4",
+    "@vitest/browser-playwright": "^4.0.18",
+    "prettier": "^3.4.2",
+    "turbo": "^2.3.0",
+    "typescript-eslint": "^8.53.0",
+    "vitest-browser-react": "^2.0.5"
+  },
+  "packageManager": "pnpm@9.15.2",
+  "engines": {
+    "node": ">=22.14.0"
+  }
+}

@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# What the agent-host image's build context leaves out: dependencies, caches and build
+# output from a working checkout, and folders the image never copies.
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.turbo
+**/dist
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/users.json
+**/.env
+**/.env.*
+.git
+firmware

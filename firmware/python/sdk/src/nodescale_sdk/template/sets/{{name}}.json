@@ -1,0 +1,9 @@
+{
+  "key": 80,
+  "description": "{{name}}'s readings",
+  "props": {
+    "1": {"name": "samples", "type": "uint32", "access": "read", "description": "Samples taken since start"},
+    "2": {"name": "sample_interval", "type": "uint16", "access": "rw_nv", "init": 10,
+          "description": "Seconds between samples"}
+  }
+}

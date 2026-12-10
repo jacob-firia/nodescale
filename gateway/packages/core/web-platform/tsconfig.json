@@ -1,0 +1,21 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "jsx": "react-jsx",
+    // DOM types, the vite client (CSS-module and ?url imports), jest-dom matchers for
+    // the component tests, and node for path/process in the test utilities.
+    "types": ["vite/client", "@testing-library/jest-dom/vitest", "node"],
+    // Four of tsconfig.base.json's strictness flags are off here: turning them on
+    // surfaces type errors across the package that are still to be fixed.
+    "exactOptionalPropertyTypes": false,
+    "noPropertyAccessFromIndexSignature": false,
+    "verbatimModuleSyntax": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": false
+  },
+  "include": ["src/**/*", "*.ts"],
+  "exclude": ["node_modules", "dist", "vitest.config.ts"]
+}

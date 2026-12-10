@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Fingerprints no gateway trusts, one per line: the SHA-256 of the key's DER public key, in
+# lowercase hex, then a reason if you like. Lines that start with "#" are comments.

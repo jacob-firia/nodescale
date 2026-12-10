@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# The tftpd-hpa image copies nothing from its build context, the repository root.
+*

@@ -1,0 +1,116 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.terminal {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: light-dark(var(--mantine-color-gray-0), #0a0a0a);
+  border: 1px solid
+    light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
+  border-radius: var(--mantine-radius-sm);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  overflow: hidden;
+}
+
+.tabList {
+  border-bottom: 1px solid
+    light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-5));
+  flex-shrink: 0;
+}
+
+.tabPanel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.onlineDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+}
+
+.offlineDot {
+  composes: onlineDot;
+  background: #6b7280;
+}
+
+.filterBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid
+    light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-5));
+  flex-shrink: 0;
+}
+
+.output {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  line-height: 1.6;
+}
+
+.line {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.timestamp {
+  color: light-dark(var(--mantine-color-gray-6), #555);
+  margin-right: 8px;
+}
+
+.badgeDiff {
+  color: light-dark(var(--mantine-color-green-7), #33ff33);
+  margin-right: 8px;
+}
+
+.badgeCmd {
+  color: light-dark(var(--mantine-color-blue-7), #60a5fa);
+  margin-right: 8px;
+}
+
+.featureSet {
+  color: light-dark(var(--mantine-color-violet-7), #a78bfa);
+  margin-right: 8px;
+}
+
+.propKey {
+  color: light-dark(var(--mantine-color-gray-9), #d4d4d4);
+}
+
+.oldValue {
+  color: light-dark(var(--mantine-color-gray-6), #555);
+}
+
+.arrow {
+  color: light-dark(var(--mantine-color-gray-6), #555);
+  margin: 0 2px;
+}
+
+.newValue {
+  color: light-dark(var(--mantine-color-black), #ffffff);
+}
+
+.separator {
+  color: light-dark(var(--mantine-color-gray-4), #444);
+  margin: 0 4px;
+}
+
+.source {
+  color: light-dark(var(--mantine-color-gray-7), #666);
+  margin-left: 12px;
+  font-style: italic;
+}
+
+.divider {
+  color: light-dark(var(--mantine-color-gray-3), #333);
+}
+

@@ -1,0 +1,44 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+/*
+ * bodyFlush: the card root drops its padding so the body can reach the
+ * border, and the header and footer put it back for themselves.
+ *
+ * The rule under the header is what keeps the heading from sitting directly
+ * on the media. Where the body is a map or a chart the two are different
+ * kinds of thing, and without a line between them the heading reads as a
+ * caption printed over the top of the picture.
+ */
+.flushHeader {
+  padding: var(--mantine-spacing-md);
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.flushFooter {
+  padding: var(--mantine-spacing-md);
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.link {
+  text-decoration: none;
+  color: inherit;
+  display: block;
+  height: 100%;
+}
+
+.linkable:hover {
+  border-color: var(--mantine-color-blue-5);
+  box-shadow: 0 0 0 1px var(--mantine-color-blue-5);
+}
+
+.linkIcon {
+  color: var(--mantine-color-blue-5);
+  flex-shrink: 0;
+}

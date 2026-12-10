@@ -1,0 +1,45 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/*
+ * The device tabs stay on one line at every width: on a phone a wrapped tab
+ * sat under the others like a second row of navigation. A phone's tabs take
+ * less side padding so all three fit across 375 px; anything wider than the
+ * list scrolls sideways, with no scrollbar.
+ */
+.tabList {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* A tab keeps its width in the scrolling row; shrunk, it cut its own "N left" badge. */
+.tabList > button {
+  flex-shrink: 0;
+}
+
+.tabList::-webkit-scrollbar {
+  display: none;
+}
+
+/* Up to a tablet the tabs take less side padding, so the four with "N left" fit across 768 px. */
+@media (max-width: 61.99em) {
+  .tabList button {
+    padding-inline: 12px;
+  }
+}
+
+/* On a phone, 10 px: the device page boards' phone tab row. The theme's xs spacing is 8 px, which
+   packs the tabs tighter than the boards draw them. */
+@media (max-width: 47.99em) {
+  .tabList button {
+    padding-inline: 10px;
+  }
+}
+
+/* On a phone the last tab fades under the edge, so the list reads as one that scrolls. */
+@media (max-width: 35.99em) {
+  .tabList {
+    mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+  }
+}

@@ -1,0 +1,60 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/**
+ * SiteMapLegend — positioned over the map, bottom-left.
+ * `position: absolute` is relative to the Leaflet map container element
+ * because the component portals directly into `map.getContainer()`.
+ */
+
+.legend {
+  position: absolute;
+  bottom: 24px;
+  left: 12px;
+  z-index: 1000; /* Above tile layers but below Leaflet popups (z=10000) */
+  pointer-events: none;
+  background: var(--mantine-color-body);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm, 4px);
+  padding: 8px 10px;
+  min-width: 130px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.legendVisible {
+  opacity: 1;
+}
+
+.legendTitle {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--mantine-color-dimmed);
+  margin-bottom: 6px;
+}
+
+.legendRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 4px;
+}
+
+.legendRow:last-child {
+  margin-bottom: 0;
+}
+
+.legendSwatch {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.legendLabel {
+  font-size: 11px;
+  color: var(--mantine-color-text);
+  white-space: nowrap;
+}

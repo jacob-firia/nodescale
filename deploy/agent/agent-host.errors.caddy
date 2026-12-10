@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# /mcp while the agent host is down: a JSON 503 an MCP client can read, not the console's
+# maintenance page.
+@agent_host path /mcp
+handle @agent_host {
+	header Content-Type application/problem+json
+	header Retry-After 5
+	respond `{"type":"about:blank","title":"Service Unavailable","status":503,"detail":"The agent host is not running","requestId":"caddy"}` 503 {
+		close
+	}
+}

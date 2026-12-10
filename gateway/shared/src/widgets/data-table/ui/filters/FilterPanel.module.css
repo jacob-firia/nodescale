@@ -1,0 +1,13 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.root {
+  container-type: inline-size;
+  container-name: filter-panel;
+}
+
+@container filter-panel (max-width: 280px) {
+  .root {
+    --filter-panel-gap: var(--mantine-spacing-sm);
+  }
+}

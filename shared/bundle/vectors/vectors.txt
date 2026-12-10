@@ -1,0 +1,9 @@
+# file check sig dev secure (make_vectors.py says what each column means)
+signed.fpk ok 1 accept accept
+unsigned.fpk ok 0 accept unsigned
+tampered.fpk ok 1 accept bad
+wrong-key.fpk ok 1 accept bad
+corrupt.fpk hash - - -
+no-signature.fpk size - - -
+trailing.fpk size - - -
+unknown-scheme.fpk scheme - - -

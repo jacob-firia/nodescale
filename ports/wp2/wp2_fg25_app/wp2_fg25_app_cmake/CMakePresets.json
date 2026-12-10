@@ -1,0 +1,67 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "project",
+      "displayName": "wp2_fg25_app, debug and release",
+      "generator": "Ninja Multi-Config",
+      "binaryDir": "${sourceDir}/build",
+      "toolchainFile": "${sourceDir}/toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_CONFIGURATION_TYPES": "debug;release"
+      }
+    },
+    {
+      "name": "project-hat",
+      "displayName": "wp2_fg25_app with its console on the Pi UART (the fixture golden)",
+      "inherits": "project",
+      "binaryDir": "${sourceDir}/build-hat",
+      "cacheVariables": {
+        "WP2_HAT_CONSOLE": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "debug",
+      "displayName": "wp2_fg25_app (debug)",
+      "configurePreset": "project",
+      "configuration": "debug",
+      "targets": [
+        "wp2_fg25_app"
+      ]
+    },
+    {
+      "name": "release",
+      "displayName": "wp2_fg25_app (release)",
+      "configurePreset": "project",
+      "configuration": "release",
+      "targets": [
+        "wp2_fg25_app"
+      ]
+    },
+    {
+      "name": "debug-hat",
+      "displayName": "wp2_fg25_app, hat console (debug)",
+      "configurePreset": "project-hat",
+      "configuration": "debug",
+      "targets": [
+        "wp2_fg25_app"
+      ]
+    },
+    {
+      "name": "release-hat",
+      "displayName": "wp2_fg25_app, hat console (release)",
+      "configurePreset": "project-hat",
+      "configuration": "release",
+      "targets": [
+        "wp2_fg25_app"
+      ]
+    }
+  ]
+}

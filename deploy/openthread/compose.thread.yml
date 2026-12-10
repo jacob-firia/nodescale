@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Thread: the openthread service, beside compose.yml's. Give it after compose.yml:
+#
+#   docker compose -f compose.yml -f openthread/compose.thread.yml up -d
+#
+# with BORDER_ROUTER=openthread in .env, and this folder's entrypoint.sh and rcp-reset.sh
+# copied to openthread/ beside compose.yml (README.md). ot-daemon runs the Thread stack over a
+# radio co-processor (RCP) on a serial port and brings up wpan0 on the host; the entrypoint
+# forms the network on its first start and resumes it after that. With no radio at
+# OT_RADIO_URL's device it idles (entrypoint.sh).
+#
+# The network key: unset, the entrypoint uses the insecure, published dev key and logs a
+# warning. Set OT_NETWORK_KEY in .env, and the same key on the nodes, for a network of your own.
+
+services:
+  openthread:
+    # Its own tag, like wisun-br's: the radio daemon and the RCP firmware move together.
+    image: ${OPENTHREAD_IMAGE:-${REGISTRY:-localhost}/openthread:${OPENTHREAD_TAG:-latest}${OPENTHREAD_DIGEST:+@${OPENTHREAD_DIGEST}}}
+    container_name: openthread
+    restart: unless-stopped
+    logging:
+      driver: journald
+      options:
+        tag: "{{.Name}}"
+    # ot-daemon creates wpan0 and adds its routes and addresses in the host's network
+    # namespace, and the reset helper drives a GPIO line. Privileged, it sees the host's /dev,
+    # the radio's serial device included; a device listed under `devices:` and absent would
+    # stop Docker creating the container at all.
+    privileged: true
+    network_mode: host
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    volumes:
+      # The Thread network (dataset, keys, frame counters), kept across restarts and image
+      # updates so nodes stay joined. A new name, key or PAN ID clears it.
+      - ./openthread/storage:/var/lib/openthread
+      # The control socket, shared with gateway-server.
+      - openthread-run:/run/openthread
+      # Mounted over the image's copies, so start-up logic ships with the compose files.
+      - ./openthread/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro
+      - ./openthread/rcp-reset.sh:/usr/local/bin/rcp-reset.sh:ro
+    environment:
+      - OT_RADIO_URL=${OT_RADIO_URL:-spinel+hdlc+uart:///dev/ttyAMA0?uart-baudrate=460800&uart-flow-control}
+      - OT_NETWORK_NAME=${OT_NETWORK_NAME:-}
+      - OT_NETWORK_KEY=${OT_NETWORK_KEY:-}
+      - OT_MESH_LOCAL_PREFIX=${OT_MESH_LOCAL_PREFIX:-fdde:ad00:beef:0::/64}
+      - OT_GATEWAY_ADDRESS=${OT_GATEWAY_ADDRESS:-fdde:ad00:beef:0::1}
+
+  gateway-server:
+    # gateway-server reaches the Thread mesh through ot-daemon's control socket, and sends its
+    # advertisements from the fixed address the openthread service pins on wpan0.
+    volumes:
+      - openthread-run:/run/openthread
+    environment:
+      - OPENTHREAD_GATEWAY_ADDRESS=${OT_GATEWAY_ADDRESS:-fdde:ad00:beef:0::1}
+      # gateway-server reads all of .env; the network key is ot-daemon's alone.
+      - OT_NETWORK_KEY=
+      # openthread's pins, blanked: a tag or digest set in .env for openthread must not
+      # recreate gateway-server.
+      - OPENTHREAD_TAG=
+      - OPENTHREAD_DIGEST=
+      - OPENTHREAD_IMAGE=
+
+volumes:
+  openthread-run:
+    # tmpfs, like the host's /run: a socket left behind by a stopped daemon never outlives a
+    # reboot.
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1m,mode=0755

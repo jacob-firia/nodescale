@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Tools the application tools use, every version pinned.
+# bundle.py compiles with this mpy-cross when it is installed (its MPY_CROSS_PYPI).
+mpy-cross==1.29.0.post2
+# gbl.py and sign.py check and make ECDSA signatures with it (the gateway pins the same version).
+cryptography==44.0.0

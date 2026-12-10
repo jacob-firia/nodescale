@@ -1,0 +1,151 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* ---------------------------------------------------------------------------
+ * BulletBar
+ * Pure-CSS range bar with banded background, fill, ticks, and precision marker.
+ * All colors flow through `light-dark()` + Mantine tokens for theme adaptation.
+ * --------------------------------------------------------------------------- */
+
+.root {
+  position: relative;
+  width: 100%;
+  height: var(--bb-height, 8px);
+  font-size: 0; /* swallow inline-block whitespace */
+  contain: layout paint;
+}
+
+.track {
+  position: absolute;
+  inset: 0;
+  border-radius: calc(var(--bb-height, 8px) / 4);
+  overflow: hidden;
+}
+
+.band {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  /* Bands sit at low alpha so the unfilled portion of the bar still
+     communicates threshold zones without competing with the fill. */
+}
+
+.band-normal {
+  background: light-dark(rgba(16, 185, 129, 0.12), rgba(16, 185, 129, 0.16));
+}
+
+.band-warning {
+  background: light-dark(rgba(251, 191, 36, 0.18), rgba(251, 191, 36, 0.22));
+}
+
+.band-critical {
+  background: light-dark(rgba(220, 38, 38, 0.14), rgba(220, 38, 38, 0.20));
+}
+
+.fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-radius: calc(var(--bb-height, 8px) / 4);
+  transition: width 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.fill-normal {
+  background: var(--mantine-color-green-6);
+}
+
+.fill-warning {
+  background: var(--mantine-color-yellow-6);
+}
+
+.fill-critical {
+  background: var(--mantine-color-red-6);
+}
+
+.tick {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 1px;
+  background: light-dark(rgba(0, 0, 0, 0.20), rgba(255, 255, 255, 0.24));
+  transform: translateX(-0.5px);
+  pointer-events: none;
+}
+
+.marker {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  border-radius: 1px;
+  transform: translateX(-1px);
+  pointer-events: none;
+  /* Outline ring so the marker reads against any band tone. */
+  box-shadow: 0 0 0 1px light-dark(rgba(255, 255, 255, 0.85), rgba(0, 0, 0, 0.55));
+  transition: left 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.marker-normal {
+  background: var(--mantine-color-green-8);
+}
+
+.marker-warning {
+  background: var(--mantine-color-yellow-8);
+}
+
+.marker-critical {
+  background: var(--mantine-color-red-8);
+}
+
+/* ---- Empty / no-data state ----------------------------------------------- */
+
+.empty .track {
+  background: light-dark(
+    var(--mantine-color-gray-3),
+    var(--mantine-color-dark-4)
+  );
+}
+
+.empty .band,
+.empty .fill,
+.empty .marker {
+  display: none;
+}
+
+/* ---- High-contrast / forced-colors --------------------------------------- */
+
+@media (forced-colors: active) {
+  .band-normal,
+  .band-warning,
+  .band-critical {
+    background: Canvas;
+    outline: 1px solid CanvasText;
+  }
+
+  .fill-normal,
+  .fill-warning,
+  .fill-critical {
+    background: Highlight;
+  }
+
+  .marker-normal,
+  .marker-warning,
+  .marker-critical {
+    background: HighlightText;
+    box-shadow: 0 0 0 1px Highlight;
+  }
+
+  .tick {
+    background: CanvasText;
+  }
+}
+
+/* ---- Reduced motion ------------------------------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  .fill,
+  .marker {
+    transition: none;
+  }
+}

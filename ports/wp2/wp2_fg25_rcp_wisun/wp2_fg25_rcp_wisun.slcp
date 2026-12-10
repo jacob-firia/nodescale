@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Silicon Labs Project Configuration Tools: slcp, v0, Component selection file.
+#
+# The Wi-SUN gateway's radio: the SDK's Wi-SUN RCP on the wp2 HAT's FG25,
+# speaking the RCP host interface to wsbrd on the Raspberry Pi over the Pi's
+# UART (EUSART0, TX PA08 / RX PA09 / CTS PA10 / RTS PA11). Built from the
+# SDK's wisun_rcp sample on its stock UART path; what differs is the board
+# (pins, crystal, radio configuration, carried over from wp_wisun_rcp) and
+# the flash start: 0x08006000, right after the 24 kB XMODEM bootloader
+# wp2_fg25_boot_rcp, which wsbrd's reset-to-bootloader request enters.
+project_name: wp2_fg25_rcp_wisun
+label: wp2_fg25_rcp_wisun
+description: >
+  Wi-SUN RCP for the wp2 HAT's EFR32FG25, on the Raspberry Pi's UART
+  (RTS/CTS flow control), with the bootloader interface.
+category: Wi-SUN Examples
+package: wisun
+quality: experimental
+sdk: {id: simplicity_sdk, version: 2026.6.1}
+component:
+- {id: EFR32FG25A221F1920IM56}
+- {id: hfxo_manager}
+- {id: iostream_retarget_stdio}
+- {id: iostream_rtt}
+- instance: [vcom]
+  id: iostream_eusart
+- {id: bootloader_interface}
+- {id: wisun_default_radioconf}
+- {id: wisun_rcp_app}
+- {id: wisun_rcp_uart_plt}
+configuration:
+- {name: SL_IOSTREAM_EUSART_VCOM_PERIPHERAL, value: 'EUSART0'}
+- {name: SL_IOSTREAM_EUSART_VCOM_PERIPHERAL_NO, value: '0'}
+- {name: SL_IOSTREAM_EUSART_VCOM_TX_PORT, value: 'SL_GPIO_PORT_A'}
+- {name: SL_IOSTREAM_EUSART_VCOM_TX_PIN, value: '8'}
+- {name: SL_IOSTREAM_EUSART_VCOM_RX_PORT, value: 'SL_GPIO_PORT_A'}
+- {name: SL_IOSTREAM_EUSART_VCOM_RX_PIN, value: '9'}
+- {name: SL_IOSTREAM_EUSART_VCOM_CTS_PORT, value: 'SL_GPIO_PORT_A'}
+- {name: SL_IOSTREAM_EUSART_VCOM_CTS_PIN, value: '10'}
+- {name: SL_IOSTREAM_EUSART_VCOM_RTS_PORT, value: 'SL_GPIO_PORT_A'}
+- {name: SL_IOSTREAM_EUSART_VCOM_RTS_PIN, value: '11'}
+- {name: SL_IOSTREAM_EUSART_VCOM_BAUDRATE, value: '460800'}
+- {name: SL_IOSTREAM_EUSART_VCOM_FLOW_CONTROL_TYPE, value: SL_IOSTREAM_EUSART_UART_FLOW_CTRL_CTS_RTS}
+- condition: [micriumos_kernel]
+  name: OS_CFG_APP_HOOKS_EN
+  value: '1'
+- condition: [micriumos_kernel]
+  name: OS_CFG_DBG_EN
+  value: '1'
+- {name: SL_RAIL_UTIL_PTI_BAUD_RATE_HZ, value: '3200000'}
+- {name: SL_MAIN_START_TASK_STACK_SIZE_BYTES, value: '2048'}
+- condition: [device_sdid_220]
+  name: SL_RAIL_UTIL_SFM_SEQUENCER_SUN_MODULATIONS_SELECTION
+  value: SL_RAIL_UTIL_SFM_SEQUENCER_SUN_MODULATIONS_OFDM
+template_contribution:
+- {name: memory_flash_start, priority: 0, value: 134242304}
+- {name: memory_flash_size, priority: 0, value: 1941504}

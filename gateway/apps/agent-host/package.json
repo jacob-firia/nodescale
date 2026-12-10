@@ -1,0 +1,34 @@
+{
+  "name": "@iot/agent-host",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "The gateway's agent host: the agent core, every verb, over Streamable HTTP at /mcp, signed in with a person's agent key or a trusted cloud's agent token",
+  "type": "module",
+  "bin": {
+    "nodescale-agent-host": "./dist/main.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src/",
+    "test": "vitest run --project unit --project integration",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@iot/agent-core": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.28.0"
+  },
+  "devDependencies": {
+    "@iot/web-platform": "workspace:*",
+    "@types/node": "^22.10.5",
+    "eslint": "^9.17.0",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.19.0",
+    "vitest": "^4.0.0"
+  },
+  "files": [
+    "dist"
+  ]
+}

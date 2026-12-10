@@ -1,0 +1,99 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/**
+ * The layers button and drawer, and My location, after Google Maps.
+ */
+
+.fab,
+.locate {
+  position: absolute;
+  right: var(--mantine-spacing-md);
+  z-index: 500; /* Above the map's panes, below Leaflet popups */
+  box-shadow: var(--mantine-shadow-md);
+}
+
+.fab {
+  top: var(--mantine-spacing-md);
+}
+
+/* Clear of Leaflet's attribution line, which sits in the same corner. */
+.locate {
+  bottom: calc(var(--mantine-spacing-md) + 20px);
+}
+
+.drawerTitle {
+  font-weight: 600;
+}
+
+.drawerBody {
+  padding-bottom: var(--mantine-spacing-xl);
+}
+
+/* An icon in a rounded square with its name beneath. */
+.tile {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 2px;
+  border-radius: var(--mantine-radius-md);
+  text-align: center;
+}
+
+.tile:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.tileIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 56px;
+  border-radius: var(--mantine-radius-md);
+  border: 2px solid var(--mantine-color-default-border);
+  background: var(--mantine-color-default);
+  color: var(--mantine-color-dimmed);
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.tile:not(:disabled):hover .tileIcon {
+  background: var(--mantine-color-default-hover);
+}
+
+.tile:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+.tileLabel {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+  color: var(--mantine-color-text);
+}
+
+.tile[data-active] .tileIcon {
+  border-color: var(--mantine-color-blue-filled);
+  background: var(--mantine-color-blue-light);
+  color: var(--mantine-color-blue-filled);
+}
+
+.tile[data-active] .tileLabel {
+  color: var(--mantine-color-blue-filled);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tileIcon {
+    transition: none;
+  }
+}

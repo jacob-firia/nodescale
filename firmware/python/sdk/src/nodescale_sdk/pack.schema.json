@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nodescale:pack:v1alpha2",
+  "title": "NodeScale pack manifest (pack.yaml)",
+  "description": "What one pack adds to a product, layer by layer. Every layer is optional: a pack declares only the layers it has. Paths are relative to the root the manifest is checked against.",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": {"const": "nodescale/v1alpha2"},
+    "kind": {"const": "Pack"},
+    "metadata": {
+      "type": "object",
+      "required": ["name", "title"],
+      "properties": {
+        "name": {
+          "description": "The pack's id; it names the folder that holds pack.yaml. 23 characters at most, the application bundle header's cap.",
+          "type": "string",
+          "pattern": "^[a-z0-9_]{1,23}$"
+        },
+        "title": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "spec": {
+      "type": "object",
+      "required": ["owner"],
+      "properties": {
+        "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+].+)?$"},
+        "owner": {"type": "string", "minLength": 1},
+        "depends": {
+          "description": "The packs this one needs in the same product, each listed before it there.",
+          "type": "array",
+          "items": {"type": "string", "pattern": "^[a-z0-9_]{1,23}$"},
+          "uniqueItems": true
+        },
+        "requires": {
+          "description": "The framework versions this pack works with, as comma-separated comparisons (\">=0.6.0, <1.0.0\"), checked against the framework's VERSION file.",
+          "type": "object",
+          "properties": {
+            "nodescale": {
+              "type": "string",
+              "pattern": "^ *(>=|<=|==|>|<) *[0-9]+(\\.[0-9]+){0,2} *( *, *(>=|<=|==|>|<) *[0-9]+(\\.[0-9]+){0,2} *)*$"
+            }
+          },
+          "required": ["nodescale"],
+          "additionalProperties": false
+        },
+        "gateway": {
+          "type": "object",
+          "required": ["package"],
+          "properties": {
+            "package": {"$ref": "#/$defs/path"},
+            "registration": {
+              "description": "module:callable returning the pack's PackRegistration.",
+              "type": "string",
+              "pattern": "^[A-Za-z_][\\w.]*:[A-Za-z_]\\w*$"
+            },
+            "borderRouterDefault": {
+              "description": "The border router a product with this pack drives when its gateway names none. At most one of a product's packs names one; with none, the product drives the mock fleet.",
+              "enum": ["wsbrd"]
+            },
+            "mockScenario": {
+              "description": "The scenario a mocked mesh runs when the environment names none, a file under the mock's builtin scenarios. At most one of a product's packs names one.",
+              "type": "string",
+              "pattern": "^[a-z0-9_]+$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "device": {
+          "description": "What the pack needs from the gateway host itself.",
+          "type": "object",
+          "properties": {
+            "modbusRedirect": {
+              "description": "The host redirects Modbus TCP port 502 to 1502, where the pack's Modbus server listens unprivileged.",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "web": {
+          "type": "object",
+          "required": ["package"],
+          "properties": {
+            "package": {"$ref": "#/$defs/path"},
+            "export": {"type": "string", "pattern": "^[A-Za-z_$][\\w$]*$"}
+          },
+          "additionalProperties": false
+        },
+        "dataModel": {
+          "type": "object",
+          "required": ["fragment", "keyRange"],
+          "properties": {
+            "fragment": {"$ref": "#/$defs/path"},
+            "symbol": {"type": "string", "pattern": "^[A-Za-z_]\\w*$"},
+            "keyRange": {
+              "type": "array",
+              "items": {"type": "integer", "minimum": 1},
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "additionalProperties": false
+        },
+        "firmware": {
+          "type": "object",
+          "properties": {
+            "apps": {
+              "description": "Folders holding an application (app.json) whose pack is this one.",
+              "type": "array",
+              "items": {"$ref": "#/$defs/path"}
+            }
+          },
+          "additionalProperties": false
+        },
+        "cloud": {
+          "type": "object",
+          "properties": {
+            "commands": {
+              "description": "The file holding the pack's rows of the cloud's gateway command catalog.",
+              "$ref": "#/$defs/path"
+            }
+          },
+          "additionalProperties": false
+        },
+        "agent": {
+          "description": "Experimental, and may change before the pack contract's v1: the pack's agent content, a folder of Markdown topics, each opening with front matter that gives its name and a one-line summary, which a gateway serves to agents.",
+          "type": "object",
+          "required": ["path"],
+          "properties": {
+            "path": {"$ref": "#/$defs/path"}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "path": {"type": "string", "minLength": 1, "pattern": "^[^/].*"}
+  }
+}

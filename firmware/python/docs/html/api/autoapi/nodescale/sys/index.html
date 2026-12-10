@@ -1,0 +1,556 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../../../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../../../genindex.html"><link rel="search" title="Search" href="../../../search.html"><link rel="next" title="board" href="../../board/index.html"><link rel="prev" title="nodescale.safe" href="../safe/index.html">
+
+    <!-- Generated with Sphinx 9.1.0 and Furo 2025.12.19 -->
+        <title>nodescale.sys - NodeScale API reference</title>
+      <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/graphviz.css?v=4ae1632d" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #0b6e8a;
+  --color-brand-content: #0b6e8a;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #5cc4e0;
+  --color-brand-content: #5cc4e0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #5cc4e0;
+  --color-brand-content: #5cc4e0;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../../../index.html"><div class="brand">NodeScale API reference</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../../../index.html">
+  
+  <span class="sidebar-brand-text">NodeScale API reference</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../../../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Modules</span></p>
+<ul class="current">
+<li class="toctree-l1 current has-children"><a class="reference internal" href="../index.html">nodescale</a><input aria-label="Toggle navigation of nodescale" checked="" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="../ble/index.html">nodescale.ble</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../cli/index.html">nodescale.cli</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../dm/index.html">nodescale.dm</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../led/index.html">nodescale.led</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../net/index.html">nodescale.net</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../nv/index.html">nodescale.nv</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../port/index.html">nodescale.port</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../safe/index.html">nodescale.safe</a></li>
+<li class="toctree-l2 current current-page"><a class="current reference internal" href="#">nodescale.sys</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../../board/index.html">board</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../machine/index.html">machine</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../time/index.html">time</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../_onewire/index.html">_onewire</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../../nodescale_features/index.html">nodescale_features</a><input aria-label="Toggle navigation of nodescale_features" class="toctree-checkbox" id="toctree-checkbox-2" name="toctree-checkbox-2" role="switch" type="checkbox"/><label for="toctree-checkbox-2"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../nodescale_features/envsns/index.html">nodescale_features.envsns</a></li>
+</ul>
+</li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="module-nodescale.sys">
+<span id="nodescale-sys"></span><h1>nodescale.sys<a class="headerlink" href="#module-nodescale.sys" title="Link to this heading">¶</a></h1>
+<p>The application’s lifecycle, clock and identity.</p>
+<p>Native, in <code class="docutils literal notranslate"><span class="pre">firmware/node/mp/modnodescale.c</span></code>. Not MicroPython’s own
+<code class="docutils literal notranslate"><span class="pre">sys</span></code>, which an application also has.</p>
+<section id="attributes">
+<h2>Attributes<a class="headerlink" href="#attributes" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.sys.DEBUG" title="nodescale.sys.DEBUG"><code class="xref py py-obj docutils literal notranslate"><span class="pre">DEBUG</span></code></a></p></td>
+<td><p>The core's DEBUG log level (<code class="docutils literal notranslate"><span class="pre">4</span></code> on the device: the SDK numbers levels downward).</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale.sys.INFO" title="nodescale.sys.INFO"><code class="xref py py-obj docutils literal notranslate"><span class="pre">INFO</span></code></a></p></td>
+<td><p>The core's INFO log level (<code class="docutils literal notranslate"><span class="pre">3</span></code> on the device).</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.sys.WARNING" title="nodescale.sys.WARNING"><code class="xref py py-obj docutils literal notranslate"><span class="pre">WARNING</span></code></a></p></td>
+<td><p>The core's WARNING log level (<code class="docutils literal notranslate"><span class="pre">2</span></code> on the device).</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale.sys.ERROR" title="nodescale.sys.ERROR"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ERROR</span></code></a></p></td>
+<td><p>The core's ERROR log level (<code class="docutils literal notranslate"><span class="pre">1</span></code> on the device).</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.sys.CRITICAL" title="nodescale.sys.CRITICAL"><code class="xref py py-obj docutils literal notranslate"><span class="pre">CRITICAL</span></code></a></p></td>
+<td><p>The core's CRITICAL log level (<code class="docutils literal notranslate"><span class="pre">0</span></code> on the device).</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="functions">
+<h2>Functions<a class="headerlink" href="#functions" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.sys.ready" title="nodescale.sys.ready"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ready</span></code></a>(→ None)</p></td>
+<td><p>Say the application is up.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale.sys.uptime_ms" title="nodescale.sys.uptime_ms"><code class="xref py py-obj docutils literal notranslate"><span class="pre">uptime_ms</span></code></a>(→ int)</p></td>
+<td><p>Milliseconds since the chip booted (not since the VM started), as a growing integer.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.sys.utc" title="nodescale.sys.utc"><code class="xref py py-obj docutils literal notranslate"><span class="pre">utc</span></code></a>(→ int | None)</p></td>
+<td><p>The gateway's clock, in milliseconds since 1970 UTC.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale.sys.utc_s" title="nodescale.sys.utc_s"><code class="xref py py-obj docutils literal notranslate"><span class="pre">utc_s</span></code></a>(→ int | None)</p></td>
+<td><p>The same clock as <code class="docutils literal notranslate"><span class="pre">utc()</span></code>, in whole seconds since 2026-01-01 00:00</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.sys.reset_cause" title="nodescale.sys.reset_cause"><code class="xref py py-obj docutils literal notranslate"><span class="pre">reset_cause</span></code></a>(→ str)</p></td>
+<td><p>Why the chip last reset, as the core names it.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale.sys.versions" title="nodescale.sys.versions"><code class="xref py py-obj docutils literal notranslate"><span class="pre">versions</span></code></a>(→ dict[str, str])</p></td>
+<td><p>The core's and MicroPython's versions.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.sys.unique_id" title="nodescale.sys.unique_id"><code class="xref py py-obj docutils literal notranslate"><span class="pre">unique_id</span></code></a>(→ bytes)</p></td>
+<td><p>The main SoC's factory EUI-64: 8 bytes, most significant byte first.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale.sys.restart_app" title="nodescale.sys.restart_app"><code class="xref py py-obj docutils literal notranslate"><span class="pre">restart_app</span></code></a>(→ NoReturn)</p></td>
+<td><p>Soft-restart the application, now.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.sys.log" title="nodescale.sys.log"><code class="xref py py-obj docutils literal notranslate"><span class="pre">log</span></code></a>(→ None)</p></td>
+<td><p>Write <code class="docutils literal notranslate"><span class="pre">py:</span> <span class="pre">``</span> <span class="pre">and</span> <span class="pre">``fmt</span> <span class="pre">%</span> <span class="pre">args</span></code> to the core's log at <code class="docutils literal notranslate"><span class="pre">level</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="module-contents">
+<h2>Module Contents<a class="headerlink" href="#module-contents" title="Link to this heading">¶</a></h2>
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale.sys.DEBUG">
+<span class="sig-prename descclassname"><span class="pre">nodescale.sys.</span></span><span class="sig-name descname"><span class="pre">DEBUG</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#nodescale.sys.DEBUG" title="Link to this definition">¶</a></dt>
+<dd><p>The core’s DEBUG log level (<code class="docutils literal notranslate"><span class="pre">4</span></code> on the device: the SDK numbers levels downward).</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale.sys.INFO">
+<span class="sig-prename descclassname"><span class="pre">nodescale.sys.</span></span><span class="sig-name descname"><span class="pre">INFO</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#nodescale.sys.INFO" title="Link to this definition">¶</a></dt>
+<dd><p>The core’s INFO log level (<code class="docutils literal notranslate"><span class="pre">3</span></code> on the device).</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale.sys.WARNING">
+<span class="sig-prename descclassname"><span class="pre">nodescale.sys.</span></span><span class="sig-name descname"><span class="pre">WARNING</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#nodescale.sys.WARNING" title="Link to this definition">¶</a></dt>
+<dd><p>The core’s WARNING log level (<code class="docutils literal notranslate"><span class="pre">2</span></code> on the device).</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale.sys.ERROR">
+<span class="sig-prename descclassname"><span class="pre">nodescale.sys.</span></span><span class="sig-name descname"><span class="pre">ERROR</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#nodescale.sys.ERROR" title="Link to this definition">¶</a></dt>
+<dd><p>The core’s ERROR log level (<code class="docutils literal notranslate"><span class="pre">1</span></code> on the device).</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale.sys.CRITICAL">
+<span class="sig-prename descclassname"><span class="pre">nodescale.sys.</span></span><span class="sig-name descname"><span class="pre">CRITICAL</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#nodescale.sys.CRITICAL" title="Link to this definition">¶</a></dt>
+<dd><p>The core’s CRITICAL log level (<code class="docutils literal notranslate"><span class="pre">0</span></code> on the device).</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.sys.ready">
+<span class="sig-prename descclassname"><span class="pre">nodescale.sys.</span></span><span class="sig-name descname"><span class="pre">ready</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#nodescale.sys.ready" title="Link to this definition">¶</a></dt>
+<dd><p>Say the application is up.</p>
+<p>After an install it starts the trial’s quiet window: the new application
+passes, and its directory becomes the active one, once it has run the
+bundle’s trial seconds again after this call with no failure. Only the
+first call in a VM start does anything; at a start that is not a trial it
+costs nothing.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.sys.uptime_ms">
+<span class="sig-prename descclassname"><span class="pre">nodescale.sys.</span></span><span class="sig-name descname"><span class="pre">uptime_ms</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#nodescale.sys.uptime_ms" title="Link to this definition">¶</a></dt>
+<dd><p>Milliseconds since the chip booted (not since the VM started), as a growing integer.</p>
+<p>A small int for the first 2**30 ms (12.4 days), a long int after, which
+each call allocates on the heap: a loop that runs all the time times its
+intervals with <code class="docutils literal notranslate"><span class="pre">time.ticks_ms()</span></code> and <code class="docutils literal notranslate"><span class="pre">time.ticks_diff()</span></code> instead.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.sys.utc">
+<span class="sig-prename descclassname"><span class="pre">nodescale.sys.</span></span><span class="sig-name descname"><span class="pre">utc</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></span><a class="headerlink" href="#nodescale.sys.utc" title="Link to this definition">¶</a></dt>
+<dd><p>The gateway’s clock, in milliseconds since 1970 UTC.</p>
+<p>Taken from the gateway’s advertisements, which carry its clock, and
+filtered: <code class="docutils literal notranslate"><span class="pre">None</span></code> until three consistent ones have synced it (about
+30 s after the first). Once synced, an advertisement more than 0.5 s off
+is ignored, and the clock follows a jump of the gateway’s own (more than
+5 s) only once three advertisements in a row agree on it, so a schedule or a startup gate that waits for a time
+never runs on one advertisement that sat in a queue. <code class="docutils literal notranslate"><span class="pre">None</span></code> is the
+direct test of whether the clock is set (<code class="docutils literal notranslate"><span class="pre">time.time()</span></code> reads the same
+clock in seconds). <code class="docutils literal notranslate"><span class="pre">API_VERSION</span></code> 4.</p>
+<p>A long int, which each call allocates: a loop that runs all the time reads
+<code class="docutils literal notranslate"><span class="pre">utc_s()</span></code>.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.sys.utc_s">
+<span class="sig-prename descclassname"><span class="pre">nodescale.sys.</span></span><span class="sig-name descname"><span class="pre">utc_s</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></span><a class="headerlink" href="#nodescale.sys.utc_s" title="Link to this definition">¶</a></dt>
+<dd><p>The same clock as <code class="docutils literal notranslate"><span class="pre">utc()</span></code>, in whole seconds since 2026-01-01 00:00
+UTC (Unix time 1767225600): a small int until 2060, so reading it
+allocates nothing; a long int after (never a wrap). <code class="docutils literal notranslate"><span class="pre">None</span></code> until
+synced, as <code class="docutils literal notranslate"><span class="pre">utc()</span></code>. <code class="docutils literal notranslate"><span class="pre">API_VERSION</span></code> 16.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.sys.reset_cause">
+<span class="sig-prename descclassname"><span class="pre">nodescale.sys.</span></span><span class="sig-name descname"><span class="pre">reset_cause</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="headerlink" href="#nodescale.sys.reset_cause" title="Link to this definition">¶</a></dt>
+<dd><p>Why the chip last reset, as the core names it.</p>
+<p>For example <code class="docutils literal notranslate"><span class="pre">SYSREQ</span> <span class="pre">(fault:</span> <span class="pre">BusFault</span> <span class="pre">PRECISERR&#64;0xf0000000</span> <span class="pre">in</span> <span class="pre">VM</span> <span class="pre">at</span>
+<span class="pre">0x20025c88)</span></code>. Use this, not <code class="docutils literal notranslate"><span class="pre">machine.reset_cause()</span></code>, which this core
+does not have.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.sys.versions">
+<span class="sig-prename descclassname"><span class="pre">nodescale.sys.</span></span><span class="sig-name descname"><span class="pre">versions</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#nodescale.sys.versions" title="Link to this definition">¶</a></dt>
+<dd><p>The core’s and MicroPython’s versions.</p>
+<p><code class="docutils literal notranslate"><span class="pre">{&quot;core&quot;:</span> <span class="pre">&quot;NodeScale</span> <span class="pre">core</span> <span class="pre">&lt;commit&gt;,</span> <span class="pre">built</span> <span class="pre">&lt;date&gt;</span> <span class="pre">&lt;time&gt;&quot;,</span> <span class="pre">&quot;micropython&quot;:</span>
+<span class="pre">&quot;MicroPython</span> <span class="pre">v1.29.0</span> <span class="pre">on</span> <span class="pre">&lt;date&gt;&quot;}</span></code>.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.sys.unique_id">
+<span class="sig-prename descclassname"><span class="pre">nodescale.sys.</span></span><span class="sig-name descname"><span class="pre">unique_id</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">bytes</span></span></span><a class="headerlink" href="#nodescale.sys.unique_id" title="Link to this definition">¶</a></dt>
+<dd><p>The main SoC’s factory EUI-64: 8 bytes, most significant byte first.</p>
+<p>On Wi-SUN it is also the node’s identity to the gateway; on Thread the
+identity is the coprocessor’s. Use this, not <code class="docutils literal notranslate"><span class="pre">machine.unique_id()</span></code>, which this
+core does not have. <code class="docutils literal notranslate"><span class="pre">API_VERSION</span></code> 3.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.sys.restart_app">
+<span class="sig-prename descclassname"><span class="pre">nodescale.sys.</span></span><span class="sig-name descname"><span class="pre">restart_app</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">NoReturn</span></span></span><a class="headerlink" href="#nodescale.sys.restart_app" title="Link to this definition">¶</a></dt>
+<dd><p>Soft-restart the application, now.</p>
+<p>The VM unwinds whatever it is doing and starts <code class="docutils literal notranslate"><span class="pre">boot.py</span></code> and <code class="docutils literal notranslate"><span class="pre">main.py</span></code>
+again. Everything the application set up is released (see <a class="reference internal" href="../index.html#module-nodescale" title="nodescale"><code class="xref py py-mod docutils literal notranslate"><span class="pre">nodescale</span></code></a>).
+<code class="docutils literal notranslate"><span class="pre">sys.exit()</span></code> and <code class="docutils literal notranslate"><span class="pre">machine.soft_reset()</span></code> do the same once <code class="docutils literal notranslate"><span class="pre">main.py</span></code>
+lets their <code class="docutils literal notranslate"><span class="pre">SystemExit</span></code> out; this call does it from anywhere, a callback
+included. None of them counts as a failure.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.sys.log">
+<span class="sig-prename descclassname"><span class="pre">nodescale.sys.</span></span><span class="sig-name descname"><span class="pre">log</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">level</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fmt</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">object</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#nodescale.sys.log" title="Link to this definition">¶</a></dt>
+<dd><p>Write <code class="docutils literal notranslate"><span class="pre">py:</span> <span class="pre">``</span> <span class="pre">and</span> <span class="pre">``fmt</span> <span class="pre">%</span> <span class="pre">args</span></code> to the core’s log at <code class="docutils literal notranslate"><span class="pre">level</span></code>.</p>
+<p>With no <code class="docutils literal notranslate"><span class="pre">args</span></code> the line is <code class="docutils literal notranslate"><span class="pre">fmt</span></code> as it is, so a <code class="docutils literal notranslate"><span class="pre">%</span></code> in it needs no
+escaping. <code class="docutils literal notranslate"><span class="pre">level</span></code> is one of <a class="reference internal" href="#nodescale.sys.DEBUG" title="nodescale.sys.DEBUG"><code class="xref py py-data docutils literal notranslate"><span class="pre">DEBUG</span></code></a>, <a class="reference internal" href="#nodescale.sys.INFO" title="nodescale.sys.INFO"><code class="xref py py-data docutils literal notranslate"><span class="pre">INFO</span></code></a>,
+<a class="reference internal" href="#nodescale.sys.WARNING" title="nodescale.sys.WARNING"><code class="xref py py-data docutils literal notranslate"><span class="pre">WARNING</span></code></a>, <a class="reference internal" href="#nodescale.sys.ERROR" title="nodescale.sys.ERROR"><code class="xref py py-data docutils literal notranslate"><span class="pre">ERROR</span></code></a>, <a class="reference internal" href="#nodescale.sys.CRITICAL" title="nodescale.sys.CRITICAL"><code class="xref py py-data docutils literal notranslate"><span class="pre">CRITICAL</span></code></a>. The core is built to
+print INFO and above, so a <a class="reference internal" href="#nodescale.sys.DEBUG" title="nodescale.sys.DEBUG"><code class="xref py py-data docutils literal notranslate"><span class="pre">DEBUG</span></code></a> line is dropped. The line goes to
+the USB console, as <code class="docutils literal notranslate"><span class="pre">print()</span></code> does, with the level’s prefix (<code class="docutils literal notranslate"><span class="pre">[I]</span></code> and
+so on).</p>
+<p>At <a class="reference internal" href="#nodescale.sys.WARNING" title="nodescale.sys.WARNING"><code class="xref py py-data docutils literal notranslate"><span class="pre">WARNING</span></code></a> and above the line is also a record in the node’s
+tokenized log, which the gateway reads: the hash of <code class="docutils literal notranslate"><span class="pre">fmt</span></code> and the
+arguments, not the text. The gateway learns <code class="docutils literal notranslate"><span class="pre">fmt</span></code> from the bundle, so
+pass a literal format and the values as <code class="docutils literal notranslate"><span class="pre">args</span></code>; an f-string is a new
+format at every call, which the gateway cannot name. <code class="docutils literal notranslate"><span class="pre">bundle.py</span></code> warns
+at a call whose format is not a literal, and applications can be held to
+it by a test. A string argument keeps its first 32 bytes.</p>
+<p>On a core whose <code class="docutils literal notranslate"><span class="pre">API_VERSION</span></code> is 4 or below every call raises
+<code class="docutils literal notranslate"><span class="pre">ValueError</span></code>; an application that logs declares <code class="docutils literal notranslate"><span class="pre">api</span></code> 5, and one that
+passes <code class="docutils literal notranslate"><span class="pre">args</span></code> declares 11.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>TypeError</strong> – if <code class="docutils literal notranslate"><span class="pre">args</span></code> do not fit <code class="docutils literal notranslate"><span class="pre">fmt</span></code>, as <code class="docutils literal notranslate"><span class="pre">fmt</span> <span class="pre">%</span> <span class="pre">args</span></code>.</p></li>
+<li><p><strong>ValueError</strong> – if <code class="docutils literal notranslate"><span class="pre">level</span></code> is not one of the five.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="../../board/index.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">board</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="../safe/index.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">nodescale.safe</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; Firia
+            </div>
+            Made with 
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">nodescale.sys</a><ul>
+<li><a class="reference internal" href="#attributes">Attributes</a></li>
+<li><a class="reference internal" href="#functions">Functions</a></li>
+<li><a class="reference internal" href="#module-contents">Module Contents</a><ul>
+<li><a class="reference internal" href="#nodescale.sys.DEBUG"><code class="docutils literal notranslate"><span class="pre">DEBUG</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.sys.INFO"><code class="docutils literal notranslate"><span class="pre">INFO</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.sys.WARNING"><code class="docutils literal notranslate"><span class="pre">WARNING</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.sys.ERROR"><code class="docutils literal notranslate"><span class="pre">ERROR</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.sys.CRITICAL"><code class="docutils literal notranslate"><span class="pre">CRITICAL</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.sys.ready"><code class="docutils literal notranslate"><span class="pre">ready()</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.sys.uptime_ms"><code class="docutils literal notranslate"><span class="pre">uptime_ms()</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.sys.utc"><code class="docutils literal notranslate"><span class="pre">utc()</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.sys.utc_s"><code class="docutils literal notranslate"><span class="pre">utc_s()</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.sys.reset_cause"><code class="docutils literal notranslate"><span class="pre">reset_cause()</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.sys.versions"><code class="docutils literal notranslate"><span class="pre">versions()</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.sys.unique_id"><code class="docutils literal notranslate"><span class="pre">unique_id()</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.sys.restart_app"><code class="docutils literal notranslate"><span class="pre">restart_app()</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.sys.log"><code class="docutils literal notranslate"><span class="pre">log()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../../../_static/documentation_options.js?v=3b5cce75"></script>
+    <script src="../../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../../../_static/scripts/furo.js?v=46bd48cc"></script>
+    </body>
+</html>

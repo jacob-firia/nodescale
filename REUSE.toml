@@ -1,0 +1,263 @@
+# Licences of every file in NodeScale, in the REUSE format (https://reuse.software).
+# Lint the tree with: uv tool run --from 'reuse[charset-normalizer]==6.2.0' reuse lint
+#
+# The last stanza that matches a file wins; "closest" means a file's own SPDX header wins
+# over its stanza. New third-party code adds its stanza here and its licence text under
+# LICENSES/ in the same commit.
+version = 1
+
+# Everything not covered below is NodeScale's own.
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "Firia, Inc. and NodeScale contributors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# NodeScale's own files that cannot carry the SPDX header, named here so that nothing rests on the
+# catch-all above: every other file of ours carries the header, so a lint of the tree without
+# the catch-all finds a file no stanza names before it ships.
+# One stanza per reason the header cannot go on; the third-party stanzas below still win.
+
+# Formats with no comment syntax: JSON (with the Prettier settings, which are JSON), lockfiles,
+# and the marker files of typed Python packages.
+[[annotations]]
+path = [
+  "**/*.json",
+  "gateway/.prettierrc",
+  "**/*.lock",
+  "**/pnpm-lock.yaml",
+  "**/py.typed",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "Firia, Inc. and NodeScale contributors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# The release-signing key files: public keys in PEM, the threshold (one number, read whole), the
+# key statements' signature lists, and the markers that keep the empty key folders.
+[[annotations]]
+path = [
+  "deploy/keys/threshold",
+  "deploy/keys/**/.gitkeep",
+  "deploy/keys/**/*.pub.pem",
+  "deploy/keys/statements/*.json.sigs",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "Firia, Inc. and NodeScale contributors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Changelog fragments, copied verbatim into CHANGELOG.md at release.
+[[annotations]]
+path = "changelog.d/*.md"
+precedence = "closest"
+SPDX-FileCopyrightText = "Firia, Inc. and NodeScale contributors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Generated files: the Python API docs Sphinx builds, and the files a generator writes with a
+# "generated" mark at the top. Regenerating them would drop a header.
+[[annotations]]
+path = [
+  "firmware/python/docs/html/**",
+  "firmware/python/docs/api/features/nodescale_features/__init__.pyi",
+  "firmware/python/gen/nodescale_features/*.py",
+  "packs/demo/gen/nodescale_features/*.py",
+  "firmware/python/sdk/src/nodescale_sdk/_abi.py",
+  "firmware/core/mesh_commands.h",
+  "firmware/core/tests/host/test_signing_key.h",
+  "docs/agents/facts-api.md",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "Firia, Inc. and NodeScale contributors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Files read whole or line by line, where a header would be data: the version, the attribution,
+# the Python version pin, and the word, host and baseline lists.
+[[annotations]]
+path = [
+  "VERSION",
+  "NOTICE",
+  "gateway/gateway-server/.python-version",
+  "deploy/host/supported-hosts.txt",
+  "firmware/python/tools/signing-denylist.txt",
+  "gateway/gateway-server/mypy-baseline.txt",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "Firia, Inc. and NodeScale contributors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Test vectors and fixtures, compared or hashed byte for byte. The scripts and READMEs beside
+# them carry the header.
+[[annotations]]
+path = [
+  "firmware/python/tests/vectors/gbl/*.gbl",
+  "firmware/python/tests/vectors/gbl/*.pem",
+  "firmware/python/tests/vectors/gbl/*.s37",
+  "shared/bundle/vectors/*.fpk",
+  "shared/bundle/vectors/*.pem",
+  "shared/bundle/vectors/*.hex",
+  "shared/bundle/vectors/vectors.txt",
+  "shared/spec/vectors/*.cbor",
+  "gateway/gateway-server/tests/fixtures/wsbrd/*",
+  "gateway/gateway-server/tests/unit/mesh/border_router/ot_fixtures/*.txt",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "Firia, Inc. and NodeScale contributors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# MicroPython, vendored: MIT unless a sub-library below says otherwise (see its LICENSE).
+[[annotations]]
+path = "firmware/micropython/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2013-2026 Damien P. George and the MicroPython contributors"
+SPDX-License-Identifier = "MIT"
+
+# mpremote, part of MicroPython (its own LICENSE).
+[[annotations]]
+path = "firmware/micropython/tools/mpremote/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2021-2022 Damien P. George"
+SPDX-License-Identifier = "MIT"
+
+# littlefs, vendored by MicroPython.
+[[annotations]]
+path = "firmware/micropython/lib/littlefs/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "The littlefs authors; 2017, Arm Limited"
+SPDX-License-Identifier = "BSD-3-Clause"
+
+# oofatfs (FatFs by ChaN), vendored by MicroPython.
+[[annotations]]
+path = "firmware/micropython/lib/oofatfs/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2018 ChaN"
+SPDX-License-Identifier = "BSD-1-Clause"
+
+# re1.5, vendored by MicroPython.
+[[annotations]]
+path = "firmware/micropython/lib/re1.5/**"
+precedence = "closest"
+SPDX-FileCopyrightText = [
+  "2007-2009 Russ Cox",
+  "2014 Paul Sokolovsky",
+]
+SPDX-License-Identifier = "BSD-3-Clause"
+
+# uzlib, vendored by MicroPython.
+[[annotations]]
+path = "firmware/micropython/lib/uzlib/**"
+precedence = "closest"
+SPDX-FileCopyrightText = [
+  "2003 Joergen Ibsen",
+  "2014-2018 Paul Sokolovsky",
+  "2021 Damien P. George",
+]
+SPDX-License-Identifier = "Zlib"
+
+# The MicroPython block device driver this port adapts.
+[[annotations]]
+path = "firmware/node/mp/flashbdev.c"
+precedence = "closest"
+SPDX-FileCopyrightText = "2020-2021 Damien P. George"
+SPDX-License-Identifier = "MIT"
+
+# QCBOR, vendored.
+[[annotations]]
+path = "firmware/core/cbor/**"
+precedence = "closest"
+SPDX-FileCopyrightText = [
+  "2016-2018 The Linux Foundation",
+  "2018-2025 Laurence Lundblade",
+  "2020 Patrick Uiterwijk",
+]
+SPDX-License-Identifier = "BSD-3-Clause"
+
+# COBS encoder, vendored.
+[[annotations]]
+path = "firmware/core/uart_rpc/cobs.*"
+precedence = "closest"
+SPDX-FileCopyrightText = "2011 Jacques Fortier"
+SPDX-License-Identifier = "MIT"
+
+# Sphinx's HTML assets in the generated API docs.
+[[annotations]]
+path = [
+  "firmware/python/docs/html/api/_static/basic.css",
+  "firmware/python/docs/html/api/_static/doctools.js",
+  "firmware/python/docs/html/api/_static/searchtools.js",
+  "firmware/python/docs/html/api/_static/sphinx_highlight.js",
+  "firmware/python/docs/html/api/_static/language_data.js",
+  "firmware/python/docs/html/api/_static/graphviz.css",
+  "firmware/python/docs/html/api/_static/file.png",
+  "firmware/python/docs/html/api/_static/minus.png",
+  "firmware/python/docs/html/api/_static/plus.png",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2007-2025 the Sphinx team"
+SPDX-License-Identifier = "BSD-2-Clause"
+
+# Pygments' generated highlighting stylesheet.
+[[annotations]]
+path = "firmware/python/docs/html/api/_static/pygments.css"
+precedence = "closest"
+SPDX-FileCopyrightText = "2006-2025 the Pygments team"
+SPDX-License-Identifier = "BSD-2-Clause"
+
+# Snowball stemmers in the generated API docs.
+[[annotations]]
+path = [
+  "firmware/python/docs/html/api/_static/base-stemmer.js",
+  "firmware/python/docs/html/api/_static/english-stemmer.js",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = [
+  "2001 Dr Martin Porter",
+  "2004-2005 Richard Boulton",
+  "2006-2019 Olly Betts",
+]
+SPDX-License-Identifier = "BSD-3-Clause"
+
+# The Furo theme's assets (bundling normalize.css and gumshoe, both MIT).
+[[annotations]]
+path = [
+  "firmware/python/docs/html/api/_static/skeleton.css",
+  "firmware/python/docs/html/api/_static/debug.css",
+  "firmware/python/docs/html/api/_static/scripts/**",
+  "firmware/python/docs/html/api/_static/styles/**",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = [
+  "2020 Pradyun Gedam",
+  "2019 Chris Ferdinandi",
+  "Nicolas Gallagher and Jonathan Neal",
+]
+SPDX-License-Identifier = "MIT"
+
+# Chakra Petch font (OFL-ChakraPetch.txt).
+[[annotations]]
+path = [
+  "gateway/shared/public/fonts/chakra*.woff2",
+  "gateway/shared/public/fonts/OFL-ChakraPetch.txt",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2018 The Chakra Petch Project Authors"
+SPDX-License-Identifier = "OFL-1.1"
+
+# IBM Plex Sans font (OFL-IBMPlexSans.txt).
+[[annotations]]
+path = [
+  "gateway/shared/public/fonts/plexsans*.woff2",
+  "gateway/shared/public/fonts/OFL-IBMPlexSans.txt",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2017 IBM Corp."
+SPDX-License-Identifier = "OFL-1.1"
+
+# Rajdhani font (OFL-Rajdhani.txt): the latin 500, 600 and 700 faces from
+# @fontsource/rajdhani 5.3.0.
+[[annotations]]
+path = [
+  "gateway/shared/public/fonts/rajdhani*.woff2",
+  "gateway/shared/public/fonts/OFL-Rajdhani.txt",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2014 Indian Type Foundry"
+SPDX-License-Identifier = "OFL-1.1"

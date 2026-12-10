@@ -1,0 +1,15 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Density overrides for mantine-datatable cell padding.
+ * Uses data attributes to avoid specificity wars with inline styles. */
+
+.densityCompact :global(.mantine-datatable) td,
+.densityCompact :global(.mantine-datatable) th {
+  padding-block: 8px;
+}
+
+.densityComfortable :global(.mantine-datatable) td,
+.densityComfortable :global(.mantine-datatable) th {
+  padding-block: 16px;
+}

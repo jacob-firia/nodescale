@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# The allocation lock of the reference application's pack (demo): the integer keys its feature sets and
+# their properties hold on the CBOR wire, beside the framework's lock
+# (shared/feature_allocation.lock.yaml in the framework), which keeps
+# the core's sets and every set's enable-mask position. The same edit rules apply: append-only; never move a
+# key or reuse a retired one; tombstone a removed property here and in its
+# fragment's retired_keys. The framework's lock test,
+# gateway/gateway-server/tests/unit/architecture/test_allocation_lock.py,
+# checks this lock, and the generated section regenerates when it runs with
+# UPDATE_ALLOCATION_LOCK=1 (see the framework's lock).
+schema_version: 1
+
+ranges:
+  demo: { feature_keys: [64, 95], note: "demo pack (demo product)" }
+
+feature_sets:
+  - { key: 64, name: envsns,  pack: demo,  status: active, note: "the environmental sensor's temperature and humidity; the demo range" }
+
+# --- BEGIN GENERATED: property_inventory (regen: UPDATE_ALLOCATION_LOCK=1) ---
+property_inventory:
+  envsns:
+    air_temp: 1
+    humidity: 2
+    sensor_ok: 3
+    sample_interval: 4
+    heater_en: 5
+    temp_high: 6
+    temp_low: 7
+    hum_high: 8
+    hum_low: 9
+    alarm_hyst: 10
+    alarm: 20
+    alarms_active: 21
+    alarms_rtn: 22
+    alarms_ack: 23
+# --- END GENERATED: property_inventory ---

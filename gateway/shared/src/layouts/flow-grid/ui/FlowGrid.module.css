@@ -1,0 +1,9 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.root {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--flow-min), 1fr));
+  gap: var(--flow-gap);
+  align-items: start;
+}

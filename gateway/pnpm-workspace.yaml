@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+packages:
+  - '../packs/demo/web'
+  - 'apps/agent-host'
+  - 'mesh-condition'
+  - 'shared'
+  - 'packages/core/web-platform'
+  - 'packages/core/agent'

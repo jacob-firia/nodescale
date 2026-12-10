@@ -1,0 +1,191 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The console's faces (OFL, self-hosted in @iot/ui public/fonts).
+   Chakra Petch = display/headings, IBM Plex Sans = body. */
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('../../../../gateway/shared/public/fonts/chakra600.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../../../../gateway/shared/public/fonts/chakra700.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../../../../gateway/shared/public/fonts/plexsans400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('../../../../gateway/shared/public/fonts/plexsans600.woff2') format('woff2');
+}
+
+/* Rajdhani: the shared @iot/ui theme's table-header face (OFL, self-hosted in
+   @iot/ui public/fonts, the latin faces of @fontsource/rajdhani 5.3.0). */
+@font-face {
+  font-family: 'Rajdhani';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('../../../../gateway/shared/public/fonts/rajdhani500.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Rajdhani';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('../../../../gateway/shared/public/fonts/rajdhani600.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Rajdhani';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../../../../gateway/shared/public/fonts/rajdhani700.woff2') format('woff2');
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+/* Contrast, in the light scheme: the open console's own text and fill shades.
+ *
+ * The shared theme draws a colour's text in its shade 6: light badges and buttons (shade 6 on a
+ * 10% tint of itself), outline badges, coloured text and links, and white text on a shade-6 fill.
+ * For most palettes that is under the 4.5:1 WCAG AA asks of body text. These lines move only those
+ * roles, for this console only: each ink is the lightest shade that passes on every background the
+ * console draws it on (a palette shade where one passes, otherwise shade 9 a little darker), and
+ * each fill is the first shade white text passes on. Fills used as graphics, tints, borders and the
+ * dark scheme are unchanged. The selector outranks the theme's own variables, which Mantine writes
+ * after this file. */
+:root:root[data-mantine-color-scheme='light'] {
+  /* The accent, brand-blue: fill 7 (white 5.02:1), links 7, text 8 (white 6.09:1), ink on tints
+     9: shade 8 is 4.2:1 on the rail's active item, its tint over the rail's grey; 9 is 5.29:1. */
+  --mantine-color-brand-blue-filled: var(--mantine-color-brand-blue-7);
+  --mantine-color-brand-blue-filled-hover: var(--mantine-color-brand-blue-8);
+  --mantine-color-brand-blue-light-color: var(--mantine-color-brand-blue-9);
+  --mantine-color-brand-blue-outline: var(--mantine-color-brand-blue-8);
+  --mantine-color-brand-blue-text: var(--mantine-color-brand-blue-8);
+  --mantine-primary-color-filled: var(--mantine-color-brand-blue-7);
+  --mantine-primary-color-filled-hover: var(--mantine-color-brand-blue-8);
+  --mantine-primary-color-light-color: var(--mantine-color-brand-blue-9);
+  --mantine-color-anchor: var(--mantine-color-brand-blue-7);
+  /* Sign out in the danger red's ink, 6.5:1 on the menu's white. */
+  --ct-color-menu-danger: #b32525;
+  --ct-color-menu-danger-hover: var(--mantine-color-red-light-hover);
+  /* The rail's alarm count in the same red as the console's error text (white 6.5:1). */
+  --ct-color-alarm-count-bg: #b32525;
+  /* The row whose detail is open: the accent's lightest shade. */
+  --ct-color-row-selected: var(--mantine-color-brand-blue-0);
+
+  /* Ink (light-badge and light-button text, outline badges, coloured text), worst case shown. */
+  --mantine-color-green-light-color: #277c38; /* shade 9 darkened 10%, 4.56:1 */
+  --mantine-color-green-outline: #277c38;
+  --mantine-color-green-text: #277c38;
+  --mantine-color-teal-light-color: #087756; /* shade 9 darkened 6%, 4.58:1 */
+  --mantine-color-teal-outline: #087756;
+  --mantine-color-teal-text: #087756;
+  --mantine-color-cyan-light-color: var(--mantine-color-cyan-9); /* 5.3:1 */
+  --mantine-color-cyan-outline: var(--mantine-color-cyan-9);
+  --mantine-color-cyan-text: var(--mantine-color-cyan-9);
+  --mantine-color-orange-light-color: #bb3e0d; /* shade 9 darkened 14%, 4.53:1 */
+  --mantine-color-orange-outline: #bb3e0d;
+  --mantine-color-orange-text: #bb3e0d;
+  --mantine-color-red-light-color: #b32525; /* shade 9 darkened 11%, 4.55:1 */
+  --mantine-color-red-outline: #b32525;
+  --mantine-color-red-text: #b32525;
+  /* A field's error text and outline (a wrong setup code): shade 6 was 3.3:1 on white. */
+  --mantine-color-error: #b32525;
+  --mantine-color-blue-light-color: var(--mantine-color-blue-9); /* 4.93:1 */
+  --mantine-color-blue-outline: var(--mantine-color-blue-9);
+  --mantine-color-blue-text: var(--mantine-color-blue-9);
+  --mantine-color-grape-light-color: var(--mantine-color-grape-8); /* 5.3:1 on its tint */
+  --mantine-color-grape-outline: var(--mantine-color-grape-7); /* 4.6:1 */
+  --mantine-color-grape-text: var(--mantine-color-grape-7);
+  --mantine-color-yellow-light-color: #a65600; /* shade 9 darkened 28%, 4.51:1 */
+  --mantine-color-yellow-outline: #a65600;
+  --mantine-color-yellow-text: #a65600;
+  --mantine-color-indigo-light-color: var(--mantine-color-indigo-9);
+  --mantine-color-indigo-outline: var(--mantine-color-indigo-8); /* 5.1:1 */
+  --mantine-color-indigo-text: var(--mantine-color-indigo-8);
+  --mantine-color-gray-light-color: var(--mantine-color-gray-7); /* 6.77:1 */
+  --mantine-color-gray-outline: var(--mantine-color-gray-7);
+  --mantine-color-gray-text: var(--mantine-color-gray-7);
+
+  /* Fills that carry white text. */
+  --mantine-color-cyan-filled: var(--mantine-color-cyan-9); /* 5.59:1 */
+  --mantine-color-cyan-filled-hover: var(--mantine-color-cyan-9);
+  --mantine-color-red-filled: var(--mantine-color-red-8); /* 4.51:1 */
+  --mantine-color-red-filled-hover: var(--mantine-color-red-9);
+  --mantine-color-blue-filled: var(--mantine-color-blue-8); /* 5.02:1 */
+  --mantine-color-blue-filled-hover: var(--mantine-color-blue-9);
+  --mantine-color-gray-filled: var(--mantine-color-gray-7); /* 8.18:1 */
+  --mantine-color-gray-filled-hover: var(--mantine-color-gray-8);
+  --mantine-color-indigo-filled: var(--mantine-color-indigo-7); /* 4.98:1 */
+  --mantine-color-teal-filled: var(--mantine-color-teal-9); /* 5.0:1 */
+  --mantine-color-teal-filled-hover: var(--mantine-color-teal-9);
+  --mantine-color-grape-filled: var(--mantine-color-grape-7); /* 4.85:1 */
+  --mantine-color-grape-filled-hover: var(--mantine-color-grape-8);
+  --mantine-color-indigo-filled-hover: var(--mantine-color-indigo-8);
+
+  /* Helper and description text: 4.5:1 on the grey detail panels too (was 4.08:1). */
+  --mantine-color-dimmed: #596673;
+}
+
+/* A disabled button's label (Awaiting RTN, a role's Acknowledge): shade 5 read as faded out
+   (1.75:1 on its grey fill), yet the label says why the button waits, so it is read as text.
+   Shade 7 is 6.9:1 on that fill; the grey fill and the missing hover still mark it disabled.
+   Only buttons: a disabled arrow or icon says nothing, so it keeps the faded shade. */
+:root[data-mantine-color-scheme='light'] .mantine-Button-root:is(:disabled, [data-disabled]) {
+  --mantine-color-disabled-color: var(--mantine-color-gray-7);
+}
+
+/* Setup: what a node still needs before it is in service. The edge marks the setup strip and
+   each row still to do; the tint fills that row. Both are graphics behind text that keeps its own
+   colour, so neither carries a contrast ratio of its own. */
+:root {
+  --ct-color-setup-edge: var(--mantine-color-yellow-7);
+  --ct-color-setup-todo: var(--mantine-color-orange-0);
+  /* The Settings tab's "N left": dark amber on pale yellow, 5.6:1. */
+  --ct-color-setup-badge-bg: var(--mantine-color-yellow-1);
+  --ct-color-setup-badge-text: #8a5300;
+}
+:root[data-mantine-color-scheme='dark'] {
+  --ct-color-setup-todo: var(--mantine-color-yellow-light);
+  --ct-color-setup-badge-bg: var(--mantine-color-yellow-light);
+  --ct-color-setup-badge-text: var(--mantine-color-yellow-light-color);
+}
+
+/* The alarm detail's sentence, its lines balanced so a short last word does not stand alone. */
+:root {
+  --ct-alarm-condition-text-wrap: balance;
+}
+
+/* Text that names red's shade 6 itself: 3.28:1 on white, so take red's text shade above instead.
+   A red menu item (Logout) gets shade 6 through a variable Mantine sets inline; a title or text
+   set to red.6 (a table's error title) gets it as an inline colour, which only !important outranks. */
+:root[data-mantine-color-scheme='light'] .mantine-Menu-item[style*='--mantine-color-red-6'] {
+  color: var(--mantine-color-red-text);
+}
+:root[data-mantine-color-scheme='light'] .mantine-Title-root[style*='--mantine-color-red-6'],
+:root[data-mantine-color-scheme='light'] .mantine-Text-root[style*='--mantine-color-red-6'] {
+  color: var(--mantine-color-red-text) !important;
+}

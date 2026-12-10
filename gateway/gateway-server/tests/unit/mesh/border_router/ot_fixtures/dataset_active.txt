@@ -1,0 +1,12 @@
+Active Timestamp: 1
+Channel: 18
+Wake-up Channel: 13
+Channel Mask: 0x07fff800
+Ext PAN ID: f903ed1aab897440
+Mesh Local Prefix: fdde:ad00:beef:0::/64
+Network Key: 00112233445566778899aabbccddeeff
+Network Name: lab-thread
+PAN ID: 0xe726
+PSKc: 27daad78cd3cdaddb047115cb8788458
+Security Policy: 672 onrc 0
+Done

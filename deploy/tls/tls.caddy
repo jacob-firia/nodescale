@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# HTTPS with the owner's certificate, beside the plain-HTTP site on :8000. Imported from
+# /etc/caddy/sites.d/ when compose.tls.yml is given after compose.yml.
+#
+# The certificate and key are the owner's: cert.pem (with any intermediates after it) and
+# key.pem in the folder TLS_CERT_DIR names. Caddy obtains none itself, so a gateway with no way
+# to the internet serves HTTPS too. The site forwards to the :8000 site on the loopback, so
+# every route, the maintenance page and the added routes behave as they do over HTTP.
+#
+# Over HTTPS the browser must never send a cookie back in clear. gateway-server marks its session
+# cookie Secure itself: the request reaches it with this site's X-Forwarded-Proto, https, which
+# the :8000 site keeps because it trusts the loopback as a proxy. The header_down below marks
+# every other cookie that comes back through this site the same way, from any upstream the
+# :8000 site routes to.
+:{$TLS_PORT:8443} {
+	tls /etc/caddy/tls/cert.pem /etc/caddy/tls/key.pem
+
+	reverse_proxy 127.0.0.1:8000 {
+		# Append Secure to each Set-Cookie that lacks it.
+		header_down Set-Cookie "(?i)^(.*?)(;\s*secure)?$" "$1; Secure"
+	}
+}

@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Silicon Labs Project Configuration Tools: slcp, v0, Component selection file.
+project_name: wp2_mg24_boot_app
+label: wp2_mg24_boot_app
+description: |
+  The WP2 MG24's application bootloader: the Gecko bootloader taking an
+  image from the FG25 over the coprocessor link's UART (USART0, TX PC06 / RX PC07)
+  with the UART-RPC protocol (boot_comm_rpc.c), entered from software
+  only (readme.md).
+category: Example|Bootloader
+filter:
+- name: Device Type
+  value: [NCP]
+- name: MCU
+  value: [Bootloader]
+- name: Project Difficulty
+  value: [Advanced]
+package: bootloader
+quality: production
+readme:
+- {path: readme.md}
+- {path: readme.md}
+sdk: {id: simplicity_sdk, version: 2026.6.1}
+toolchain_settings: []
+component:
+- {id: EFR32MG24A010F1024IM40}
+- {id: bootloader_aes_sha_ecdsa}
+- {id: bootloader_compression_lzma}
+- {id: bootloader_core}
+- {id: bootloader_crc}
+- {id: bootloader_debug}
+- {id: bootloader_delay_driver}
+- {id: bootloader_image_parser}
+- {id: bootloader_serial_driver}
+- {id: bootloader_token_management}
+template_contribution:
+- {name: memory_ram_start, priority: 0, value: 536870912}
+- {name: memory_ram_size, priority: 0, value: 131072}
+- {name: memory_flash_start, priority: 0, value: 134217728}
+- {name: memory_flash_size, priority: 0, value: 65536}
+configuration:
+- {name: SL_SERIAL_UART_PERIPHERAL, value: 'USART0'}
+- {name: SL_SERIAL_UART_PERIPHERAL_NO, value: '0'}
+- {name: SL_SERIAL_UART_TX_PORT, value: 'SL_GPIO_PORT_C'}
+- {name: SL_SERIAL_UART_TX_PIN, value: '6'}
+- {name: SL_SERIAL_UART_RX_PORT, value: 'SL_GPIO_PORT_C'}
+- {name: SL_SERIAL_UART_RX_PIN, value: '7'}
+- {name: BTL_UPGRADE_LOCATION_BASE, value: '0x10000UL'}
+- {name: BOOTLOADER_VERSION_MAIN_CUSTOMER, value: '1'}
+- {name: SL_SERIAL_UART_BAUD_RATE, value: '921600'}
+- {name: SL_DRIVER_UART_RX_BUFFER_SIZE, value: '2048'}
+- {name: SL_CRYPTOACC_BUILTIN_KEY_PUF_ALG, value: '(PSA_ALG_PBKDF2_AES_CMAC_PRF_128)'}
+- {name: SL_VCOM_ENABLE, value: '1'}
+ui_hints:
+  highlight:
+  - {path: readme.md, focus: true}
+post_build:
+- {path: wp2_mg24_boot_app.slpb, profile: bootloader_series_2}
+

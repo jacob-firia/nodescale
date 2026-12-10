@@ -1,0 +1,81 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* A card's buttons: right-aligned with the note beneath them. On a phone they
+   stack full width, the primary action on top, and the note is centred. */
+.actionRow,
+.singleActionRow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.buttons {
+  display: flex;
+  gap: var(--mantine-spacing-sm);
+}
+
+.note {
+  max-width: 520px;
+  text-align: right;
+}
+
+@media (max-width: 36em) {
+  .actionRow {
+    align-items: stretch;
+  }
+
+  .buttons {
+    flex-direction: column-reverse;
+  }
+
+  .actionRow .note {
+    max-width: none;
+    text-align: center;
+  }
+}
+
+/* A grid of paired fields. Each field spans four rows of the grid (label,
+   description, input, error) and lays its parts on them, so across a pair the
+   labels share a top edge and the inputs share one too, however long either
+   description runs. The gap between fields is each field's own bottom margin:
+   a gap between the grid's rows would also open between a label and its
+   description. */
+.pairs {
+  margin-bottom: calc(var(--mantine-spacing-md) * -1);
+}
+
+.pairs > * {
+  margin-bottom: var(--mantine-spacing-md);
+}
+
+.pairs > :global(.mantine-InputWrapper-root) {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 4;
+  align-content: start;
+}
+
+.pairs
+  > :global(.mantine-InputWrapper-root)
+  > :global(.mantine-InputWrapper-label) {
+  grid-row: 1;
+}
+
+.pairs
+  > :global(.mantine-InputWrapper-root)
+  > :global(.mantine-InputWrapper-description) {
+  grid-row: 2;
+}
+
+.pairs > :global(.mantine-InputWrapper-root) > :global(.mantine-Input-wrapper) {
+  grid-row: 3;
+  align-self: start;
+}
+
+.pairs
+  > :global(.mantine-InputWrapper-root)
+  > :global(.mantine-InputWrapper-error) {
+  grid-row: 4;
+}

@@ -1,0 +1,145 @@
+// SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+// SPDX-License-Identifier: Apache-2.0
+
+/* fw_trial — a new core is on trial until it proves itself, and a core that
+ * cannot puts the previous one back.
+ *
+ * When a node commits a new core, the core it is replacing becomes the
+ * previous one and the new one goes on trial. The trial ends one of three
+ * ways:
+ *
+ *   confirmed     the new core heard the radio chip on the coprocessor link and the
+ *                 gateway acknowledged its registration (fw_trial_confirm),
+ *                 so it can be updated again over the mesh;
+ *   reinstalled   it did not, within FW_TRIAL_MAX_BOOTS boots or
+ *                 FW_TRIAL_WINDOW_MS of one boot: the node fetched the
+ *                 previous core from the gateway and installed it, and reports
+ *                 FW_OTA_ERR_REVERTED, refusing the reverted version while the
+ *                 goal still names it;
+ *   awaiting      FW_TRIAL_FETCH_FAILS fetches failed or were cut short: the
+ *                 node stays on the new core, counts no more boots, keeps
+ *                 fetching on a capped backoff (a gateway outage that clears
+ *                 still recovers it) and reports FW_OTA_ERR_REVERT_PENDING.
+ *
+ * Fetching needs IP, so this recovers a core that reaches the network but not
+ * the coprocessor link or the gateway; one that never joins the mesh still needs a
+ * cable.
+ *
+ * Pure: no NVM, no clock, no network. The port keeps the record in NVM, reads
+ * the uptime, fetches and installs, each when fw_trial_next() asks, and says
+ * so; a reset may land between any two of those, which the host test injects
+ * at every step (core/tests/test_fw_trial.c).
+ */
+
+#ifndef FW_TRIAL_H
+#define FW_TRIAL_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define FW_TRIAL_MAX_BOOTS       3u                     /* boots the new core gets to confirm */
+#define FW_TRIAL_WINDOW_MS       (10u * 60u * 1000u)     /* uptime one boot gets to confirm */
+#define FW_TRIAL_FETCH_FAILS     3u                     /* fetches without success before awaiting */
+#define FW_TRIAL_BACKOFF_MS      (30u * 1000u)          /* after a failed fetch, doubling */
+#define FW_TRIAL_BACKOFF_MAX_MS  (60u * 60u * 1000u)    /* the backoff's cap */
+
+#define FW_TRIAL_MAGIC 0x31544657u /* "WFT1": the record's layout */
+
+typedef enum {
+  FW_TRIAL_NONE = 0,       /* no trial: nothing is kept */
+  FW_TRIAL_ON_TRIAL,       /* the new core runs, unconfirmed */
+  FW_TRIAL_REVERTING,      /* fetching the previous core to install it */
+  FW_TRIAL_AWAITING,       /* the fetch keeps failing: on the new core, still fetching */
+  FW_TRIAL_REVERTED,       /* the previous core runs again; the new version is refused */
+  FW_TRIAL_STATE_COUNT,
+} fw_trial_state_t;
+
+/** What the port keeps in NVM: 16 bytes. */
+typedef struct {
+  uint32_t magic;
+  uint8_t state;        /* fw_trial_state_t */
+  uint8_t boots;        /* boots of the new core on trial */
+  uint8_t fetch_fails;  /* fetches started since the last success, counted before each starts */
+  uint8_t reserved;
+  float new_version;    /* the core on trial (or reverted) */
+  float prev_version;   /* the core it replaced, the one reinstalled */
+} fw_trial_record_t;
+
+/** What the port is asked to do next. */
+typedef enum {
+  FW_TRIAL_DO_NOTHING,
+  FW_TRIAL_DO_SAVE,     /* write the record (erase it in state NONE), then fw_trial_saved() */
+  FW_TRIAL_DO_FETCH,    /* fetch prev_version into the slot, then fw_trial_fetched() */
+  FW_TRIAL_DO_INSTALL,  /* install the previous core now held in the slot: commit, reboot */
+} fw_trial_do_t;
+
+typedef struct {
+  fw_trial_record_t rec;
+  bool dirty;            /* rec differs from what NVM holds */
+  bool fetching;         /* a fetch is running */
+  bool fetch_counted;    /* the next fetch's attempt is counted; it starts once saved */
+  uint32_t next_fetch_ms;  /* uptime before which no fetch starts */
+  uint32_t fetches;      /* fetches started this boot */
+} fw_trial_t;
+
+/**
+ * At boot, before anything that could fail: @p saved is the record NVM holds,
+ * or NULL; @p running the core's own version. Counts the boot of a core on
+ * trial, and starts the revert once it has had its boots.
+ */
+void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running);
+
+/**
+ * The node is about to reboot into @p version, replacing @p running. Puts the
+ * new core on trial; the port saves the record before the reboot. The revert's
+ * own install keeps the revert's record.
+ */
+void fw_trial_commit(fw_trial_t *t, float version, float running);
+
+/** The coprocessor link answered and the gateway acknowledged registration: the core is good. */
+void fw_trial_confirm(fw_trial_t *t);
+
+/**
+ * The next thing to do, at uptime @p now_ms. @p can_fetch: the node knows a
+ * gateway to fetch from and no other download holds the slot. @p prev_armed:
+ * the slot holds the previous core, checked and armed.
+ */
+fw_trial_do_t fw_trial_next(fw_trial_t *t, uint32_t now_ms, bool can_fetch, bool prev_armed);
+
+/** The record asked for by FW_TRIAL_DO_SAVE is in NVM. */
+void fw_trial_saved(fw_trial_t *t);
+
+/** The fetch asked for by FW_TRIAL_DO_FETCH ended, at uptime @p now_ms. */
+void fw_trial_fetched(fw_trial_t *t, bool ok, uint32_t now_ms);
+
+/**
+ * A goal the node holds: true when the trial owns the core's own update
+ * state for it (reverting, awaiting, or the goal still names the reverted version), so
+ * no goal is acted on. A REVERTED record whose goal names another version is
+ * dropped (FW_TRIAL_DO_SAVE follows).
+ */
+bool fw_trial_owns_goal(fw_trial_t *t, float goal);
+
+/** What the node reports: 0, or the fw_ota_err_t value's meaning by state. */
+typedef enum {
+  FW_TRIAL_REPORT_NONE,
+  FW_TRIAL_REPORT_REVERTED,        /* FW_OTA_ERR_REVERTED */
+  FW_TRIAL_REPORT_REVERT_PENDING,  /* FW_OTA_ERR_REVERT_PENDING */
+} fw_trial_report_t;
+
+fw_trial_report_t fw_trial_report(const fw_trial_t *t);
+
+/** The wait after a failed fetch, the @p fails-th since the last success. */
+uint32_t fw_trial_backoff_ms(uint8_t fails);
+
+const char *fw_trial_state_name(fw_trial_state_t state);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* FW_TRIAL_H */

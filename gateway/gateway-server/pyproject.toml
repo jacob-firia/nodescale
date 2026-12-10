@@ -1,0 +1,317 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "nodescale-gateway"
+version = "0.7.0"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi==0.104.1",
+    "uvicorn[standard]==0.24.0",
+    "aiocoap==0.4.17",
+    "cbor2==6.3.0",
+    "sqlalchemy==2.0.36",
+    "alembic>=1.18.0",
+    "pyyaml==6.0.1",
+    "pydantic-settings==2.6.1",
+    "psutil==7.1.0",
+    "python-multipart==0.0.20",
+    "cryptography==44.0.0",
+    "passlib[argon2]==1.7.4",
+    "pytz==2025.2",
+    "jinja2==3.1.5",
+    "httpx==0.27.2",
+    "py-machineid==0.6.0",
+    # The MQTT seam (src/infrastructure/mqtt): imported only when a pack starts a transport.
+    "paho-mqtt==2.1.0",
+    "dbus-fast>=2.0.0",
+]
+
+# Console scripts. After `uv pip install -e .`, these resolve to
+# entry points in `.venv/bin/`. Each module exposes a `main()`.
+[project.scripts]
+gw-usermgr = "src.cli.auth.usermgr:main"
+gw-setup-code = "src.cli.auth.setup_code:main"
+gw-site-join = "src.cli.site.join:main"
+gw-mocknet = "src.cli.mocknet.run:main"
+gateway-cli = "src.cli.mesh.gateway_client:run"
+
+# The products this distribution builds, for the framework's command-line tools
+# (src/infrastructure/config/products.py): the reference application alone. A product's
+# own distribution declares its catalog in the same group.
+[project.entry-points."nodescale.products"]
+reference = "src.composition.reference_catalog:CATALOG"
+
+[dependency-groups]
+# asgi-lifespan lives here (not in `dev`): it is imported only by test support
+# files — tests/snapshots/conftest.py and tests/e2e/_lifespan_runner.py — so it
+# belongs with the other test-runner deps (pytest, respx, Pillow). The hooks run
+# `uv run --group test pytest`; a CI `--only-group test` must resolve it too.
+test = [
+    "pytest==8.3.5",
+    "pytest-asyncio==0.25.2",
+    "pytest-cov>=5.0.0",
+    "Pillow==12.1.0",
+    "respx==0.22.0",
+    "asgi-lifespan>=2.1.0",
+    # The bundle-schema and learned-set tests compile real application modules
+    # (the same compiler firmware/python/tools/bundle.py uses when it is installed).
+    "mpy-cross==1.29.0.post2",
+    "pytest-xdist>=3.6",
+]
+# `dev` includes `test` so a bare `uv run` (default group = dev, used by
+# `generate:api`'s snapshot pytest) and `uv run --group dev mypy` both still see
+# the test deps — keeping the snapshot/e2e conftests importable and letting mypy
+# resolve test imports instead of relying solely on the tests.* import-not-found
+# suppression.
+dev = [
+    "mypy>=1.14.0",
+    "import-linter>=2.1",
+    "types-pytz>=2026.1.1.20260304",
+    "types-pyyaml>=6.0.12.20250915",
+    "libcst>=1.8.5",
+    "pytest-timeout>=2.4.0",
+    "httpx>=0.27.2",
+    { include-group = "test" },
+    "mypy-baseline>=0.7",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+src = ["src"]
+exclude = [
+    # Links to the shared data model (shared/), which is not written to this
+    # project's lint rules.
+    "src/mesh/features_desc.py",
+    "src/mesh/features_core.py",
+    "src/mesh/features_demo.py",
+    "src/mesh/feature_encoder.py",
+    "src/mesh/feature_codegen.py",
+    "src/mesh/log_record.py",
+    "logs/",
+    "alembic/versions/",
+]
+
+[tool.ruff.lint]
+select = [
+    # Tier 1 — High value, zero effort
+    "F",      # Pyflakes: undefined vars, unused imports
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "I",      # isort: import sorting
+    "UP",     # pyupgrade: modern Python syntax
+    "B",      # flake8-bugbear: common bug patterns
+    "FAST",   # FastAPI-specific rules (FAST001/FAST002 ignored until FastAPI upgrade)
+
+    # Tier 2 — Quality improvements
+    "SIM",    # flake8-simplify: code simplification
+    "C4",     # flake8-comprehensions
+    "RET",    # flake8-return: return statement patterns
+    "ARG",    # flake8-unused-arguments
+    "T20",    # flake8-print: no print() in production
+    "PT",     # pytest-style
+    "S",      # flake8-bandit: security
+    "PERF",   # perflint: performance
+    "RUF",    # Ruff-specific rules
+    "TC",     # TYPE_CHECKING optimization
+    "N",      # pep8-naming
+    "C90",    # mccabe: complexity
+
+    # Tier 3 — Opinionated but useful
+    "ERA",    # eradicate: commented-out code
+    "FBT",    # flake8-boolean-trap
+    "DTZ",    # flake8-datetimez: timezone-aware datetime
+    "PTH",    # flake8-use-pathlib
+
+    # Already enabled (keep)
+    "BLE",    # flake8-blind-except
+    "TRY",    # tryceratops: exception handling
+    "EM",     # flake8-errmsg
+
+    # Additional quality
+    "LOG",    # logging best practices
+    "PIE",    # misc improvements
+    "ISC",    # implicit string concatenation
+    "ICN",    # import conventions
+    "FLY",    # flynt: f-string conversion
+    "FURB",   # refurb: modernization
+]
+ignore = [
+    "S101",   # assert usage — needed in tests and Pydantic validators
+    "TRY003", # long messages in exceptions — too strict
+    "EM101",  # string literals in exceptions — conflicts with TRY003 ignore
+    "EM102",  # f-string in exceptions — conflicts with TRY003 ignore
+    "RET504", # unnecessary assignment before return — readability preference
+    "ISC001", # implicit string concat — conflicts with Ruff formatter
+    "FBT003", # boolean positional values in calls — too noisy
+    "UP007",  # X | None syntax — 762 violations, tackle separately
+    "FAST001", # FastAPI response_model → return type — requires FastAPI 0.109+
+    "FAST002", # FastAPI Annotated[X, Depends()] — requires FastAPI 0.109+
+]
+# Deliberate typography in prose and display strings: ranges (0–60 °C),
+# negative temperatures (−20 °C) and factors (3×). They are not mistyped
+# ASCII, and changing a display string would change what an operator sees.
+allowed-confusables = ["–", "−", "×"]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401", "F403"]
+# S311: tests draw fixture values and fuzz inputs from `random`, as the mock
+# fleet does (src/simulation below); none of it is a secret.
+"**/test_*.py" = ["S101", "ARG", "S106", "FBT", "S311"]
+"*.test.py" = ["S101", "ARG", "S106", "FBT"]
+"**/conftest.py" = ["ARG"]
+"**/router*.py" = ["B008"]
+"**/dependencies*.py" = ["B008"]
+"**/schemas*.py" = ["N805", "TC"]
+"**/models*.py" = ["TC"]
+"**/domain*.py" = ["TC"]
+"mesh/**/*.py" = ["S311"]
+"src/simulation/**/*.py" = ["S311"]
+"mesh/run_mocknet.py" = ["T201"]
+"src/cli/mocknet/run.py" = ["T201"]
+"mesh/firmware_sil/bindings/_types.py" = ["RUF012", "ERA001", "N815"]
+"mesh/firmware_sil/check.py" = ["T201"]
+"src/cli/**/*.py" = ["T201", "FBT", "S108"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "parents"
+
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = [
+    "pydantic.BaseModel",
+    "pydantic_settings.BaseSettings",
+    "sqlalchemy.orm.DeclarativeBase",
+    "src.core.shared.schemas.camel_model.CamelModel",
+    "src.core.devices.rules.node_view_model_base.NodeViewModelBase",
+]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Query",
+    "fastapi.Path",
+    "fastapi.Body",
+    "fastapi.Header",
+    "fastapi.Form",
+    # One cached dependency per role, so calling it in a default is safe.
+    "src.api.authz.require_role",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["src"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.11"
+# Plain output even when FORCE_COLOR is set: mypy-baseline compares lines as
+# text and does not strip every colour code mypy can emit.
+color_output = false
+mypy_path = "."
+files = "src, tests"
+exclude = [
+    "logs/",
+    "alembic/versions/",
+]
+explicit_package_bases = true
+strict = true
+warn_unused_configs = true
+warn_redundant_casts = true
+
+# Plugins for better Pydantic/SQLAlchemy type inference
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = [
+    "aiocoap.*",
+    "cbor2.*",
+    "passlib.*",
+    "py_machineid.*",
+    "dbus_fast.*",
+    "psutil.*",
+    "alembic.*",
+    "uvicorn.*",
+]
+ignore_missing_imports = true
+
+# Tests use dict literals with mixed value types (str, int, float, None) that
+# don't match typed function signatures. These are construction helpers, not bugs.
+# comparison-overlap: wire-protocol enum validation (an IntEnum member compared with its wire int).
+# no-untyped-def/call, type-arg: test helpers are untyped by design.
+# unused-ignore: strict mode sometimes adds then removes errors; tests lag behind.
+# var-annotated, no-any-return, typeddict-item, operator, attr-defined: test
+# fixtures use dynamic dict construction and monkeypatching patterns.
+[[tool.mypy.overrides]]
+# The framework's test support (src.testing) is test code under the same rules.
+module = ["tests.*", "src.testing.*"]
+disable_error_code = ["arg-type", "no-redef", "import-not-found", "comparison-overlap", "no-untyped-def", "no-untyped-call", "type-arg", "unused-ignore", "var-annotated", "no-any-return", "typeddict-item", "operator", "attr-defined", "list-item", "method-assign", "index"]
+
+# src/mesh/, src/simulation/, and src/infrastructure/transport/ use
+# try/except ImportError fallback imports for standalone vs package use.
+# The symlinked features_desc.py and feature_encoder.py are untyped shared files
+# that cannot be edited — suppress all errors for the whole transport namespace.
+[[tool.mypy.overrides]]
+module = ["src.mesh.*", "src.simulation.*", "src.infrastructure.transport.*"]
+disable_error_code = ["no-redef", "import-not-found", "assignment", "attr-defined", "var-annotated", "arg-type", "import-untyped", "misc", "no-untyped-def", "no-untyped-call", "type-arg", "no-any-return", "return-value"]
+
+# Modules of a repository that includes this tree and adds its own products
+# and packages folders beside src/. That repository checks them; here they are
+# skipped, so the framework's errors are the same whether or not they exist.
+[[tool.mypy.overrides]]
+module = ["products", "products.*", "packages", "packages.*"]
+follow_imports = "skip"
+
+# The mypy errors that existed when the CI type check was turned on. CI runs
+# `uv run mypy | uv run mypy-baseline filter`, which fails on any error not in
+# mypy-baseline.txt and on any listed error that no longer occurs. So a change
+# may not add a type error, and a change that fixes one removes it from the
+# list: after fixing, run `uv run mypy | uv run mypy-baseline sync` and commit
+# the smaller file. Line numbers are not stored, so moving code does not
+# break the match.
+[tool.mypy_baseline]
+baseline_path = "mypy-baseline.txt"
+sort_baseline = true
+
+[tool.pyright]
+include = ["src", "tests"]
+extraPaths = [".", "src"]
+pythonVersion = "3.11"
+typeCheckingMode = "basic"
+reportMissingImports = "warning"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src"]
+
+[tool.coverage.run]
+source = ["src"]
+omit = [
+    "src/simulation/*",
+    "*/__pycache__/*",
+    "*/tests/*",
+]
+branch = true
+
+[tool.coverage.report]
+fail_under = 70
+exclude_lines = [
+    "pragma: no cover",
+    "raise NotImplementedError",
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
+]
+show_missing = true
+skip_covered = false
+
+[tool.uv]
+required-version = ">=0.6.10"

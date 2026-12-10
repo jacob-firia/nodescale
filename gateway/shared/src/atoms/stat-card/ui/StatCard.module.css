@@ -1,0 +1,25 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--mantine-spacing-xs);
+  text-align: center;
+  flex: 1;
+}
+
+.link {
+  text-decoration: none;
+  color: inherit;
+  display: block;
+  height: 100%;
+}
+
+.linkable:hover {
+  /* Brand-neutral: follows each app's theme.primaryColor. */
+  border-color: var(--mantine-primary-color-5);
+  box-shadow: 0 0 0 1px var(--mantine-primary-color-5);
+}

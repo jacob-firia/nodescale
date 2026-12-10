@@ -1,0 +1,25 @@
+id:61 rloc16:0xf400 ext-addr:e257f89ffc7f2014 ver:5 - me - leader
+    3-links:{ 05 62 }
+    ip6-addrs:
+        fdde:ad00:beef:0:0:ff:fe00:fc00
+        fdde:ad00:beef:0:0:ff:fe00:f400
+        fdde:ad00:beef:0:0:0:0:1
+        fdde:ad00:beef:0:8b6d:392c:34c0:cb1f
+        fe80:0:0:0:e057:f89f:fc7f:2014
+    children:
+        rloc16:0xf402 lq:3, mode:rdn
+id:05 rloc16:0x1400 ext-addr:f24a0384c84a87f2 ver:5
+    3-links:{ 61 62 }
+    ip6-addrs:
+        fdde:ad00:beef:0:0:ff:fe00:1400
+        fdde:ad00:beef:0:5f3e:d699:6d0d:729b
+        fe80:0:0:0:f04a:384:c84a:87f2
+    children: none
+id:62 rloc16:0xf800 ext-addr:c223e8e91a1d6521 ver:5
+    3-links:{ 05 61 }
+    ip6-addrs:
+        fdde:ad00:beef:0:0:ff:fe00:f800
+        fdde:ad00:beef:0:11b4:d905:a38d:45b7
+        fe80:0:0:0:c023:e8e9:1a1d:6521
+    children: none
+Done

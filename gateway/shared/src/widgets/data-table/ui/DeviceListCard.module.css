@@ -1,0 +1,48 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.name {
+  /* Identity headline — prominent, single line, ellipsis when long */
+  font-size: var(--mantine-font-size-md);
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mono {
+  font-family: var(--mantine-font-family-monospace);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.primary {
+  /* Prominent, type-defining value (temperature / humidity) */
+  font-family: var(--mantine-font-family-monospace);
+  font-variant-numeric: lining-nums tabular-nums;
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.meta {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/*
+ * The name doubles as the card's own focusable control when `onNameActivate` is
+ * set (see the prop's docstring). It must look identical to the plain headline —
+ * the affordance is the card, not a link-styled name — so this only restores the
+ * text alignment/inheritance UnstyledButton drops, plus a visible focus ring for
+ * keyboard users.
+ */
+.nameButton {
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+
+.nameButton:focus-visible {
+  outline: 2px solid var(--mantine-color-blue-6);
+  outline-offset: 2px;
+  border-radius: 2px;
+}

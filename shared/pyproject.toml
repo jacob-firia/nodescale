@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# The data model (the fragments, the encoder and the spec format). The gateway server, the SDK
+# and the firmware tools use these files in place, through links; nothing builds or publishes
+# this folder as a package (release.toml lists it under never).
+[project]
+name = "nodescale-shared"
+version = "0.1.0"
+license = "Apache-2.0"
+description = "The NodeScale data model, used in place by the gateway, the SDK and the firmware tools"
+requires-python = ">=3.11"
+dependencies = []

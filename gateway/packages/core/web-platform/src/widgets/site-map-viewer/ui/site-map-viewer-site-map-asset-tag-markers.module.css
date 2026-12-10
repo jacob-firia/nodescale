@@ -1,0 +1,69 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/**
+ * AssetTagMarkers Tooltip Styles
+ *
+ * Inner-content styles for the Leaflet Tooltip rendered on each asset-tag
+ * chip (both triangulated and single-anchor). The tooltip outer surface
+ * (background, border, drop shadow) is themed globally in
+ * `./styles/map-styles.css` so every Leaflet tooltip on the site map honors
+ * Mantine's light/dark color scheme.
+ */
+
+.tooltip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 120px;
+}
+
+.mac {
+  font-family: var(
+    --mantine-font-family-monospace,
+    'JetBrains Mono',
+    monospace
+  );
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mantine-color-text);
+}
+
+.meta {
+  font-size: 11px;
+  color: var(--mantine-color-dimmed);
+}
+
+/* Third tooltip line — only rendered for single-anchor (uncertain) tags. */
+.tooltip-disclaimer {
+  font-style: italic;
+  opacity: 0.85;
+  margin-top: 2px;
+}
+
+/* ── Tooltip: type chip and label line (Feature 5) ──────────────────────── */
+
+/* Optional human-readable label set at commissioning time. */
+.tooltip-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mantine-color-text);
+  margin-bottom: 1px;
+}
+
+/*
+ * Colored pill showing the commissioned type (or "Uncommissioned").
+ * background is set inline per marker so the locked palette colors come
+ * through regardless of dark/light theme.
+ */
+.tooltip-type-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}

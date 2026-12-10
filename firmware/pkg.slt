@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# SLT recipe file for the EFR32 port's toolchain — `slt install` in this folder
+# fetches the SDK and every tool the port's build uses, at these exact versions,
+# and `pkg.lock` beside it pins the SDK's Conan revision. No vendor SDK file is
+# kept in this repo: build.sh runs `slt install` here when it cannot find the SDK.
+# See: https://docs.silabs.com/simplicity-installer-slt/latest/slt-getting-started-slt-cli/first-time-installation-setup
+#
+# Every line is an exact version, never "~": a tool that floats changes the
+# generated project files and the image bytes without a commit saying so.
+
+version = "0"
+
+[dependency]
+simplicity-sdk = "2026.6.1"
+
+# The 2026.6.1 release libraries are LTO-built with GCC 14.2.rel1; GCC 12 is not
+# a supported toolchain for them. build.sh resolves this exact version with
+# `slt where gcc-arm-none-eabi/14.2.rel1`, so a machine may keep other GCCs.
+gcc-arm-none-eabi = "14.2.rel1"
+
+# slc-cli generates each project's autogen/, config/ and CMake from its .slcp
+# against the SDK above.
+slc-cli = "6.0.25"
+
+cmake = "3.30.2"
+ninja = "1.12.1"
+
+# Commander writes the bootloader CRC and the .gbl upgrade files.
+commander = "1.24.3"
+
+# The installer itself. With no slt on PATH, build.sh downloads this version
+# (slt-cli-<version without the build number>-<platform>.zip from the vendor)
+# and checks it against tools/slt-installers.txt.
+slt-cli = "1.2.0-94"

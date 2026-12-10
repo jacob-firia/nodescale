@@ -1,0 +1,77 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* PageHeader root surface — Panel layer (white in light, dark-6 in dark). */
+.root {
+  background-color: var(--ct-color-surface-panel);
+}
+
+.rootBordered {
+  background-color: var(--ct-color-surface-panel);
+  border-bottom: 1px solid var(--ct-color-border-panel);
+}
+
+.collapsible {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.collapsible[data-collapsed] {
+  grid-template-rows: 0fr;
+}
+
+.collapsibleInner {
+  overflow: hidden;
+  opacity: 1;
+}
+
+.collapsible[data-collapsed] .collapsibleInner {
+  opacity: 0;
+}
+
+/* Transitions: mobile only, respects prefers-reduced-motion */
+@media (max-width: 48em) and (prefers-reduced-motion: no-preference) {
+  .collapsible {
+    transition: grid-template-rows 250ms ease;
+  }
+
+  .collapsibleInner {
+    transition: opacity 150ms ease;
+  }
+}
+
+/* Active tab matches body/content area background */
+.tabList [data-active] {
+  background-color: var(--mantine-color-body);
+}
+
+/* Active tab text matches the accent underline in light mode */
+@mixin light {
+  .tabList [data-active] {
+    color: var(--mantine-primary-color-filled);
+  }
+}
+
+/* Suppress keyboard focus-ring on tabs — active state is already
+   visually indicated by the bottom border + background color. */
+.tabList button:focus-visible {
+  outline: none;
+}
+
+/* Horizontal tab scrolling (hidden scrollbar) */
+.tabList {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* Hide tab list border on mobile (Mantine uses ::before for the outline variant line) */
+@media (max-width: 48em) {
+  .tabList::before {
+    display: none;
+  }
+}
+
+.tabList::-webkit-scrollbar {
+  display: none;
+}

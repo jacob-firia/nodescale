@@ -1,0 +1,44 @@
+{
+  "_comment": "Agent tokens carried across the upgrade that replaced the gateway's 8-hour agent tokens with per-person agent keys. gatewaySigned was minted by the gateway's former minting code, and registry is the file that code kept beside it; cloudSigned was minted by a cloud service that signs a gateway token for each of its users. Each was signed at the fixed clock by a key generated for this fixture and then discarded: only the public halves are here. The tests read them so both behaviours stay proven after the minting code is gone. Each signed value is stored as its three parts, joined with dots to use it, so no scanner reads it as a live token.",
+  "fixedClockEpochSeconds": 1795089600,
+  "audience": "legacy-fixture-gateway",
+  "gatewayKey": {
+    "kid": "agent-fixture-2026-11",
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "itY4aPKBQ5Fch37MTxEI3NZ6_kHhb0G6ngY6lanX-ns"
+  },
+  "gatewaySigned": {
+    "protected": "eyJhbGciOiJFZERTQSIsImtpZCI6ImFnZW50LWZpeHR1cmUtMjAyNi0xMSIsInR5cCI6IkpXVCJ9",
+    "body": "eyJhdWQiOiJsZWdhY3ktZml4dHVyZS1nYXRld2F5IiwiZXhwIjoxNzk1MTE4NDAwLCJpYXQiOjE3OTUwODk2MDAsImlzcyI6Im5vZGVzY2FsZS1nYXRld2F5IiwianRpIjoibVA4a0RHMk5tY1Y1UlladmFFYmF6QSIsImtpbmQiOiJhZ2VudCIsImxhYmVsIjoiYXNzaXN0YW50IiwibWludGVkX2J5Ijoib2xpdmUiLCJwdXJwb3NlIjoibWNwIiwicm9sZSI6Im9wZXJhdG9yIiwic3ViIjoiYWdlbnQ6YXNzaXN0YW50In0",
+    "sig": "UdCCFcLANsOKruIPOGY0L4Uicy1MOM-Tue6zJvnFxcUVTGW-EJNf7UtM35DpS6IEbXHHBRTVmC7vUKaTAtm5Dw"
+  },
+  "registry": {
+    "version": 1,
+    "tokens": [
+      {
+        "jti": "mP8kDG2NmcV5RYZvaEbazA",
+        "role": "operator",
+        "label": "assistant",
+        "issued_at": 1795089600,
+        "expires_at": 1795118400,
+        "kid": "agent-fixture-2026-11",
+        "minted_by": "owner"
+      }
+    ],
+    "revoked": {},
+    "revoked_kids": []
+  },
+  "cloudIssuer": "fixture-cloud",
+  "cloudKey": {
+    "kid": "cloud-fixture-2026-11",
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "_Musyvj0oaNzFgJx5ME2TASPcZOlWiiITgCuJeaeyuE"
+  },
+  "cloudSigned": {
+    "protected": "eyJhbGciOiJFZERTQSIsImtpZCI6ImNsb3VkLWZpeHR1cmUtMjAyNi0xMSJ9",
+    "body": "eyJraW5kIjoiYWdlbnQiLCJwdXJwb3NlIjoibWNwIiwicm9sZSI6Im9wZXJhdG9yIiwiYWN0Ijp7InN1YiI6ImZpeHR1cmUtY2xvdWQifSwiaXNzIjoiZml4dHVyZS1jbG91ZCIsInN1YiI6ImFkYUBleGFtcGxlLmNvbSIsImF1ZCI6ImxlZ2FjeS1maXh0dXJlLWdhdGV3YXkiLCJpYXQiOjE3OTUwODk2MDAsImV4cCI6MTc5NTA5MDUwMCwianRpIjoiMDFmNWIyMTAtNDNhNi00MzgzLTkyNjAtM2RlMjExMDkyNWM0In0",
+    "sig": "HMAFAQRp68we5AMlXudF_t5kq_vxmKmuRj75gBEV9HZdt2lG-rXnIOmi55JECqLEyqjY4q04QXXhupVhIdmHBQ"
+  }
+}

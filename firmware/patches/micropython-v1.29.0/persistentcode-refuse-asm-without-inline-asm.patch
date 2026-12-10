@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+diff --git a/py/persistentcode.c b/py/persistentcode.c
+index 5a22287c6..5250f1f3b 100644
+--- a/py/persistentcode.c
++++ b/py/persistentcode.c
+@@ -299,6 +299,12 @@ static mp_raw_code_t *load_raw_code(mp_reader_t *reader, mp_module_context_t *co
+     if (kind != MP_CODE_BYTECODE) {
+         mp_raise_ValueError(MP_ERROR_TEXT("incompatible .mpy file"));
+     }
++    #elif !MICROPY_EMIT_INLINE_ASM
++    // Without the inline assembler there is no function type for asm code, so
++    // mp_make_function_from_proto() would run it as bytecode.
++    if (kind == MP_CODE_NATIVE_ASM) {
++        mp_raise_ValueError(MP_ERROR_TEXT("incompatible .mpy file"));
++    }
+     #endif
+ 
+     uint8_t *fun_data = NULL;

@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# agent/compose.agent.yml on Docker Desktop, given after it and tests/compose.mac-test.yml:
+# what that overlay does for the base's services, for the agent host. It joins the network
+# namespace netns holds there, as gateway-server and caddy do, so its 127.0.0.1 upstream and
+# caddy's 127.0.0.1:8090 still work.
+
+services:
+  agent-host:
+    container_name: ${IT_NAME:?}-agent-host
+    network_mode: !override container:${IT_NAME:?}-netns
+    depends_on: [netns]
+    logging: !override
+      driver: json-file
+    labels:
+      nodescale-test: "1"

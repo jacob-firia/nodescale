@@ -1,0 +1,155 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# The gateway's reverse proxy and maintenance-page fallback.
+#
+# Routes:
+#   /api/internal/*   403, answered here: the internal API is for callers on the gateway itself
+#   routes.d/*.caddy  routes a deployment adds (see below)
+#   everything else   127.0.0.1:8080 (gateway-server), with the maintenance page while it is down
+#
+# Caddy and every other container share the host's network (`network_mode: host`), so the
+# upstreams are on the loopback.
+#
+# Extra routes. A deployment adds routes without editing this file: each file in
+# /etc/caddy/routes.d/ ending in .caddy is imported into the site, and each in
+# /etc/caddy/errors.d/ into handle_errors, where a route's own reply for a down upstream goes.
+# A routes.d file holds `handle` blocks; Caddy orders `handle` blocks by their path matchers,
+# most specific first, so a route for /mcp is weighed before the catch-all below whatever the
+# file's name. An errors.d file holds `handle` blocks with matchers, tried in the order written,
+# after the 401 pass-through and before the API and page replies. With no such files the globs
+# match nothing and the site is this file alone.
+#
+# Extra sites. Each file in /etc/caddy/sites.d/ ending in .caddy is imported beside this site:
+# tls/tls.caddy, which serves HTTPS with the owner's certificate, is one (tls/compose.tls.yml).
+#
+# Caddyfile reference:
+#   import:          https://caddyserver.com/docs/caddyfile/directives/import
+#   handle:          https://caddyserver.com/docs/caddyfile/directives/handle
+#   handle_errors:   https://caddyserver.com/docs/caddyfile/directives/handle_errors
+#   handle_response: https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#handle_response
+#   trusted_proxies: https://caddyserver.com/docs/caddyfile/options#trusted-proxies
+
+# The client's address over HTTPS. The HTTPS site (sites.d/tls.caddy) forwards to this :8000
+# site on the loopback, so here every HTTPS request comes from 127.0.0.1. Caddy keeps an
+# incoming X-Forwarded-For only from a trusted proxy and otherwise replaces it with the peer, so
+# without this line every HTTPS request would reach gateway-server forwarded "for 127.0.0.1",
+# which it trusts, leaving it no client address at all, and its limits per address (wrong
+# passwords, wrong codes) would count every HTTPS user as one. Only the loopback is trusted:
+# every container shares the host's network, so that is the gateway itself, and a client on the
+# network still cannot set the address gateway-server sees.
+{
+	servers {
+		trusted_proxies static 127.0.0.1/32 ::1/128
+	}
+}
+
+import /etc/caddy/sites.d/*.caddy
+
+:8000 {
+	import /etc/caddy/routes.d/*.caddy
+
+	# ─────────────────────────────────────────────────────────────────
+	# /api/internal/* — blocked (service-to-service only)
+	# ─────────────────────────────────────────────────────────────────
+	# The loopback lanes' callers on the gateway dial gateway-server on
+	# 127.0.0.1:8080 directly. A `handle`, so it is weighed against the other
+	# routes: a top-level `respond` is ordered after every `handle`, and the
+	# catch-all below would proxy the request before it ever ran.
+	handle /api/internal/* {
+		header Content-Type application/json
+		respond `{"type":"about:blank","title":"Forbidden","status":403,"detail":"The internal API answers only on the gateway itself","requestId":"caddy"}` 403
+	}
+
+	# ─────────────────────────────────────────────────────────────────
+	# Default: everything else → gateway-server (console + API)
+	# ─────────────────────────────────────────────────────────────────
+	handle {
+		# Compress gateway-server responses for clients that ask. Every
+		# screen polls, and a fleet's list views run to hundreds of KB of
+		# JSON per poll uncompressed. Caddy compresses it in Go, off
+		# gateway-server's event loop. Only this route: added routes stay
+		# as they are.
+		encode zstd gzip
+
+		reverse_proxy 127.0.0.1:8080 {
+			# Caddy sets X-Forwarded-For and X-Forwarded-Proto by default;
+			# only X-Real-IP needs explicit configuration.
+			header_up X-Real-IP {remote_host}
+
+			# Upstream 5xx handling. gateway-server deliberately answers
+			# /api/* with 5xx problem-details (502 mesh transport, 503
+			# transient, 504 command timeout) — pass those through untouched
+			# so the console shows the real error. Non-API paths (page loads)
+			# get the static maintenance page instead of a broken app shell.
+			# NOTE the mutually-exclusive handle blocks (mirroring
+			# handle_errors below): a bare top-level rewrite here would sort
+			# BEFORE `handle @api` in Caddy's directive order and clobber the
+			# path, so @api would never match.
+			@upstream_5xx status 5xx
+			handle_response @upstream_5xx {
+				@api expression `{http.request.uri.path}.startsWith("/api/")`
+				handle @api {
+					copy_response
+				}
+				handle {
+					# no-store: this answers the URL the browser asked for (often
+					# /login) with a 200. Cached, it outlives the outage — the page's
+					# recovery redirect to /login then reloads the cached copy forever.
+					header Cache-Control "no-store"
+					rewrite * /maintenance.html
+					root * /etc/caddy
+					file_server
+				}
+			}
+		}
+	}
+
+	# ─────────────────────────────────────────────────────────────────
+	# handle_errors — fires on dial failures from any upstream, and on
+	# an authentication directive's refusal (Caddy routes those here too).
+	# ─────────────────────────────────────────────────────────────────
+	handle_errors {
+		# Pass authentication challenges through unchanged, checked first so
+		# no matcher below can swallow them: a browser shows a credentials
+		# prompt only on a real 401, and one rewritten into a 503 would read
+		# as an outage and lock it out once its cached credentials lapsed.
+		@auth_challenge expression `{http.error.status_code} == 401`
+		handle @auth_challenge {
+			header Content-Type application/json
+			respond `{"type":"about:blank","title":"Unauthorized","status":401,"detail":"Authentication required - gateway admin credentials","requestId":"caddy"}` 401
+		}
+
+		# Added routes' own replies for a down upstream.
+		import /etc/caddy/errors.d/*.caddy
+
+		# Gateway-server API paths: JSON 503. Only fires when the dial itself
+		# failed — gateway-server is down or not listening.
+		@api expression `{http.request.uri.path}.startsWith("/api/")`
+		handle @api {
+			header Content-Type application/json
+			header Retry-After 5
+			respond `{"type":"about:blank","title":"Service Unavailable","status":503,"detail":"Gateway unreachable","requestId":"caddy"}` 503 {
+				close
+			}
+		}
+
+		# Everything else: maintenance page with 503 status.
+		handle {
+			# no-store for the same reason as the upstream-5xx branch above.
+			header Cache-Control "no-store"
+			rewrite * /maintenance.html
+			root * /etc/caddy
+			file_server {
+				status 503
+			}
+		}
+	}
+
+	# Light access logging to stdout (captured by the container's logging driver).
+	log {
+		output stdout
+		format console
+		level INFO
+	}
+}

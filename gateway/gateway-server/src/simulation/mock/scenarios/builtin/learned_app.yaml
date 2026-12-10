@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Learned App Scenario: a node running an application the gateway does not compile
+#
+# tst_node-1 runs climate 0.1.0, an application with a feature set of its own
+# (climate). The gateway knows that set only from the bundle: once
+# climate-0.1.0.fpk is in its firmware library (FIRMWARE_TFTP_ROOT, uploaded
+# through /api/v1/firmware/upload), the gateway learns the set and the node
+# (schema_app) starts reporting it, as a node that installed the bundle would.
+# Until then the node reports no application. tst_node-2 is a generic node
+# beside it, and tst_node-3 the reference application's environmental sensor,
+# whose compiled envsns set the gateway describes from its fragment's spec file
+# (steady at 21.3 C, so a test can read the exact value). Core templates only,
+# so either product boots it.
+
+name: Learned App
+description: >
+  One node running an application bundle from the gateway's library, whose
+  feature set the gateway learns at upload, beside one generic node and one
+  environmental sensor.
+
+gateway_interface: ""
+coap_port_base: 5700
+udp_port: 2112
+
+nodes:
+  - template: schema_app
+    device_id: "tst_node-1"
+    config:
+      app: "climate@0.1.0"
+
+  - template: firmware_update
+    device_id: "tst_node-2"
+    config:
+      initial_main_version: 0.2
+      initial_coproc_version: 0.1
+
+  - template: envsensor
+    device_id: "tst_node-3"
+    config:
+      air_temp: 21.3
+      humidity: 45.0
+      drift: false
+      tag_scanning: false

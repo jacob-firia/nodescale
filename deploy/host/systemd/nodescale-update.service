@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# `nodescale-gateway update scheduled`, for nodescale-update.timer: check, and apply only when
+# UPDATE_AUTO_APPLY is on in update.conf. Never started at boot on its own, and after any
+# interrupted update has been finished or rolled back.
+[Unit]
+Description=Check for a gateway update, and apply it if turned on
+Wants=network-online.target
+After=network-online.target docker.service nodescale-update-recover.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+Environment=NODESCALE_DIR=/opt/nodescale
+ExecStart=/usr/local/bin/nodescale-gateway update scheduled

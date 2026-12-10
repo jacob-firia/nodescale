@@ -1,0 +1,26 @@
+{
+  "app": {
+    "pack": "core",
+    "key": 13
+  },
+  "envsns": {
+    "pack": "demo",
+    "key": 64
+  },
+  "node": {
+    "pack": "core",
+    "key": 1
+  },
+  "pwr": {
+    "pack": "core",
+    "key": 6
+  },
+  "tagctl": {
+    "pack": "core",
+    "key": 9
+  },
+  "thrdnet": {
+    "pack": "core",
+    "key": 12
+  }
+}

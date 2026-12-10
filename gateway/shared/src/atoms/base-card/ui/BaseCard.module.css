@@ -1,0 +1,11 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: min-content;
+  container-type: inline-size;
+  container-name: base-card;
+}

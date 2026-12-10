@@ -1,0 +1,613 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../../../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../../../genindex.html"><link rel="search" title="Search" href="../../../search.html"><link rel="prev" title="nodescale_features" href="../index.html">
+
+    <!-- Generated with Sphinx 9.1.0 and Furo 2025.12.19 -->
+        <title>nodescale_features.envsns - NodeScale API reference</title>
+      <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/graphviz.css?v=4ae1632d" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #0b6e8a;
+  --color-brand-content: #0b6e8a;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #5cc4e0;
+  --color-brand-content: #5cc4e0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #5cc4e0;
+  --color-brand-content: #5cc4e0;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../../../index.html"><div class="brand">NodeScale API reference</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../../../index.html">
+  
+  <span class="sidebar-brand-text">NodeScale API reference</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../../../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Modules</span></p>
+<ul class="current">
+<li class="toctree-l1 has-children"><a class="reference internal" href="../../nodescale/index.html">nodescale</a><input aria-label="Toggle navigation of nodescale" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../nodescale/ble/index.html">nodescale.ble</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../nodescale/cli/index.html">nodescale.cli</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../nodescale/dm/index.html">nodescale.dm</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../nodescale/led/index.html">nodescale.led</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../nodescale/net/index.html">nodescale.net</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../nodescale/nv/index.html">nodescale.nv</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../nodescale/port/index.html">nodescale.port</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../nodescale/safe/index.html">nodescale.safe</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../nodescale/sys/index.html">nodescale.sys</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../../board/index.html">board</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../machine/index.html">machine</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../time/index.html">time</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../_onewire/index.html">_onewire</a></li>
+<li class="toctree-l1 current has-children"><a class="reference internal" href="../index.html">nodescale_features</a><input aria-label="Toggle navigation of nodescale_features" checked="" class="toctree-checkbox" id="toctree-checkbox-2" name="toctree-checkbox-2" role="switch" type="checkbox"/><label for="toctree-checkbox-2"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
+<li class="toctree-l2 current current-page"><a class="current reference internal" href="#">nodescale_features.envsns</a></li>
+</ul>
+</li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="module-nodescale_features.envsns">
+<span id="nodescale-features-envsns"></span><h1>nodescale_features.envsns<a class="headerlink" href="#module-nodescale_features.envsns" title="Link to this heading">¶</a></h1>
+<p>Environmental sensing: mikroBUS temp/humidity click board with alarms.</p>
+<p>The reference application’s <em>feature set</em> (<code class="docutils literal notranslate"><span class="pre">packs/demo/features_demo.py</span></code>,
+<code class="docutils literal notranslate"><span class="pre">ENVSNS_FEATURE</span></code>), generated into <code class="docutils literal notranslate"><span class="pre">packs/demo/gen/nodescale_features/envsns.py</span></code>, which
+<code class="docutils literal notranslate"><span class="pre">firmware/python/gen/nodescale_features/</span></code> links to.
+The <code class="docutils literal notranslate"><span class="pre">envsensor</span></code> application registers it and owns its <code class="docutils literal notranslate"><span class="pre">READ</span></code> properties;
+the gateway writes the <code class="docutils literal notranslate"><span class="pre">RW</span></code> and <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code> ones, which persist in NV for
+<code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>.</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">nodescale</span><span class="w"> </span><span class="kn">import</span> <span class="n">dm</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">nodescale_features</span><span class="w"> </span><span class="kn">import</span> <span class="n">envsns</span>
+
+<span class="n">dm</span><span class="o">.</span><span class="n">register</span><span class="p">(</span><span class="n">envsns</span><span class="p">)</span>
+<span class="n">dm</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">envsns</span><span class="p">,</span> <span class="n">envsns</span><span class="o">.</span><span class="n">AIR_TEMP</span><span class="p">,</span> <span class="mf">21.5</span><span class="p">)</span>
+<span class="n">dm</span><span class="o">.</span><span class="n">alarm_set</span><span class="p">(</span><span class="n">envsns</span><span class="p">,</span> <span class="n">envsns</span><span class="o">.</span><span class="n">ENVSNS_ALM_TEMP_HIGH</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
+<span class="n">interval</span> <span class="o">=</span> <span class="n">dm</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">envsns</span><span class="p">,</span> <span class="n">envsns</span><span class="o">.</span><span class="n">SAMPLE_INTERVAL</span><span class="p">)</span>
+</pre></div>
+</div>
+<section id="attributes">
+<h2>Attributes<a class="headerlink" href="#attributes" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale_features.envsns.NAME" title="nodescale_features.envsns.NAME"><code class="xref py py-obj docutils literal notranslate"><span class="pre">NAME</span></code></a></p></td>
+<td><p>The <em>feature set</em>'s name.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale_features.envsns.KEY" title="nodescale_features.envsns.KEY"><code class="xref py py-obj docutils literal notranslate"><span class="pre">KEY</span></code></a></p></td>
+<td><p>Its feature key.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale_features.envsns.SCHEMA" title="nodescale_features.envsns.SCHEMA"><code class="xref py py-obj docutils literal notranslate"><span class="pre">SCHEMA</span></code></a></p></td>
+<td><p>What <code class="docutils literal notranslate"><span class="pre">nodescale.dm.register()</span></code> builds the <em>feature set</em> from.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale_features.envsns.AIR_TEMP" title="nodescale_features.envsns.AIR_TEMP"><code class="xref py py-obj docutils literal notranslate"><span class="pre">AIR_TEMP</span></code></a></p></td>
+<td><p>Air temperature (C). <code class="docutils literal notranslate"><span class="pre">float</span></code>, <code class="docutils literal notranslate"><span class="pre">READ</span></code>; NaN until the first sample.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale_features.envsns.HUMIDITY" title="nodescale_features.envsns.HUMIDITY"><code class="xref py py-obj docutils literal notranslate"><span class="pre">HUMIDITY</span></code></a></p></td>
+<td><p>Relative humidity (%). <code class="docutils literal notranslate"><span class="pre">float</span></code>, <code class="docutils literal notranslate"><span class="pre">READ</span></code>; NaN until the first sample.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale_features.envsns.SENSOR_OK" title="nodescale_features.envsns.SENSOR_OK"><code class="xref py py-obj docutils literal notranslate"><span class="pre">SENSOR_OK</span></code></a></p></td>
+<td><p>Temp/humidity sensor responding. <code class="docutils literal notranslate"><span class="pre">bool</span></code>, <code class="docutils literal notranslate"><span class="pre">READ</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale_features.envsns.SAMPLE_INTERVAL" title="nodescale_features.envsns.SAMPLE_INTERVAL"><code class="xref py py-obj docutils literal notranslate"><span class="pre">SAMPLE_INTERVAL</span></code></a></p></td>
+<td><p>Sensor sample interval (seconds). <code class="docutils literal notranslate"><span class="pre">uint16</span></code>, <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>, init 10.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale_features.envsns.HEATER_EN" title="nodescale_features.envsns.HEATER_EN"><code class="xref py py-obj docutils literal notranslate"><span class="pre">HEATER_EN</span></code></a></p></td>
+<td><p>Enable sensor on-chip heater (condensation clearing). <code class="docutils literal notranslate"><span class="pre">bool</span></code>, <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale_features.envsns.TEMP_HIGH" title="nodescale_features.envsns.TEMP_HIGH"><code class="xref py py-obj docutils literal notranslate"><span class="pre">TEMP_HIGH</span></code></a></p></td>
+<td><p>High-temperature alarm threshold (C). <code class="docutils literal notranslate"><span class="pre">float</span></code>, <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>, init 60.0.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale_features.envsns.TEMP_LOW" title="nodescale_features.envsns.TEMP_LOW"><code class="xref py py-obj docutils literal notranslate"><span class="pre">TEMP_LOW</span></code></a></p></td>
+<td><p>Low-temperature alarm threshold (C). <code class="docutils literal notranslate"><span class="pre">float</span></code>, <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>, init -20.0.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale_features.envsns.HUM_HIGH" title="nodescale_features.envsns.HUM_HIGH"><code class="xref py py-obj docutils literal notranslate"><span class="pre">HUM_HIGH</span></code></a></p></td>
+<td><p>High-humidity alarm threshold (%). <code class="docutils literal notranslate"><span class="pre">float</span></code>, <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>, init 85.0.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale_features.envsns.HUM_LOW" title="nodescale_features.envsns.HUM_LOW"><code class="xref py py-obj docutils literal notranslate"><span class="pre">HUM_LOW</span></code></a></p></td>
+<td><p>Low-humidity alarm threshold (%). <code class="docutils literal notranslate"><span class="pre">float</span></code>, <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>, init 15.0.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale_features.envsns.ALARM_HYST" title="nodescale_features.envsns.ALARM_HYST"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ALARM_HYST</span></code></a></p></td>
+<td><p>Return-to-normal hysteresis band applied to all thresholds (deg C / %RH). <code class="docutils literal notranslate"><span class="pre">float</span></code>, <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>, init 2.0.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale_features.envsns.ALARM" title="nodescale_features.envsns.ALARM"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ALARM</span></code></a></p></td>
+<td><p>Overall alarm state, an <code class="docutils literal notranslate"><span class="pre">ALARM_STATE_*</span></code> value. <code class="docutils literal notranslate"><span class="pre">uint8</span></code>, <code class="docutils literal notranslate"><span class="pre">READ</span></code>; <code class="docutils literal notranslate"><span class="pre">nodescale.dm.alarm_set()</span></code> keeps it.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale_features.envsns.ALARMS_ACTIVE" title="nodescale_features.envsns.ALARMS_ACTIVE"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ALARMS_ACTIVE</span></code></a></p></td>
+<td><p>Bitmask of alarm IDs currently active. <code class="docutils literal notranslate"><span class="pre">uint64</span></code>, <code class="docutils literal notranslate"><span class="pre">READ</span></code>; <code class="docutils literal notranslate"><span class="pre">nodescale.dm.alarm_set()</span></code> keeps it.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale_features.envsns.ALARMS_RTN" title="nodescale_features.envsns.ALARMS_RTN"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ALARMS_RTN</span></code></a></p></td>
+<td><p>Bitmask of alarm IDs returned to normal. <code class="docutils literal notranslate"><span class="pre">uint64</span></code>, <code class="docutils literal notranslate"><span class="pre">READ</span></code>; <code class="docutils literal notranslate"><span class="pre">nodescale.dm.alarm_set()</span></code> keeps it.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale_features.envsns.ALARMS_ACK" title="nodescale_features.envsns.ALARMS_ACK"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ALARMS_ACK</span></code></a></p></td>
+<td><p>Write to acknowledge RTN alarms. <code class="docutils literal notranslate"><span class="pre">uint64</span></code>, <code class="docutils literal notranslate"><span class="pre">RW</span></code>: the gateway writes it and the core applies it.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale_features.envsns.ENVSNS_ALM_TEMP_HIGH" title="nodescale_features.envsns.ENVSNS_ALM_TEMP_HIGH"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ENVSNS_ALM_TEMP_HIGH</span></code></a></p></td>
+<td><p>Alarm ID: temperature above <code class="docutils literal notranslate"><span class="pre">temp_high</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale_features.envsns.ENVSNS_ALM_TEMP_LOW" title="nodescale_features.envsns.ENVSNS_ALM_TEMP_LOW"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ENVSNS_ALM_TEMP_LOW</span></code></a></p></td>
+<td><p>Alarm ID: temperature below <code class="docutils literal notranslate"><span class="pre">temp_low</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale_features.envsns.ENVSNS_ALM_HUM_HIGH" title="nodescale_features.envsns.ENVSNS_ALM_HUM_HIGH"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ENVSNS_ALM_HUM_HIGH</span></code></a></p></td>
+<td><p>Alarm ID: humidity above <code class="docutils literal notranslate"><span class="pre">hum_high</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale_features.envsns.ENVSNS_ALM_HUM_LOW" title="nodescale_features.envsns.ENVSNS_ALM_HUM_LOW"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ENVSNS_ALM_HUM_LOW</span></code></a></p></td>
+<td><p>Alarm ID: humidity below <code class="docutils literal notranslate"><span class="pre">hum_low</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale_features.envsns.ENVSNS_ALM_BRD_ABSENT" title="nodescale_features.envsns.ENVSNS_ALM_BRD_ABSENT"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ENVSNS_ALM_BRD_ABSENT</span></code></a></p></td>
+<td><p>Alarm ID: sensor board not responding.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale_features.envsns.ALARM_STATE_NO_ALARM" title="nodescale_features.envsns.ALARM_STATE_NO_ALARM"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ALARM_STATE_NO_ALARM</span></code></a></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">alarm</span></code>: no alarm condition.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale_features.envsns.ALARM_STATE_ALARM" title="nodescale_features.envsns.ALARM_STATE_ALARM"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ALARM_STATE_ALARM</span></code></a></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">alarm</span></code>: active alarm.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale_features.envsns.ALARM_STATE_UNKNOWN" title="nodescale_features.envsns.ALARM_STATE_UNKNOWN"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ALARM_STATE_UNKNOWN</span></code></a></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">alarm</span></code>: state not yet determined.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale_features.envsns.ALARM_STATE_RETURNED_TO_NORMAL" title="nodescale_features.envsns.ALARM_STATE_RETURNED_TO_NORMAL"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ALARM_STATE_RETURNED_TO_NORMAL</span></code></a></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">alarm</span></code>: alarm cleared, awaiting ack.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="module-contents">
+<h2>Module Contents<a class="headerlink" href="#module-contents" title="Link to this heading">¶</a></h2>
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.NAME">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">NAME</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'envsns'</span></span><a class="headerlink" href="#nodescale_features.envsns.NAME" title="Link to this definition">¶</a></dt>
+<dd><p>The <em>feature set</em>’s name.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.KEY">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">KEY</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">64</span></span><a class="headerlink" href="#nodescale_features.envsns.KEY" title="Link to this definition">¶</a></dt>
+<dd><p>Its feature key.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.SCHEMA">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">SCHEMA</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">bytes</span></span><a class="headerlink" href="#nodescale_features.envsns.SCHEMA" title="Link to this definition">¶</a></dt>
+<dd><p>What <code class="docutils literal notranslate"><span class="pre">nodescale.dm.register()</span></code> builds the <em>feature set</em> from.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.AIR_TEMP">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">AIR_TEMP</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">1</span></span><a class="headerlink" href="#nodescale_features.envsns.AIR_TEMP" title="Link to this definition">¶</a></dt>
+<dd><p>Air temperature (C). <code class="docutils literal notranslate"><span class="pre">float</span></code>, <code class="docutils literal notranslate"><span class="pre">READ</span></code>; NaN until the first sample.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.HUMIDITY">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">HUMIDITY</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">2</span></span><a class="headerlink" href="#nodescale_features.envsns.HUMIDITY" title="Link to this definition">¶</a></dt>
+<dd><p>Relative humidity (%). <code class="docutils literal notranslate"><span class="pre">float</span></code>, <code class="docutils literal notranslate"><span class="pre">READ</span></code>; NaN until the first sample.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.SENSOR_OK">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">SENSOR_OK</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">3</span></span><a class="headerlink" href="#nodescale_features.envsns.SENSOR_OK" title="Link to this definition">¶</a></dt>
+<dd><p>Temp/humidity sensor responding. <code class="docutils literal notranslate"><span class="pre">bool</span></code>, <code class="docutils literal notranslate"><span class="pre">READ</span></code>.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.SAMPLE_INTERVAL">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">SAMPLE_INTERVAL</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">4</span></span><a class="headerlink" href="#nodescale_features.envsns.SAMPLE_INTERVAL" title="Link to this definition">¶</a></dt>
+<dd><p>Sensor sample interval (seconds). <code class="docutils literal notranslate"><span class="pre">uint16</span></code>, <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>, init 10.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.HEATER_EN">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">HEATER_EN</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">5</span></span><a class="headerlink" href="#nodescale_features.envsns.HEATER_EN" title="Link to this definition">¶</a></dt>
+<dd><p>Enable sensor on-chip heater (condensation clearing). <code class="docutils literal notranslate"><span class="pre">bool</span></code>, <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.TEMP_HIGH">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">TEMP_HIGH</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">6</span></span><a class="headerlink" href="#nodescale_features.envsns.TEMP_HIGH" title="Link to this definition">¶</a></dt>
+<dd><p>High-temperature alarm threshold (C). <code class="docutils literal notranslate"><span class="pre">float</span></code>, <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>, init 60.0.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.TEMP_LOW">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">TEMP_LOW</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">7</span></span><a class="headerlink" href="#nodescale_features.envsns.TEMP_LOW" title="Link to this definition">¶</a></dt>
+<dd><p>Low-temperature alarm threshold (C). <code class="docutils literal notranslate"><span class="pre">float</span></code>, <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>, init -20.0.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.HUM_HIGH">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">HUM_HIGH</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">8</span></span><a class="headerlink" href="#nodescale_features.envsns.HUM_HIGH" title="Link to this definition">¶</a></dt>
+<dd><p>High-humidity alarm threshold (%). <code class="docutils literal notranslate"><span class="pre">float</span></code>, <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>, init 85.0.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.HUM_LOW">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">HUM_LOW</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">9</span></span><a class="headerlink" href="#nodescale_features.envsns.HUM_LOW" title="Link to this definition">¶</a></dt>
+<dd><p>Low-humidity alarm threshold (%). <code class="docutils literal notranslate"><span class="pre">float</span></code>, <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>, init 15.0.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.ALARM_HYST">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">ALARM_HYST</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">10</span></span><a class="headerlink" href="#nodescale_features.envsns.ALARM_HYST" title="Link to this definition">¶</a></dt>
+<dd><p>Return-to-normal hysteresis band applied to all thresholds (deg C / %RH). <code class="docutils literal notranslate"><span class="pre">float</span></code>, <code class="docutils literal notranslate"><span class="pre">RW_NV</span></code>, init 2.0.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.ALARM">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">ALARM</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">20</span></span><a class="headerlink" href="#nodescale_features.envsns.ALARM" title="Link to this definition">¶</a></dt>
+<dd><p>Overall alarm state, an <code class="docutils literal notranslate"><span class="pre">ALARM_STATE_*</span></code> value. <code class="docutils literal notranslate"><span class="pre">uint8</span></code>, <code class="docutils literal notranslate"><span class="pre">READ</span></code>; <code class="docutils literal notranslate"><span class="pre">nodescale.dm.alarm_set()</span></code> keeps it.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.ALARMS_ACTIVE">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">ALARMS_ACTIVE</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">21</span></span><a class="headerlink" href="#nodescale_features.envsns.ALARMS_ACTIVE" title="Link to this definition">¶</a></dt>
+<dd><p>Bitmask of alarm IDs currently active. <code class="docutils literal notranslate"><span class="pre">uint64</span></code>, <code class="docutils literal notranslate"><span class="pre">READ</span></code>; <code class="docutils literal notranslate"><span class="pre">nodescale.dm.alarm_set()</span></code> keeps it.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.ALARMS_RTN">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">ALARMS_RTN</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">22</span></span><a class="headerlink" href="#nodescale_features.envsns.ALARMS_RTN" title="Link to this definition">¶</a></dt>
+<dd><p>Bitmask of alarm IDs returned to normal. <code class="docutils literal notranslate"><span class="pre">uint64</span></code>, <code class="docutils literal notranslate"><span class="pre">READ</span></code>; <code class="docutils literal notranslate"><span class="pre">nodescale.dm.alarm_set()</span></code> keeps it.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.ALARMS_ACK">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">ALARMS_ACK</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">23</span></span><a class="headerlink" href="#nodescale_features.envsns.ALARMS_ACK" title="Link to this definition">¶</a></dt>
+<dd><p>Write to acknowledge RTN alarms. <code class="docutils literal notranslate"><span class="pre">uint64</span></code>, <code class="docutils literal notranslate"><span class="pre">RW</span></code>: the gateway writes it and the core applies it.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.ENVSNS_ALM_TEMP_HIGH">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">ENVSNS_ALM_TEMP_HIGH</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0</span></span><a class="headerlink" href="#nodescale_features.envsns.ENVSNS_ALM_TEMP_HIGH" title="Link to this definition">¶</a></dt>
+<dd><p>Alarm ID: temperature above <code class="docutils literal notranslate"><span class="pre">temp_high</span></code>.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.ENVSNS_ALM_TEMP_LOW">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">ENVSNS_ALM_TEMP_LOW</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">1</span></span><a class="headerlink" href="#nodescale_features.envsns.ENVSNS_ALM_TEMP_LOW" title="Link to this definition">¶</a></dt>
+<dd><p>Alarm ID: temperature below <code class="docutils literal notranslate"><span class="pre">temp_low</span></code>.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.ENVSNS_ALM_HUM_HIGH">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">ENVSNS_ALM_HUM_HIGH</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">2</span></span><a class="headerlink" href="#nodescale_features.envsns.ENVSNS_ALM_HUM_HIGH" title="Link to this definition">¶</a></dt>
+<dd><p>Alarm ID: humidity above <code class="docutils literal notranslate"><span class="pre">hum_high</span></code>.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.ENVSNS_ALM_HUM_LOW">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">ENVSNS_ALM_HUM_LOW</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">3</span></span><a class="headerlink" href="#nodescale_features.envsns.ENVSNS_ALM_HUM_LOW" title="Link to this definition">¶</a></dt>
+<dd><p>Alarm ID: humidity below <code class="docutils literal notranslate"><span class="pre">hum_low</span></code>.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.ENVSNS_ALM_BRD_ABSENT">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">ENVSNS_ALM_BRD_ABSENT</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">4</span></span><a class="headerlink" href="#nodescale_features.envsns.ENVSNS_ALM_BRD_ABSENT" title="Link to this definition">¶</a></dt>
+<dd><p>Alarm ID: sensor board not responding.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.ALARM_STATE_NO_ALARM">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">ALARM_STATE_NO_ALARM</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0</span></span><a class="headerlink" href="#nodescale_features.envsns.ALARM_STATE_NO_ALARM" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">alarm</span></code>: no alarm condition.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.ALARM_STATE_ALARM">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">ALARM_STATE_ALARM</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">1</span></span><a class="headerlink" href="#nodescale_features.envsns.ALARM_STATE_ALARM" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">alarm</span></code>: active alarm.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.ALARM_STATE_UNKNOWN">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">ALARM_STATE_UNKNOWN</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">2</span></span><a class="headerlink" href="#nodescale_features.envsns.ALARM_STATE_UNKNOWN" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">alarm</span></code>: state not yet determined.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nodescale_features.envsns.ALARM_STATE_RETURNED_TO_NORMAL">
+<span class="sig-prename descclassname"><span class="pre">nodescale_features.envsns.</span></span><span class="sig-name descname"><span class="pre">ALARM_STATE_RETURNED_TO_NORMAL</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">3</span></span><a class="headerlink" href="#nodescale_features.envsns.ALARM_STATE_RETURNED_TO_NORMAL" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">alarm</span></code>: alarm cleared, awaiting ack.</p>
+</dd></dl>
+
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          
+          <a class="prev-page" href="../index.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">nodescale_features</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; Firia
+            </div>
+            Made with 
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">nodescale_features.envsns</a><ul>
+<li><a class="reference internal" href="#attributes">Attributes</a></li>
+<li><a class="reference internal" href="#module-contents">Module Contents</a><ul>
+<li><a class="reference internal" href="#nodescale_features.envsns.NAME"><code class="docutils literal notranslate"><span class="pre">NAME</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.KEY"><code class="docutils literal notranslate"><span class="pre">KEY</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.SCHEMA"><code class="docutils literal notranslate"><span class="pre">SCHEMA</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.AIR_TEMP"><code class="docutils literal notranslate"><span class="pre">AIR_TEMP</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.HUMIDITY"><code class="docutils literal notranslate"><span class="pre">HUMIDITY</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.SENSOR_OK"><code class="docutils literal notranslate"><span class="pre">SENSOR_OK</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.SAMPLE_INTERVAL"><code class="docutils literal notranslate"><span class="pre">SAMPLE_INTERVAL</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.HEATER_EN"><code class="docutils literal notranslate"><span class="pre">HEATER_EN</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.TEMP_HIGH"><code class="docutils literal notranslate"><span class="pre">TEMP_HIGH</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.TEMP_LOW"><code class="docutils literal notranslate"><span class="pre">TEMP_LOW</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.HUM_HIGH"><code class="docutils literal notranslate"><span class="pre">HUM_HIGH</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.HUM_LOW"><code class="docutils literal notranslate"><span class="pre">HUM_LOW</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.ALARM_HYST"><code class="docutils literal notranslate"><span class="pre">ALARM_HYST</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.ALARM"><code class="docutils literal notranslate"><span class="pre">ALARM</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.ALARMS_ACTIVE"><code class="docutils literal notranslate"><span class="pre">ALARMS_ACTIVE</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.ALARMS_RTN"><code class="docutils literal notranslate"><span class="pre">ALARMS_RTN</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.ALARMS_ACK"><code class="docutils literal notranslate"><span class="pre">ALARMS_ACK</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.ENVSNS_ALM_TEMP_HIGH"><code class="docutils literal notranslate"><span class="pre">ENVSNS_ALM_TEMP_HIGH</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.ENVSNS_ALM_TEMP_LOW"><code class="docutils literal notranslate"><span class="pre">ENVSNS_ALM_TEMP_LOW</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.ENVSNS_ALM_HUM_HIGH"><code class="docutils literal notranslate"><span class="pre">ENVSNS_ALM_HUM_HIGH</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.ENVSNS_ALM_HUM_LOW"><code class="docutils literal notranslate"><span class="pre">ENVSNS_ALM_HUM_LOW</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.ENVSNS_ALM_BRD_ABSENT"><code class="docutils literal notranslate"><span class="pre">ENVSNS_ALM_BRD_ABSENT</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.ALARM_STATE_NO_ALARM"><code class="docutils literal notranslate"><span class="pre">ALARM_STATE_NO_ALARM</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.ALARM_STATE_ALARM"><code class="docutils literal notranslate"><span class="pre">ALARM_STATE_ALARM</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.ALARM_STATE_UNKNOWN"><code class="docutils literal notranslate"><span class="pre">ALARM_STATE_UNKNOWN</span></code></a></li>
+<li><a class="reference internal" href="#nodescale_features.envsns.ALARM_STATE_RETURNED_TO_NORMAL"><code class="docutils literal notranslate"><span class="pre">ALARM_STATE_RETURNED_TO_NORMAL</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../../../_static/documentation_options.js?v=3b5cce75"></script>
+    <script src="../../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../../../_static/scripts/furo.js?v=46bd48cc"></script>
+    </body>
+</html>

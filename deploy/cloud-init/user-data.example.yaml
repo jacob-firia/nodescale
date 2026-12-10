@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+#cloud-config
+# A gateway's first boot, with cloud-init: Raspberry Pi OS (64-bit) reads this as user-data from
+# its boot partition (/boot/firmware/user-data), and a Debian 13 cloud or NoCloud image from its
+# seed. It installs the gateway from a release copied beside it, so the first boot needs no
+# registry and no project server: only the host's apt mirrors and Docker's apt repository, which
+# install.sh uses for the host's packages.
+#
+# Before the first boot, on the boot partition:
+#   nodescale/deploy/           this repository's deploy/ folder (install.sh and what it reads)
+#   nodescale/bundle/           a release bundle: manifest.json, manifest.json.sig, images.tar
+#   nodescale/release-key.pub.pem
+#                               the public key the release is signed with; check its
+#                               fingerprint against the one the release's publisher gives
+#
+# Then edit the user and the SSH key below. Check the file with
+#   cloud-init schema --config-file user-data.example.yaml
+# (tests/test_cloud_init.sh does, in a Debian 13 container).
+
+hostname: gateway
+# The host's own clock until timesyncd reaches a server; set the site's zone.
+timezone: Etc/UTC
+
+users:
+  - name: admin
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    lock_passwd: true
+    ssh_authorized_keys:
+      - ssh-ed25519 AAAA...replace-with-your-public-key admin@laptop
+
+ssh_pwauth: false
+
+# install.sh upgrades the host's packages itself, on its first run.
+package_update: false
+package_upgrade: false
+
+runcmd:
+  - - bash
+    - /boot/firmware/nodescale/deploy/install.sh
+    - --bundle
+    - /boot/firmware/nodescale/bundle
+    - --release-key
+    - /boot/firmware/nodescale/release-key.pub.pem
+  # With a Wi-SUN radio on the host, add `--radio wisun` above; with a Thread radio,
+  # `--radio thread`. The console's address and the install's log are in
+  # /var/log/cloud-init-output.log.

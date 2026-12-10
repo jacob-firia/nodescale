@@ -1,0 +1,53 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/**
+ * Shared interactive styles for clickable cards and rows.
+ *
+ * Two composable classes:
+ *   .interactiveCard — entire clickable card (EntityCard, StatCard, InfoCard linkable)
+ *   .interactiveRow  — clickable row inside a card (action items, pending return items)
+ *
+ * Both provide cursor, light-dark hover/active backgrounds, and reduced-motion guards.
+ * Consumers can layer additional effects (border, shadow) via their own classes.
+ */
+
+/* ── Clickable card ──────────────────────────────────────────────── */
+
+.interactiveCard {
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .interactiveCard {
+    transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+  }
+}
+
+.interactiveCard:hover {
+  background-color: light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6));
+}
+
+.interactiveCard:active {
+  background-color: light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-5));
+}
+
+/* ── Clickable row inside a card ─────────────────────────────────── */
+
+.interactiveRow {
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .interactiveRow {
+    transition: background-color 150ms ease;
+  }
+}
+
+.interactiveRow:hover {
+  background-color: light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6));
+}
+
+.interactiveRow:active {
+  background-color: light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-5));
+}

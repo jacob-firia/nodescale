@@ -1,0 +1,416 @@
+{
+  "$comment": [
+    "Every route a gateway-web screen polls, with what one request may cost.",
+    "The rule: a polled route is paid for once per open tab per interval, so its",
+    "per-request cost must not grow with the number of devices, and a re-read after a",
+    "poll sweep in which nothing changed does no per-device builds. cost is one of the",
+    "CostClass values in hot_routes.py; known_walk entries are debts and may only fall.",
+    "Read by src/api/hot_routes.py (the read-path cost tests, the soak driver) and by",
+    "a web app's polled-route check, beside each composed pack's own list in this form.",
+    "The header of hot_routes.py explains why.",
+    "cadenceS: the fastest steady cadence a screen polls the route at, in seconds;",
+    "null when every polling site computes its cadence at run time."
+  ],
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/monitoring/dashboard",
+      "cost": "fleet_read_model",
+      "servedBy": "FleetAggregateService.dashboard",
+      "cadenceS": 10.0,
+      "reason": "Device counts and the filtered device set are memoized per filter on the view-model cache version and the configuration; alarm counts, host metrics and what the packs add (each from its own aggregate where it has one) are read per request.",
+      "requestTimeFields": [
+        "systemMetrics"
+      ],
+      "soakProfiles": [
+        "overview"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/dev/mocknet/nodes",
+      "cost": "cache_page",
+      "servedBy": "MockNetManager.list_nodes",
+      "cadenceS": 10.0,
+      "reason": "A cursor page of at most 200 from the mock registry's sorted id list. Development builds only."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/devices/view-models",
+      "cost": "cache_page",
+      "servedBy": "ViewModelCache.encoded_page",
+      "cadenceS": 10,
+      "reason": "Pages the view-model cache, which ingest, writes, context changes and the freshness sweep keep current; the request builds nothing. Each stored view model's JSON is kept until a rebuild replaces it, so a page joins bytes and encodes only the devices rebuilt since the last read, plus the MET stations.",
+      "query": "pageSize=200",
+      "soakProfiles": [
+        "overview"
+      ],
+      "soakPaged": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/devices/{device_id}/view-model",
+      "cost": "per_entity",
+      "servedBy": "ViewModelCache.get_node_vm",
+      "cadenceS": 10,
+      "reason": "One device's view model, a dictionary lookup in the view-model cache. A device page polls it instead of paging the whole list."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "cost": "cache_page",
+      "servedBy": "DeviceSummaryService.all_summaries",
+      "cadenceS": 5.0,
+      "reason": "Filters, sorts and pages the maintained summary rows. A poll ingest rebuilds its device's row on the write path, so a quiet re-read builds nothing.",
+      "query": "page=1&pageSize=25"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/commands/{command_id}",
+      "cost": "per_entity",
+      "servedBy": "CommandRing.get_by_id",
+      "cadenceS": null,
+      "reason": "One lookup in the bounded command ring."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/firmware/rollouts/{rollout_id}",
+      "cost": "per_entity",
+      "servedBy": "RolloutCoordinator.get_rollout_status",
+      "cadenceS": null,
+      "reason": "One rollout by id, from the active set, the history ring or its finalized row."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/firmware/rollouts/{rollout_id}/devices",
+      "cost": "per_entity",
+      "servedBy": "build_rollout_device_responses",
+      "cadenceS": null,
+      "reason": "One rollout's own device list; independent of fleet size."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/nodes/{node_id}",
+      "cost": "per_entity",
+      "servedBy": "get_node_detail_query",
+      "cadenceS": 5.0,
+      "reason": "Keyed reads of one node's config, node, alarm manager and row."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/nodes/{node_id}/advanced/values",
+      "cost": "per_entity",
+      "servedBy": "resolve_device + build_values_response",
+      "cadenceS": 5.0,
+      "reason": "Keyed lookup; the property view of one device."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/nodes/{node_id}/log",
+      "cost": "per_entity",
+      "servedBy": "NodeLogService.read",
+      "cadenceS": 10.0,
+      "reason": "One device's newest log records, an indexed read bounded by the limit, decoded per record against the in-memory dictionary."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/nodes/{node_id}/nv-config",
+      "cost": "per_entity",
+      "servedBy": "PropertySyncSnapshot",
+      "cadenceS": 5.0,
+      "reason": "Two keyed store reads for one device."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/nodes/{node_id}/poll-schedule",
+      "cost": "per_entity",
+      "servedBy": "MeshService.get_node",
+      "cadenceS": 1.0,
+      "reason": "Keyed lookup of one mesh node."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/nodes/{node_id}/properties/sync",
+      "cost": "per_entity",
+      "servedBy": "build_property_sync_status",
+      "cadenceS": 2.0,
+      "reason": "Keyed lookup; one device's sync states."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/alarms",
+      "cost": "bounded_history",
+      "servedBy": "get_alarms",
+      "cadenceS": 5.0,
+      "reason": "Filters, counts and sorts the stored alarm records of every device's history, then builds an AlarmDetail for the returned page only. The walk over the records grows with history; the detail builds do not.",
+      "query": "page=1&pageSize=25",
+      "soakProfiles": [
+        "alarms"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/commands",
+      "cost": "bounded_history",
+      "servedBy": "CommandRing.get_recent",
+      "cadenceS": 5.0,
+      "reason": "Filters and slices the bounded command ring."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/commands/{command_id}/events",
+      "cost": "bounded_history",
+      "servedBy": "DeviceEventRing.get_events_for_request_id",
+      "cadenceS": 2.0,
+      "reason": "Scans the bounded device-event ring for one request."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/devices/{device_id}/events",
+      "cost": "bounded_history",
+      "servedBy": "DeviceEventRing.get_device_events",
+      "cadenceS": 5.0,
+      "reason": "Scans the bounded device-event ring for one device."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/firmware/rollouts",
+      "cost": "bounded_history",
+      "servedBy": "RolloutCoordinator.list_rollouts",
+      "cadenceS": 10.0,
+      "reason": "Active rollouts plus rollout history; grows with rollouts, not devices."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/firmware/rollouts/{rollout_id}/events",
+      "cost": "bounded_history",
+      "servedBy": "EventLog.get_events",
+      "cadenceS": 5.0,
+      "reason": "One rollout's events from a capped event log."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/gateway/coap-resets",
+      "cost": "bounded_history",
+      "servedBy": "MeshGateway context-reset log",
+      "cadenceS": 60.0,
+      "reason": "Copies a bounded deque."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/monitoring/temperature-trends",
+      "cost": "bounded_history",
+      "servedBy": "get_temperature_trends_query",
+      "cadenceS": 10.0,
+      "reason": "The last N hourly buckets of the field-summary ring."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/observability/stats",
+      "cost": "bounded_history",
+      "servedBy": "PerformanceMonitor.get_entries",
+      "cadenceS": 10.0,
+      "reason": "A page of the stats ring buffer."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/observability/traffic",
+      "cost": "bounded_history",
+      "servedBy": "TrafficLogger.get_entries",
+      "cadenceS": 2.0,
+      "reason": "A filtered page of the CoAP traffic ring buffer."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/nodes/{node_id}/temperature-trends",
+      "cost": "bounded_history",
+      "servedBy": "temp_trends_registry.get_trends",
+      "cadenceS": null,
+      "reason": "One device's window."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/asset-tags/demo",
+      "cost": "constant",
+      "servedBy": "get_demo_mode_status",
+      "cadenceS": 10.0,
+      "reason": "A flag and the in-memory demo sightings."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/dev/mocknet/scenarios",
+      "cost": "constant",
+      "servedBy": "MockNetwork.list_scenarios",
+      "cadenceS": null,
+      "reason": "Lists scenario files. Development builds only."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/gateway/meshes/{radio}/network",
+      "cost": "constant",
+      "servedBy": "get_wisun_network",
+      "cadenceS": null,
+      "reason": "Border-router configuration and service state; no node loop."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/network",
+      "cost": "constant",
+      "servedBy": "HostNetworkClient + HostTimeClient",
+      "cadenceS": 30.0,
+      "reason": "Host network and clock-sync state."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/alarms/counts",
+      "cost": "known_walk",
+      "servedBy": "get_alarm_counts",
+      "cadenceS": 5.0,
+      "reason": "Tallies every alarm in every device's history per request.",
+      "soakProfiles": [
+        "overview",
+        "alarms"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/asset-tags",
+      "cost": "known_walk",
+      "servedBy": "get_asset_tags_query",
+      "cadenceS": 5.0,
+      "reason": "Maps every node config to a position and builds every tag summary before slicing."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/asset-tags/{mac}/observations",
+      "cost": "known_walk",
+      "servedBy": "get_tag_observations_query",
+      "cadenceS": 5.0,
+      "reason": "Builds a device-to-node map over every config."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/commissioning/summary",
+      "cost": "known_walk",
+      "servedBy": "get_commissioning_summary_query",
+      "cadenceS": 30.0,
+      "reason": "Counts every config twice and builds a row per discovered node."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/dev/mocknet/status",
+      "cost": "known_walk",
+      "servedBy": "MockNetwork.get_status",
+      "cadenceS": null,
+      "reason": "Counts every mock node online and offline. Development builds only."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/firmware/external-activity",
+      "cost": "known_walk",
+      "servedBy": "get_external_fw_activity",
+      "cadenceS": 10.0,
+      "reason": "Looks up every config's node and sorts."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/firmware/multicast",
+      "cost": "known_walk",
+      "servedBy": "MulticastCampaignService.status",
+      "cadenceS": 5.0,
+      "reason": "Reads node facts over every config."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/firmware/multicast/devices",
+      "cost": "known_walk",
+      "servedBy": "MulticastCampaignService.devices",
+      "cadenceS": 5.0,
+      "reason": "Reads node facts and depths over every config."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/firmware/multicast/update",
+      "cost": "per_entity",
+      "servedBy": "MulticastUpdateService.status",
+      "cadenceS": 5.0,
+      "reason": "The latest update's steps and counts, from its own record."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/firmware/multicast/update/devices",
+      "cost": "per_entity",
+      "servedBy": "MulticastUpdateService.devices",
+      "cadenceS": 5.0,
+      "reason": "The latest update's own nodes, each looked up by id; independent of fleet size."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/gateway/poll-schedule",
+      "cost": "known_walk",
+      "servedBy": "MeshGateway.fleet_poll_status",
+      "cadenceS": 10,
+      "reason": "Tallies every node in the current poll cycle.",
+      "soakProfiles": [
+        "overview",
+        "alarms"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/gateway/status",
+      "cost": "known_walk",
+      "servedBy": "compute_gateway_status",
+      "cadenceS": 10.0,
+      "reason": "Aggregates poll stats and the expected-down count over every node."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/gateway/meshes/{radio}/network/rename",
+      "cost": "known_walk",
+      "servedBy": "NetworkRename.status",
+      "cadenceS": null,
+      "reason": "Counts online nodes over every discovered node."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/observability/mesh-trends",
+      "cost": "known_walk",
+      "servedBy": "MeshTrendService.query",
+      "cadenceS": 10.0,
+      "reason": "The default 3 h range indexes every registered node."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/nodes/properties",
+      "cost": "known_walk",
+      "servedBy": "build_fleet_properties",
+      "cadenceS": 5.0,
+      "reason": "Builds every node's property view."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/nodes/topology",
+      "cost": "known_walk",
+      "servedBy": "build_topology_response",
+      "cadenceS": 30.0,
+      "reason": "Joins every config with the routing graph."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/nodes/{node_id}/asset-tags",
+      "cost": "known_walk",
+      "servedBy": "get_node_asset_tags_query",
+      "cadenceS": 5.0,
+      "reason": "Keyed node, but loops every known tag."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/nodes/{node_id}/event-log",
+      "cost": "known_walk",
+      "servedBy": "DeviceEventLog.get_device_events",
+      "cadenceS": 5.0,
+      "reason": "Keyed node, but iterates every device and feature-set buffer in the log."
+    }
+  ]
+}

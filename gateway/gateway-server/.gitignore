@@ -1,0 +1,91 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+users.json
+# The gateway's own signing keys and agent token revocations, written beside users.json
+/keys/
+firmware_settings.json
+
+.mypy_cache
+.pytest_cache
+.ruff_cache
+.import_linter_cache
+# Virtual Environment
+venv/
+env/
+ENV/
+.venv
+
+# Database
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Logs
+*.log
+logs/
+
+# Environment variables
+.env
+.env.local
+.env.vm
+.env.pi
+
+
+# Upload directories
+uploads/
+temp/
+
+# The built web console the server serves, by default from beside src/
+web-build/
+
+# Dev copies of wsbrd's files for the Wi-SUN card
+.dev-wsbrd/
+
+# Testing
+.pytest_cache/
+.coverage
+tests/golden/.last_run/
+htmlcov/
+.tox/
+.hypothesis/
+
+# Distribution / packaging
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+# Images
+*.png
+
+# Soak / load-test reports (generated)
+tests/load/reports/
+users.setup-code.json

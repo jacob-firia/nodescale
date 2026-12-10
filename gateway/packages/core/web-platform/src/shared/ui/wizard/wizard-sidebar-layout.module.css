@@ -1,0 +1,83 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.overlay {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  right: calc(var(--app-shell-aside-offset, 0px) + var(--dev-inspector-offset, 0px));
+  left: var(--app-shell-navbar-offset, 0px);
+  z-index: 150;
+  background: var(--mantine-color-body);
+  display: flex;
+  flex-direction: column;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+  padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  flex-shrink: 0;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sidebar {
+  width: 280px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  border-right: 1px solid var(--mantine-color-default-border);
+  padding: var(--mantine-spacing-md);
+}
+
+.content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Note: the bottom padding only renders while content fits — an overflowing
+   scroll container's own bottom padding is not part of its scrollable area,
+   and the step card (flex: 1, min-height: 0) stays viewport-sized while its
+   content overflows. Steps that scroll carry their own bottom gap inside
+   their content (e.g. the review step's Stack pb). */
+.scrollArea {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--mantine-spacing-md);
+  background: light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-8));
+}
+
+/* Phone gutter to match FullWidthLayout's base padding. The breakpoint must
+   stay in sync with the 62em useMediaQuery tree switch in
+   wizard-sidebar-layout.tsx — the mobile tree reuses this class. */
+@media (max-width: 62em) {
+  .scrollArea {
+    padding: var(--mantine-spacing-sm);
+  }
+}
+
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--mantine-spacing-sm);
+  padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+  border-top: 1px solid var(--mantine-color-default-border);
+  flex-shrink: 0;
+}

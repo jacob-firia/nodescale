@@ -1,0 +1,41 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Overlay route-transition progress bar.
+ * Fixed to the viewport top so it occupies no layout space — it can never shift
+ * page content. Sits above the app shell and the mobile nav drawer (z 1000). */
+.bar {
+  position: fixed;
+  inset: 0 0 auto 0; /* top: 0; left: 0; right: 0 */
+  height: 3px;
+  z-index: 2000;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* A 40%-wide segment that slides fully across the track, conveying indeterminate
+ * progress (the page's JS chunk is downloading). */
+.indicator {
+  height: 100%;
+  width: 40%;
+  background-color: var(--mantine-color-blue-6);
+  animation: route-progress-indeterminate 1.4s ease-in-out infinite;
+}
+
+/* Gate motion (matches the skeleton system in tokens.css): a static full-width
+ * bar still conveys "loading". We gate motion but never auto-stop. */
+@media (prefers-reduced-motion: reduce) {
+  .indicator {
+    width: 100%;
+    animation: none;
+  }
+}
+
+@keyframes route-progress-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}

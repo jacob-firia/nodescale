@@ -1,0 +1,12 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* A tablet's table: cells padded 4 px a side, the first 8 px from the card's
+   edge, so the property column keeps room for a label on one line. */
+.tablet :is(th, td) {
+  padding-inline: 4px;
+}
+
+.tablet :is(th, td):first-child {
+  padding-inline: 8px 4px;
+}

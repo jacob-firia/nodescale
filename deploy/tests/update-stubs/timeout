@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# A stand-in for coreutils timeout, which a Debian gateway has: it execs its argument as a
+# program, so a shell function handed to it fails here as it does there. Never times out.
+shift
+exec "$@"

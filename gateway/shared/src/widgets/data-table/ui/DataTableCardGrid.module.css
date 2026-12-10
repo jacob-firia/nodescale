@@ -1,0 +1,28 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* DataTableCardGrid animations */
+
+@keyframes slideInUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.staggerItem {
+  animation: slideInUp 0.3s ease-out backwards;
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .staggerItem {
+    animation: none;
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

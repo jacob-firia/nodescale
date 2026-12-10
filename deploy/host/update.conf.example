@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# nodescale-gateway update's settings. Copy to update.conf beside compose.yml. They live here, not
+# in .env, because gateway-server reads all of .env: a change there would recreate it.
+
+# Where `update check`, `update apply` and the daily timer read the release: an https:// or
+# file:// URL of a manifest build-images.sh --push --manifest wrote. Its signature is <URL>.sig,
+# and the key statements a gateway applies before checking it are in release-keys/ beside it.
+# Empty: the timer checks nothing, and check and apply need --manifest or --bundle.
+UPDATE_MANIFEST_URL=
+
+# true: the daily timer applies the updates it finds. Anything else: it only checks, and logs
+# what it found (journalctl -u nodescale-update); you apply with `nodescale-gateway update apply`.
+UPDATE_AUTO_APPLY=false
+
+# The owner key: the public half of a release key of your own. Empty:
+# /opt/nodescale/release-key.pub.pem (NODESCALE_DIR's), which `nodescale-gateway update trust` and
+# `install.sh --release-key` write. When that file is there, it is the only key a release may be
+# signed with, and the project's keys and key statements are not used. When it is not, a release
+# must be signed by one of the project's release keys in /opt/nodescale/trust/
+# (`nodescale-gateway update keys` lists them). With neither, every update is refused.
+UPDATE_TRUSTED_KEY=

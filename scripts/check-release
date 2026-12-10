@@ -1,0 +1,58 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# NodeScale's release checks, in one run: every file has a known licence (reuse lint), no
+# vendor SDK file or toolchain output is committed, every path the docs and comments name is in
+# the tree, everything published carries the one version with only well-named changelog
+# fragments, the SDK builds as it would be published
+# (its sdist, a wheel from that sdist, twine check --strict, each at the one version), and no
+# secret is committed beyond the documented dev defaults (gitleaks). Run from anywhere; exits
+# non-zero if any check fails, after running them all. Nothing is uploaded.
+#
+#     scripts/check-release [--commits REVS]
+#
+# The secret scan covers the whole tree, or with --commits only the changes those commits
+# make (a git log range, such as `origin/main..HEAD`), which takes a second instead of a
+# minute; scripts/hooks/pre-push uses it for the commits being pushed.
+#
+# Needs python3 (3.11 or later), uv (https://docs.astral.sh/uv/), which runs the pinned reuse
+# and twine and builds the SDK, and gitleaks 8.19 or later
+# (https://github.com/gitleaks/gitleaks#installing).
+here="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$here/.." && pwd)"
+REUSE_SPEC="reuse[charset-normalizer]==6.2.0"
+TWINE_SPEC="twine==7.0.0"
+status=0
+commits=""
+if [ "${1-}" = --commits ] && [ -n "${2-}" ]; then commits="$2"
+elif [ $# -gt 0 ]; then echo "usage: check-release [--commits REVS]" >&2; exit 2; fi
+
+run() { # <name> <command...>
+  name="$1"; shift
+  if out="$("$@" 2>&1)"; then
+    echo "ok   $name"
+  else
+    echo "FAIL $name"; printf '%s\n' "$out" | sed 's/^/     /'; status=1
+  fi
+}
+
+if command -v uv >/dev/null 2>&1; then
+  run "licences (reuse lint)" uv tool run --quiet --from "$REUSE_SPEC" reuse --root "$root" lint --lines
+else
+  echo "FAIL licences: uv is not installed (https://docs.astral.sh/uv/getting-started/installation/)"; status=1
+fi
+run "Silicon Labs files" python3 -I "$here/release/check_silabs_files.py" --root "$root"
+run "paths the docs name" python3 -I "$here/release/check_doc_refs.py" --root "$root"
+run "one version, changelog fragments" python3 -I "$here/release/check_versions.py" --root "$root"
+if command -v uv >/dev/null 2>&1; then
+  run "the SDK's sdist and wheel (twine check --strict)" python3 -I "$here/release/check_sdk_dist.py" --root "$root" --twine "$TWINE_SPEC"
+else
+  echo "FAIL the SDK's packages: uv is not installed"; status=1
+fi
+if [ -n "$commits" ]; then
+  run "secrets in $commits (gitleaks)" python3 -I "$here/release/check_secrets.py" --root "$root" --commits "$commits"
+else
+  run "secrets (gitleaks)" python3 -I "$here/release/check_secrets.py" --root "$root"
+fi
+exit $status

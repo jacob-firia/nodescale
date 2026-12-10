@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Secure Demo Scenario: a fleet with secure and dev firmware builds side by side.
+#
+# A node marked `secure: true` answers the mesh as a secure firmware build does
+# (simulation/mock/core/secure_node.py): only the console lines
+# shared/mesh_commands.py classes mesh-read run over the mesh, and every other
+# line gets the firmware's refusal. So a network rename cannot reach
+# tst_node-2 or tst_node-4 over the mesh, and stops before the radio switches,
+# naming them as needing a rename over USB; `py` from the console terminal
+# shows their refusal.
+#
+# Core templates only, like demo_default, so it runs under the reference
+# application's composition.
+
+name: Secure Demo
+description: >
+  Reference-application fleet with two secure-build nodes and three dev-build
+  nodes: the gateway's handling of commands a secure node refuses over the mesh.
+
+gateway_interface: ""
+coap_port_base: 5700
+udp_port: 2112
+
+nodes:
+  - template: firmware_update
+    device_id: "tst_node-1"
+    config:
+      initial_main_version: 0.2
+      initial_coproc_version: 0.1
+
+  - template: firmware_update
+    device_id: "tst_node-2"
+    secure: true
+    config:
+      initial_main_version: 0.2
+      initial_coproc_version: 0.1
+
+  - template: firmware_update
+    device_id: "tst_node-3"
+    config:
+      initial_main_version: 0.2
+      initial_coproc_version: 0.1
+
+  - template: envsensor
+    device_id: "tst_node-4"
+    secure: true
+    config:
+      air_temp: 22.0
+      humidity: 45.0
+
+  - template: envsensor
+    device_id: "tst_node-5"
+    config:
+      air_temp: 22.0
+      humidity: 45.0

@@ -1,0 +1,58 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/**
+ * Mesh coverage note — portalled into the Leaflet container, so the absolute
+ * position is relative to the map, top-centre where no control sits.
+ */
+
+.coverageNote {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000; /* Above tile layers but below Leaflet popups (z=10000) */
+  pointer-events: none;
+  max-width: calc(100% - 120px);
+  background: var(--mantine-color-body);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm, 4px);
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--mantine-color-text);
+  text-align: center;
+}
+
+/* A link's card: the mesh, the two ends with the RSSI each receives at below
+   its name, the hop depth. */
+.linkCard {
+  font-size: 12px;
+  line-height: 1.4;
+  min-width: 160px;
+}
+
+.linkMesh {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.7;
+  margin-bottom: 2px;
+}
+
+.linkEnds {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  column-gap: 8px;
+  text-align: center;
+  margin-bottom: 4px;
+}
+
+.linkArrow {
+  opacity: 0.6;
+}
+
+.linkStale {
+  opacity: 0.7;
+  font-style: italic;
+}

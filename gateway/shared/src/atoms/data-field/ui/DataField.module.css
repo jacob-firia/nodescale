@@ -1,0 +1,26 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.root {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--mantine-spacing-xs);
+}
+
+/* A value that wraps (two servers, a long badge) stays against the right
+   edge, under its own first line, rather than drifting under the label. */
+.root > :last-child {
+  text-align: end;
+}
+
+@container base-card (max-width: 280px) {
+  .root {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .root > :last-child {
+    text-align: start;
+  }
+}

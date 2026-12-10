@@ -1,0 +1,56 @@
+/* SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/*
+ * The setup strip: the panel's surface and border, with the setup edge on the
+ * left. On a phone the button drops below the text and takes the full width.
+ */
+.strip {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-md);
+  padding: var(--mantine-spacing-md);
+  border: 1px solid var(--ct-color-border-panel);
+  border-left: 4px solid var(--ct-color-setup-edge);
+  border-radius: var(--mantine-radius-default);
+  background: var(--ct-color-surface-panel);
+}
+
+.stripText {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stripButton {
+  flex-shrink: 0;
+}
+
+@media (max-width: 35.99em) {
+  .strip {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .stripButton {
+    width: 100%;
+  }
+}
+
+.chip,
+.tag {
+  flex-shrink: 0;
+}
+
+/*
+ * A row still to do: tinted, with the setup edge inside its left side. The
+ * row runs out to the card's padding so the tint meets the card's edges.
+ */
+.todo {
+  background: var(--ct-color-setup-todo);
+  box-shadow: inset 3px 0 0 var(--ct-color-setup-edge);
+  margin-inline: calc(var(--mantine-spacing-md) * -1);
+  padding-inline: var(--mantine-spacing-md);
+}

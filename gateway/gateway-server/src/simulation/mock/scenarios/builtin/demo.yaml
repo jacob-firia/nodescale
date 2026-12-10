@@ -1,0 +1,194 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Demo storyline: a believable warehouse fleet for showing the reference application
+#
+# The shown scenario for the **demo** product (no packs,
+# src/composition/demo.py). Where demo_default.yaml exists to prove the demo *boots*
+# (the golden and end-to-end tests run it, so it stays minimal), this scenario
+# exists to be *shown*: a distribution-center fleet of environmental-sensor
+# nodes whose zones, setpoints, and thresholds tell a coherent monitoring story.
+#
+# Storyline:
+#   * BLE asset tags (forklifts, pallet jacks) are seeded HERE via
+#     `world_tags` + `initial_observations` — MockNetwork's seed-refresh task
+#     tops scenario-seeded observations up every few seconds so they never age
+#     out of the 30 s firmware tag table. RSSIs sit above the gateway display
+#     threshold (-60 dBm) so every tag surfaces in /api/v1/asset-tags.
+#   * `pnpm start:demo` boots this fleet and the storyline step renames each
+#     node to its zone ("Cold Storage A", "Receiving Dock", ...) and
+#     commissions each tag with a friendly label ("Forklift 1", ...) — the
+#     operator-commissioning arc, persisted in iot_gateway_demo.db.
+#   * `pnpm demo:alarm trip` warms Cold Storage A past its 8 C threshold via the
+#     MockNet `set_env_reading` verb — a cold-chain excursion the envsns alarm
+#     pipeline raises for real (active -> RTN -> operator ack in the UI).
+#     `pnpm demo:alarm clear` restores the setpoint.
+#
+# Demo discipline: every node is the `envsensor` template (core baseline —
+# envsns + tagctl + node/pwr). Only core templates may appear here; under the
+# demo composition NodeFactory fails loud on any other with "Unknown template".
+#
+# Thresholds are per-zone so the fleet reads as deliberately commissioned:
+# cold-chain nodes alarm at 8 C, dry-goods aisles watch humidity, the server
+# room watches heat, and every node sits comfortably inside its band at boot —
+# the only alarm a viewer sees is the one the presenter scripts.
+
+name: Demo
+description: >
+  Warehouse storyline fleet for demos: ten environmental-sensor nodes
+  across cold storage, docks, dry-storage aisles, a server room, a maintenance bay,
+  and an office — all healthy at boot, with a scripted cold-chain excursion
+  (demo-stack alarm verb) as the alarm moment.
+
+gateway_interface: ""
+coap_port_base: 5700
+udp_port: 2112
+
+# The warehouse's rolling stock. Fixed MACs so storyline re-runs upsert the
+# same tags (idempotent commissioning by MAC).
+world_tags:
+  - { name: forklift-01,    mac: 0xC4F150000001 }
+  - { name: forklift-02,    mac: 0xC4F150000002 }
+  - { name: forklift-03,    mac: 0xC4F150000003 }
+  - { name: pallet-jack-01, mac: 0xC4F150000011 }
+  - { name: pallet-jack-02, mac: 0xC4F150000012 }
+  - { name: cooler-cart-01, mac: 0xC4F150000021 }
+
+# Every RSSI is above the -60 dBm gateway display threshold
+# (AssetTagSettings.gw_rssi_threshold_dbm) so all six tags read as "present".
+# Placement tells the story: a forklift in the maintenance bay, jacks at
+# the docks/aisles, the cooler cart inside Cold Storage A.
+initial_observations:
+  env-dock-1:
+    - { tag: forklift-01, rssi: -48 }
+  env-aisle-b:
+    - { tag: forklift-02, rssi: -55 }
+  env-battery:
+    - { tag: forklift-03, rssi: -46 }
+  env-dock-2:
+    - { tag: pallet-jack-01, rssi: -52 }
+  env-aisle-a:
+    - { tag: pallet-jack-02, rssi: -57 }
+  env-cold-a:
+    - { tag: cooler-cart-01, rssi: -50 }
+
+nodes:
+  # env-cold-a — Cold Storage A. Cold-chain band: alarm above 8 C (excursion)
+  # or below -5 C (freezer creep). This is the scripted-alarm node: the
+  # storyline's `demo:alarm trip` warms it to ~12 C.
+  - template: envsensor
+    device_id: "env-cold-a"
+    config:
+      tag_scanning: true # explicit: the loader validates initial_observations against YAML config, not the template default
+      air_temp: 3.6
+      humidity: 62.0
+      temp_high: 8.0
+      temp_low: -5.0
+      hum_high: 95.0
+      hum_low: 20.0
+
+  # env-cold-b — Cold Storage B. Same commissioning as A; stays healthy so the
+  # excursion in A reads as a real single-zone incident, not a systemic fault.
+  - template: envsensor
+    device_id: "env-cold-b"
+    config:
+      air_temp: 4.1
+      humidity: 65.0
+      temp_high: 8.0
+      temp_low: -5.0
+      hum_high: 95.0
+      hum_low: 20.0
+
+  # env-dock-1 — Receiving Dock. Ambient-exposed: wide band, door-draft swings.
+  - template: envsensor
+    device_id: "env-dock-1"
+    config:
+      tag_scanning: true # explicit: the loader validates initial_observations against YAML config, not the template default
+      air_temp: 24.0
+      humidity: 52.0
+      temp_high: 38.0
+      temp_low: -2.0
+      hum_high: 90.0
+      hum_low: 10.0
+
+  # env-dock-2 — Shipping Dock. Same commissioning as receiving.
+  - template: envsensor
+    device_id: "env-dock-2"
+    config:
+      tag_scanning: true # explicit: the loader validates initial_observations against YAML config, not the template default
+      air_temp: 23.2
+      humidity: 50.0
+      temp_high: 38.0
+      temp_low: -2.0
+      hum_high: 90.0
+      hum_low: 10.0
+
+  # env-aisle-a/b/c — Dry Storage aisles. Dry-goods band: humidity is the watch
+  # item (mold above ~65 %RH), temperature secondary.
+  - template: envsensor
+    device_id: "env-aisle-a"
+    config:
+      tag_scanning: true # explicit: the loader validates initial_observations against YAML config, not the template default
+      air_temp: 21.0
+      humidity: 44.0
+      temp_high: 32.0
+      temp_low: 4.0
+      hum_high: 65.0
+      hum_low: 15.0
+
+  - template: envsensor
+    device_id: "env-aisle-b"
+    config:
+      tag_scanning: true # explicit: the loader validates initial_observations against YAML config, not the template default
+      air_temp: 21.6
+      humidity: 46.0
+      temp_high: 32.0
+      temp_low: 4.0
+      hum_high: 65.0
+      hum_low: 15.0
+
+  - template: envsensor
+    device_id: "env-aisle-c"
+    config:
+      air_temp: 20.7
+      humidity: 45.0
+      temp_high: 32.0
+      temp_low: 4.0
+      hum_high: 65.0
+      hum_low: 15.0
+
+  # env-server — Server / network room. Heat is the watch item; low humidity
+  # floor guards static risk.
+  - template: envsensor
+    device_id: "env-server"
+    config:
+      air_temp: 26.5
+      humidity: 38.0
+      temp_high: 32.0
+      temp_low: 10.0
+      hum_high: 70.0
+      hum_low: 20.0
+
+  # env-battery — Maintenance bay. Warm work area: a wider humidity band than
+  # the docks.
+  - template: envsensor
+    device_id: "env-battery"
+    config:
+      tag_scanning: true # explicit: the loader validates initial_observations against YAML config, not the template default
+      air_temp: 27.8
+      humidity: 41.0
+      temp_high: 40.0
+      temp_low: 2.0
+      hum_high: 85.0
+      hum_low: 10.0
+
+  # env-office — Shipping office. Comfort band.
+  - template: envsensor
+    device_id: "env-office"
+    config:
+      air_temp: 22.3
+      humidity: 42.0
+      temp_high: 29.0
+      temp_low: 15.0
+      hum_high: 70.0
+      hum_low: 20.0

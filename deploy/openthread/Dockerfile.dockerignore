@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# The openthread image's build context, the repository root, holds only its own folder.
+*
+!deploy/openthread/

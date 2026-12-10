@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# HTTPS with the owner's certificate, as an overlay on compose.yml:
+#
+#   docker compose -f compose.yml -f tls/compose.tls.yml up -d
+#
+# HTTP on :8000 stays as it is: the default, since a new gateway has no certificate of its own,
+# and anything on the site's network can read its traffic. With this overlay caddy also serves
+# HTTPS on TLS_PORT (8443 unless .env sets it) with cert.pem and key.pem from TLS_CERT_DIR
+# (./tls/certs unless .env sets it), and marks the session cookie Secure there (tls.caddy says
+# why). Keep the key readable by root alone.
+
+services:
+  caddy:
+    volumes:
+      - ./tls/tls.caddy:/etc/caddy/sites.d/tls.caddy:ro
+      - ${TLS_CERT_DIR:-./tls/certs}:/etc/caddy/tls:ro
+    environment:
+      - TLS_PORT=${TLS_PORT:-8443}

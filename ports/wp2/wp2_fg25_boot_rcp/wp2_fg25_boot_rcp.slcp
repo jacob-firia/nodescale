@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Silicon Labs Project Configuration Tools: slcp, v0, Component selection file.
+#
+# The WP2 HAT's FG25 bootloader in the RCP role: the SDK's standalone UART
+# XMODEM bootloader on the Raspberry Pi's UART (EUSART0, TX PA08 / RX PA09 /
+# CTS PA10 / RTS PA11). Entered by the Pi holding PD03 high through reset, or
+# by wsbrd's reset-to-bootloader request to the running RCP (wp2_fg25_rcp_wisun,
+# linked at 0x08006000 to match this bootloader's 24 kB).
+project_name: wp2_fg25_boot_rcp
+label: wp2_fg25_boot_rcp
+description: >
+  UART XMODEM bootloader for the WP2 HAT's EFR32FG25 in the RCP role, on the
+  Raspberry Pi's UART with RTS/CTS, with GPIO entry on PD03 (active high).
+category: Example|Bootloader
+package: bootloader
+quality: production
+sdk: {id: simplicity_sdk, version: 2026.6.1}
+component:
+- {id: EFR32FG25A221F1920IM56}
+- {id: bootloader_core}
+- {id: bootloader_crc}
+- {id: bootloader_aes_sha_ecdsa}
+- {id: bootloader_delay_driver}
+- {id: bootloader_gpio_activation}
+- {id: bootloader_image_parser}
+- {id: bootloader_token_management}
+- {id: bootloader_serial_driver}
+- {id: bootloader_xmodem_parser}
+- {id: bootloader_uart_xmodem}
+- {id: bootloader_debug}
+configuration:
+- {name: SL_SERIAL_EUART_PERIPHERAL, value: 'EUSART0'}
+- {name: SL_SERIAL_EUART_PERIPHERAL_NO, value: '0'}
+- {name: SL_SERIAL_EUART_TX_PORT, value: 'gpioPortA'}
+- {name: SL_SERIAL_EUART_TX_PIN, value: '8'}
+- {name: SL_SERIAL_EUART_RX_PORT, value: 'gpioPortA'}
+- {name: SL_SERIAL_EUART_RX_PIN, value: '9'}
+- {name: SL_SERIAL_EUART_CTS_PORT, value: 'gpioPortA'}
+- {name: SL_SERIAL_EUART_CTS_PIN, value: '10'}
+- {name: SL_SERIAL_EUART_RTS_PORT, value: 'gpioPortA'}
+- {name: SL_SERIAL_EUART_RTS_PIN, value: '11'}
+- {name: SL_BTL_BUTTON_PORT, value: 'gpioPortD'}
+- {name: SL_BTL_BUTTON_PIN, value: '3'}
+- {name: BOOTLOADER_VERSION_MAIN_CUSTOMER, value: '1'}
+# No VCOM enable pin on this board: the sample's 1 would drive one.
+- {name: SL_VCOM_ENABLE, value: '0'}
+- {name: SL_SERIAL_EUART_FLOW_CONTROL, value: '1'}
+- {name: SL_GPIO_ACTIVATION_POLARITY, value: HIGH}
+template_contribution:
+- {name: memory_ram_start, priority: 0, value: 536870912}
+- {name: memory_ram_size, priority: 0, value: 524288}
+- {name: memory_flash_start, priority: 0, value: 134217728}
+- {name: memory_flash_size, priority: 0, value: 24576}
+post_build:
+- {path: wp2_fg25_boot_rcp.slpb, profile: bootloader_series_2}

@@ -1,0 +1,47 @@
+DIAG_GET.rsp/ans from fdde:ad00:beef:0:0:ff:fe00:f400: 2102056e0008e257f89ffc7f20140102f4000850fddead00beef0000000000fffe00fc00fddead00beef0000000000fffe00f400fddead00beef00000000000000000001fddead00beef00008b6d392c34c0cb1ffe80000000000000e057f89ffc7f2014170818b4300000000001250e04000000000000067fe180007c5120028000
+Ext Address: e257f89ffc7f2014
+Rloc16: 0xf400
+IP6 Address List:
+    - fdde:ad00:beef:0:0:ff:fe00:fc00
+    - fdde:ad00:beef:0:0:ff:fe00:f400
+    - fdde:ad00:beef:0:0:0:0:1
+    - fdde:ad00:beef:0:8b6d:392c:34c0:cb1f
+    - fe80:0:0:0:e057:f89f:fc7f:2014
+EUI64: 18b4300000000001
+EnhRoute:
+    - RouterId:5  HasLink:yes LinkQualityOut:3 LinkQualityIn:3 NextHop:62 NextHopCost:1
+    - RouterId:61 The queried device
+    - RouterId:62 HasLink:yes LinkQualityOut:3 LinkQualityIn:3 NextHop:5  NextHopCost:1
+DIAG_GET.rsp/ans from fdde:ad00:beef:0:0:ff:fe00:f402: 2102056e0008be4eda99e61743170102f4020830fddead00beef0000000000fffe00f402fddead00beef000012a10758a86e760dfe80000000000000bc4eda99e6174317170818b430000000000320028000
+Ext Address: be4eda99e6174317
+Rloc16: 0xf402
+IP6 Address List:
+    - fdde:ad00:beef:0:0:ff:fe00:f402
+    - fdde:ad00:beef:0:12a1:758:a86e:760d
+    - fe80:0:0:0:bc4e:da99:e617:4317
+EUI64: 18b4300000000003
+DIAG_GET.rsp/ans from fdde:ad00:beef:0:0:ff:fe00:1400: 2102056e0008f24a0384c84a87f2010214000830fddead00beef0000000000fffe001400fddead00beef00005f3ed6996d0d729bfe80000000000000f04a0384c84a87f2170818b4300000000004250e040000000000000680007fe17fd120028000
+Ext Address: f24a0384c84a87f2
+Rloc16: 0x1400
+IP6 Address List:
+    - fdde:ad00:beef:0:0:ff:fe00:1400
+    - fdde:ad00:beef:0:5f3e:d699:6d0d:729b
+    - fe80:0:0:0:f04a:384:c84a:87f2
+EUI64: 18b4300000000004
+EnhRoute:
+    - RouterId:5  The queried device
+    - RouterId:61 HasLink:yes LinkQualityOut:3 LinkQualityIn:3 NextHop:62 NextHopCost:1
+    - RouterId:62 HasLink:yes LinkQualityOut:3 LinkQualityIn:3 NextHop:61 NextHopCost:1
+DIAG_GET.rsp/ans from fdde:ad00:beef:0:0:ff:fe00:f800: 2102056e0008c223e8e91a1d65210102f8000830fddead00beef0000000000fffe00f800fddead00beef000011b4d905a38d45b7fe80000000000000c023e8e91a1d6521170818b4300000000002250e04000000000000067fd17c51800020028000
+Ext Address: c223e8e91a1d6521
+Rloc16: 0xf800
+IP6 Address List:
+    - fdde:ad00:beef:0:0:ff:fe00:f800
+    - fdde:ad00:beef:0:11b4:d905:a38d:45b7
+    - fe80:0:0:0:c023:e8e9:1a1d:6521
+EUI64: 18b4300000000002
+EnhRoute:
+    - RouterId:5  HasLink:yes LinkQualityOut:3 LinkQualityIn:3 NextHop:61 NextHopCost:1
+    - RouterId:61 HasLink:yes LinkQualityOut:3 LinkQualityIn:3 NextHop:5  NextHopCost:1
+    - RouterId:62 The queried device
+Done

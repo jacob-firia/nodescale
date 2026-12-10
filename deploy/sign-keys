@@ -1,0 +1,467 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""sign-keys: make, sign and check the key statements that change a gateway's trusted keys.
+
+    deploy/sign-keys new --out N.json --version N --release PEM... --root PEM... --threshold T \\
+        [--refused FP...] [--note TEXT]
+    deploy/sign-keys sign N.json --key <signer>
+    deploy/sign-keys verify --trust DIR --statements DIR
+    deploy/sign-keys fingerprint PEM
+
+A gateway trusts a set of keys: release keys, which sign release manifests, and root keys,
+which sign only key statements. A key statement (`<N>.json`, format `nodescale-release-keys/1`)
+names the next set: its release keys (1 to 4), its root keys (1 to 5), how many root keys must
+sign the statement after it (`threshold`), fingerprints never to trust (`refused`), and a note
+for the operator. Its signatures sit beside it in `<N>.json.sigs`, one line per signature:
+`<fingerprint> <base64 of a DER ECDSA P-256 signature over the SHA-256 of <N>.json's bytes>`.
+
+A gateway holding the set of version V accepts statement V+1, and only it, when at least its
+threshold of distinct root keys it holds signed it; a statement that changes the root keys or
+the threshold needs the new threshold of its own root keys as well, so the old roots and the
+new roots both sign a root change. A line from a key the gateway does not hold is ignored, and
+so is a line whose signature fails. A statement that names a refused key as a release or root
+key, or holds a private key, is invalid. Statements apply in order, V+1, V+2, ..., until the
+next number is missing, at most 64 per run; one invalid statement refuses them all.
+`nodescale-gateway update keys` applies them on a gateway by these same rules.
+
+new writes a statement from public key files; it refuses a private key, a key on
+firmware/python/tools/signing-denylist.txt (keys whose private half is public) and a file that
+already exists. sign signs one through the same swappable signer as sign-release
+(firmware/python/tools/sign.py's make_signer: a key file, `local:<path>`, `gcpkms:<key
+version>`), checks the signature with the signer's public key, and writes its line to
+`<N>.json.sigs`, replacing that key's earlier line; it refuses a denylisted key and a key the
+statement refuses. verify walks the chain in a statements folder from a trust folder laid out
+like a gateway's (`release/*.pub.pem`, `root/*.pub.pem`, `threshold`, `refused.txt`,
+`version`) or like deploy/keys/ (version 0, as there is no `version` file), and prints the
+final set. fingerprint prints a key's fingerprint: the SHA-256 of its DER
+SubjectPublicKeyInfo, in lowercase hex.
+
+Exits 0 on success, 1 on a failure or an invalid statement (the reason on stderr), 2 on a usage
+error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import binascii
+import hashlib
+import json
+import os
+import re
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "firmware" / "python" / "tools"))
+from cryptography.exceptions import InvalidSignature  # noqa: E402
+from cryptography.hazmat.primitives import hashes, serialization  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
+from sign import SignError, denylist, fingerprint, make_signer, public_der  # noqa: E402
+
+FORMAT = "nodescale-release-keys/1"
+MAX_RELEASE_KEYS = 4
+MAX_ROOT_KEYS = 5
+MAX_STEPS = 64
+UNCOMPRESSED_P256_DER = 91  # bytes of a P-256 SubjectPublicKeyInfo with an uncompressed point
+FINGERPRINT = re.compile(r"[0-9a-f]{64}")
+PRIVATE_PEM = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+
+
+class StatementError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- keys
+
+
+def load_public_pem(pem: str, what: str) -> ec.EllipticCurvePublicKey:
+    """One P-256 public key from PEM text; a private key, two keys or another curve refuse."""
+    if "PRIVATE KEY" in pem:
+        raise StatementError(f"{what} holds a private key")
+    if pem.count("-----BEGIN ") != 1 or "-----BEGIN PUBLIC KEY-----" not in pem:
+        raise StatementError(f"{what} is not one PEM public key")
+    try:
+        key = serialization.load_pem_public_key(pem.encode())
+    except (ValueError, UnicodeEncodeError) as e:
+        raise StatementError(f"{what} is not a readable public key: {e}") from None
+    if not isinstance(key, ec.EllipticCurvePublicKey) or not isinstance(key.curve, ec.SECP256R1):
+        raise StatementError(f"{what} is not an ECDSA P-256 public key")
+    if pem_der(pem) != public_der(key):
+        # OpenSSL keeps a compressed point compressed, so the shell would fingerprint the same key
+        # differently: only the one 91-byte uncompressed encoding names a key the same in both.
+        raise StatementError(
+            f"{what} is not an uncompressed P-256 public key (its DER SubjectPublicKeyInfo must be "
+            f"the {UNCOMPRESSED_P256_DER} bytes of the uncompressed form; a compressed point is refused)"
+        )
+    return key
+
+
+def pem_der(pem: str) -> bytes:
+    """The DER bytes the PEM block itself holds, as written (not as re-encoded)."""
+    m = re.search(r"-----BEGIN PUBLIC KEY-----(.*?)-----END PUBLIC KEY-----", pem, re.S)
+    try:
+        return base64.b64decode("".join(m.group(1).split()), validate=True) if m else b""
+    except (binascii.Error, ValueError):
+        return b""
+
+
+def pem_of(key: ec.EllipticCurvePublicKey) -> str:
+    return key.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+
+
+def read_key_file(path: Path) -> ec.EllipticCurvePublicKey:
+    try:
+        text = path.read_text()
+    except (OSError, UnicodeDecodeError) as e:
+        raise StatementError(f"cannot read {path}: {e}") from None
+    if "PRIVATE KEY" in text:
+        raise StatementError(f"{path} holds a private key: give the public key (<name>.pub.pem)")
+    return load_public_pem(text, str(path))
+
+
+def read_fingerprints(text: str) -> set[str]:
+    """Fingerprints from a refused list: the first word of each line, "#" lines and blanks skipped."""
+    out = set()
+    for n, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        fp = line.split()[0]
+        if not FINGERPRINT.fullmatch(fp):
+            raise StatementError(f"refused list line {n}: '{fp}' is not a fingerprint (64 lowercase hex)")
+        out.add(fp)
+    return out
+
+
+# ---------------------------------------------------------------- trust sets
+
+
+@dataclass
+class TrustSet:
+    version: int
+    release: dict[str, ec.EllipticCurvePublicKey]  # fingerprint to key
+    root: dict[str, ec.EllipticCurvePublicKey]
+    threshold: int
+    refused: set[str] = field(default_factory=set)
+
+    def describe(self) -> list[str]:
+        lines = [f"version {self.version}", f"threshold {self.threshold}"]
+        lines += [f"release {fp}" for fp in sorted(self.release)]
+        lines += [f"root {fp}" for fp in sorted(self.root)]
+        lines.append(f"refused {len(self.refused)}")
+        return lines
+
+
+def _key_folder(folder: Path) -> dict[str, ec.EllipticCurvePublicKey]:
+    keys = {}
+    if folder.is_dir():
+        for path in sorted(folder.glob("*.pub.pem")):
+            key = read_key_file(path)
+            keys[fingerprint(key)] = key
+    return keys
+
+
+def _integer(text: str, what: str) -> int:
+    text = text.strip()
+    if not re.fullmatch(r"[0-9]+", text):
+        raise StatementError(f"{what} is not a whole number: '{text}'")
+    return int(text)
+
+
+def load_trust(folder: Path) -> TrustSet:
+    """The trust set in `folder`: a gateway's trust folder, or deploy/keys/ (version 0)."""
+    if not folder.is_dir():
+        raise StatementError(f"no trust folder at {folder}")
+    try:
+        threshold = _integer((folder / "threshold").read_text(), f"{folder}/threshold")
+    except OSError as e:
+        raise StatementError(f"cannot read the threshold: {e}") from None
+    if threshold < 1:
+        # A held threshold of 0 would let a statement signed by no held root replace the roots.
+        raise StatementError(f"{folder}/threshold is {threshold}: it must be at least 1")
+    version_file = folder / "version"
+    version = _integer(version_file.read_text(), str(version_file)) if version_file.exists() else 0
+    refused_file = folder / "refused.txt"
+    refused = read_fingerprints(refused_file.read_text()) if refused_file.exists() else set()
+    return TrustSet(version, _key_folder(folder / "release"), _key_folder(folder / "root"), threshold, refused)
+
+
+# ---------------------------------------------------------------- statements
+
+
+@dataclass
+class Statement:
+    version: int
+    release: dict[str, ec.EllipticCurvePublicKey]
+    root: dict[str, ec.EllipticCurvePublicKey]
+    threshold: int
+    refused: set[str]
+    note: str
+
+
+def _whole(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _whole_number_text(data: bytes, name: str) -> bool:
+    """With JSON's white space taken out, the text has "<name>": and each time it is followed by
+    digits alone: the rule nodescale-gateway applies, as jq reads 2.0 and 2e0 as 2."""
+    flat = re.sub(rb"[ \t\r\n]", b"", data)
+    found = re.findall(b'"' + name.encode() + rb'":([^,}]*)', flat)
+    return bool(found) and all(re.fullmatch(rb"[0-9]+", f) for f in found)
+
+
+def _keys(doc: dict, name: str, most: int) -> dict[str, ec.EllipticCurvePublicKey]:
+    pems = doc.get(name)
+    if not isinstance(pems, list) or not 1 <= len(pems) <= most:
+        raise StatementError(f"{name} must list 1 to {most} PEM public keys")
+    keys = {}
+    for i, pem in enumerate(pems):
+        if not isinstance(pem, str):
+            raise StatementError(f"{name}[{i}] is not a PEM string")
+        key = load_public_pem(pem, f"{name}[{i}]")
+        fp = fingerprint(key)
+        if fp in keys:
+            raise StatementError(f"{name} lists the key {fp[:16]} twice")
+        keys[fp] = key
+    return keys
+
+
+def parse_statement(data: bytes, held_refused: set[str] = frozenset()) -> Statement:
+    """A statement's fields, checked by rule: everything but its version's place in the chain
+    and its signatures. A key in `held_refused` or the statement's own refused list refuses it."""
+    if PRIVATE_PEM.search(data.decode("utf-8", "replace")):
+        raise StatementError("the statement holds a private key")
+    try:
+        doc = json.loads(data)
+    except (ValueError, UnicodeDecodeError) as e:
+        raise StatementError(f"not JSON: {e}") from None
+    if not isinstance(doc, dict):
+        raise StatementError("not a JSON object")
+    if doc.get("format") != FORMAT:
+        raise StatementError(f"format is not {FORMAT}")
+    version = doc.get("version")
+    if not _whole(version) or version < 1:
+        raise StatementError("version must be a whole number, 1 or more")
+    release = _keys(doc, "release_keys", MAX_RELEASE_KEYS)
+    root = _keys(doc, "root_keys", MAX_ROOT_KEYS)
+    threshold = doc.get("threshold")
+    if not _whole(threshold) or not 1 <= threshold <= len(root):
+        raise StatementError(f"threshold must be a whole number from 1 to {len(root)} (the root keys)")
+    if not (_whole_number_text(data, "version") and _whole_number_text(data, "threshold")):
+        raise StatementError("its version and threshold must be written as whole numbers in digits (not 2.0 or 2e0)")
+    refused_list = doc.get("refused", [])
+    if not isinstance(refused_list, list) or not all(
+        isinstance(fp, str) and FINGERPRINT.fullmatch(fp) for fp in refused_list
+    ):
+        raise StatementError("refused must list fingerprints (64 lowercase hex)")
+    refused = set(refused_list)
+    note = doc.get("note", "")
+    if not isinstance(note, str):
+        raise StatementError("note must be text")
+    for role, keys in (("release", release), ("root", root)):
+        for fp in keys:
+            if fp in refused or fp in held_refused:
+                raise StatementError(f"the {role} key {fp[:16]} is refused")
+    return Statement(version, release, root, threshold, refused, note)
+
+
+def read_sigs(text: str) -> list[tuple[str, bytes]]:
+    """(fingerprint, DER signature) per line; blanks, "#" lines and lines that do not parse are
+    skipped (a skipped line signs nothing)."""
+    out = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) != 2:
+            continue
+        try:
+            out.append((parts[0].lower(), base64.b64decode(parts[1], validate=True)))
+        except (binascii.Error, ValueError):
+            continue
+    return out
+
+
+def signed_by(keys: dict[str, ec.EllipticCurvePublicKey], data: bytes, sigs: list[tuple[str, bytes]]) -> set[str]:
+    """The fingerprints in `keys` with a line whose signature over `data` verifies."""
+    out = set()
+    for fp, der in sigs:
+        key = keys.get(fp)
+        if key is None or fp in out:
+            continue
+        try:
+            key.verify(der, data, ec.ECDSA(hashes.SHA256()))
+        except InvalidSignature:
+            continue
+        out.add(fp)
+    return out
+
+
+def check_statement(held: TrustSet, data: bytes, sigs_text: str) -> tuple[Statement, TrustSet, str]:
+    """The statement checked against the held set; returns it, the set it makes, and who signed."""
+    st = parse_statement(data, held.refused)
+    if st.version != held.version + 1:
+        raise StatementError(f"version {st.version} does not follow the held version {held.version}")
+    sigs = read_sigs(sigs_text)
+    held_roots = {fp: k for fp, k in held.root.items() if fp not in held.refused}
+    old = signed_by(held_roots, data, sigs)
+    if len(old) < held.threshold:
+        raise StatementError(f"{len(old)} of the held root keys signed it; {held.threshold} must")
+    said = f"{len(old)} held root key(s) signed"
+    if set(st.root) != set(held.root) or st.threshold != held.threshold:
+        new = signed_by(st.root, data, sigs)
+        if len(new) < st.threshold:
+            raise StatementError(
+                f"it changes the root keys or the threshold, and {len(new)} of its own root keys "
+                f"signed it; {st.threshold} must"
+            )
+        said += f", {len(new)} of its own root keys signed"
+    made = TrustSet(st.version, dict(st.release), dict(st.root), st.threshold, held.refused | st.refused)
+    return st, made, said
+
+
+def walk_chain(held: TrustSet, statements: Path, log=print) -> TrustSet:
+    """Apply statements held.version+1, +2, ... from `statements` until one is missing, at most
+    MAX_STEPS. An invalid one raises StatementError, naming its number."""
+    current = held
+    for _ in range(MAX_STEPS):
+        n = current.version + 1
+        path = statements / f"{n}.json"
+        if not path.is_file():
+            break
+        sigs = path.with_name(path.name + ".sigs")
+        try:
+            data = path.read_bytes()
+            sigs_text = sigs.read_text() if sigs.exists() else ""
+        except (OSError, UnicodeDecodeError) as e:
+            raise StatementError(f"statement {n}: cannot read it: {e}") from None
+        try:
+            st, current, said = check_statement(current, data, sigs_text)
+        except StatementError as e:
+            raise StatementError(f"statement {n}: {e}") from None
+        log(f"sign-keys: statement {n} valid ({said})" + (f": {st.note}" if st.note else ""))
+    return current
+
+
+# ---------------------------------------------------------------- new and sign
+
+
+def new_statement(out: Path, version: int, release: list[Path], root: list[Path], threshold: int,
+                  refused: list[str], note: str) -> bytes:  # fmt: skip
+    if out.exists():
+        raise StatementError(f"{out} already exists: a statement is never rewritten once made")
+    denied = denylist()
+    for path in [*release, *root]:
+        fp = fingerprint(read_key_file(path))
+        if fp in denied:
+            raise StatementError(f"{path} ({fp[:16]}) is on the signing denylist: {denied[fp]}")
+    doc = {
+        "format": FORMAT,
+        "version": version,
+        "release_keys": [pem_of(read_key_file(p)) for p in release],
+        "root_keys": [pem_of(read_key_file(p)) for p in root],
+        "threshold": threshold,
+        "refused": [fp.lower() for fp in refused],
+        "note": note,
+    }
+    data = (json.dumps(doc, indent=2) + "\n").encode()
+    parse_statement(data)
+    out.write_bytes(data)
+    return data
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def sign_statement(path: Path, key: str) -> str:
+    """Sign the statement at `path`; writes its line to <path>.sigs and returns the fingerprint."""
+    try:
+        data = path.read_bytes()
+    except OSError as e:
+        raise StatementError(f"cannot read {path}: {e}") from None
+    st = parse_statement(data)
+    signer = make_signer(key)
+    fp = fingerprint(signer.public_key())
+    denied = denylist()
+    if fp in denied:
+        raise StatementError(f"the key {fp[:16]} is on the signing denylist: {denied[fp]}")
+    if fp in st.refused:
+        raise StatementError(f"the statement refuses the key {fp[:16]}")
+    signature = signer.sign_digest(hashlib.sha256(data).digest())
+    try:
+        signer.public_key().verify(signature, data, ec.ECDSA(hashes.SHA256()))
+    except InvalidSignature:
+        raise StatementError("the signer's signature does not verify with its own public key") from None
+    sigs = path.with_name(path.name + ".sigs")
+    lines = sigs.read_text().splitlines() if sigs.exists() else []
+    kept = [ln for ln in lines if not (ln.split() and ln.split()[0].lower() == fp)]
+    kept.append(f"{fp} {base64.b64encode(signature).decode()}")
+    _write_atomic(sigs, "\n".join(kept) + "\n")
+    return fp
+
+
+# ---------------------------------------------------------------- command line
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="sign-keys", description="Make, sign and check key statements.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    n = sub.add_parser("new", help="write a key statement from public key files")
+    n.add_argument("--out", required=True, type=Path, help="the statement to write (<N>.json)")
+    n.add_argument("--version", required=True, type=int)
+    n.add_argument("--release", required=True, nargs="+", type=Path, help="release public keys (1 to 4)")
+    n.add_argument("--root", required=True, nargs="+", type=Path, help="root public keys (1 to 5)")
+    n.add_argument("--threshold", required=True, type=int)
+    n.add_argument("--refused", nargs="*", default=[], help="fingerprints never to trust")
+    n.add_argument("--note", default="", help="text shown to the operator")
+    s = sub.add_parser("sign", help="sign a statement, writing its line to <N>.json.sigs")
+    s.add_argument("statement", type=Path)
+    s.add_argument("--key", required=True,
+                   help="the signer: a private key's path, local:<path>, or gcpkms:<Cloud KMS key version>")  # fmt: skip
+    v = sub.add_parser("verify", help="walk a statement chain from a trust set and print the result")
+    v.add_argument("--trust", required=True, type=Path)
+    v.add_argument("--statements", required=True, type=Path)
+    f = sub.add_parser("fingerprint", help="print a public key's fingerprint")
+    f.add_argument("key", type=Path)
+    args = ap.parse_args(argv)
+
+    try:
+        if args.cmd == "new":
+            new_statement(args.out, args.version, args.release, args.root, args.threshold, args.refused, args.note)
+            print(f"sign-keys: {args.out} (version {args.version}); sign it with sign-keys sign")
+        elif args.cmd == "sign":
+            fp = sign_statement(args.statement, args.key)
+            print(f"sign-keys: {args.statement}.sigs (key {fp})")
+        elif args.cmd == "verify":
+            held = load_trust(args.trust)
+            final = walk_chain(held, args.statements)
+            for line in final.describe():
+                print(line)
+        else:
+            key = read_key_file(args.key)
+            fp = fingerprint(key)
+            why = denylist().get(fp)
+            print(fp + (f"  denylisted: {why}" if why else ""))
+    except (StatementError, SignError) as e:
+        print(f"sign-keys: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

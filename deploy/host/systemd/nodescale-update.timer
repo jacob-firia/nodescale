@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Once a day, nodescale-update.service: a check of the release update.conf's UPDATE_MANIFEST_URL
+# names, applied only when UPDATE_AUTO_APPLY is on. Persistent: a day the gateway was off is
+# caught up at boot. The random delay spreads a fleet's pulls across an hour.
+[Unit]
+Description=Daily gateway update check
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

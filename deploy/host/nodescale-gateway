@@ -1,0 +1,1559 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# nodescale-gateway — the gateway host's command.
+#
+#   nodescale-gateway update check   [--manifest URL | --bundle DIR]
+#   nodescale-gateway update apply   [--manifest URL | --bundle DIR] [--service NAME]...
+#                                   [--restore-from JOB]
+#   nodescale-gateway update status  [JOB]
+#   nodescale-gateway update recover
+#   nodescale-gateway update scheduled
+#   nodescale-gateway update trust   <public-key.pem>
+#   nodescale-gateway update keys    [--from DIR | --bundle DIR | --manifest URL]
+#   nodescale-gateway status
+#   nodescale-gateway logs [SERVICE]... [--follow] [--since TIME] [--tail N]
+#   nodescale-gateway setup-code [status]
+#
+# status    the gateway at a glance: each service the compose files run, with its container's
+#           state and health; whether the console answers /api/health through caddy; the
+#           gateway-server image's version; the trusted release keys' fingerprints; and the
+#           newest update job. Exit 0 when every service is running (and healthy, where it has
+#           a healthcheck) and the console answers, else 1.
+# logs      the services' logs, every service's or the ones named (docker compose logs);
+#           --follow, --since and --tail pass through, and --tail is 200 unless given.
+# setup-code
+#           prints a new one-time setup code (gw-setup-code new, in the gateway-server
+#           container), which replaces any earlier one. While the gateway has no owner, the code
+#           claims it in the console; with an owner it is a recovery code, which makes the user
+#           named in the console's setup form an owner and ends every session. `setup-code
+#           status` says whether the gateway has an owner and whether a code waits to be used.
+#
+# update moves the gateway's services to a release, one service at a time, with no hosted
+# service involved. A release is a manifest: a version and, for each image, a digest. It is
+# signed: a detached ECDSA P-256 signature over the manifest's bytes (manifest.json.sig beside
+# a bundle's manifest, <URL>.sig beside a URL), which must verify with a trusted release key.
+# An unsigned, changed or other-key manifest is refused before anything is read from it or
+# pulled. No option skips the check.
+#
+# Which keys are trusted:
+#   - an owner key (UPDATE_TRUSTED_KEY in update.conf, default NODESCALE_DIR/release-key.pub.pem,
+#     which `update trust` and install.sh --release-key write): when it is there, it is the only
+#     trusted key, and key statements are not applied;
+#   - else the project trust set in NODESCALE_DIR/trust/ (install.sh copies it from the
+#     repository's deploy/keys/): release/*.pub.pem are the release keys, any of which may sign
+#     a release; root/*.pub.pem the root keys, which sign only key statements; threshold, how
+#     many root keys a statement needs; refused.txt, fingerprints never trusted; version;
+#   - with neither, or a trust set with no release key, every update is refused.
+#
+# A key statement (release-keys/<N>.json, "nodescale-release-keys/1", with <N>.json.sigs) is
+# the next version of the trust set, signed by at least `threshold` of the root keys held now
+# (and, when it changes the root keys or the threshold, by its own new threshold of its new
+# root keys too). check and apply read the statements beside the release (DIR/release-keys/ of
+# a bundle; release-keys/ beside a manifest's URL) and apply them, in order, before they check
+# the manifest's signature, so a release signed by a newly added key verifies. A statement that
+# is there but not valid refuses the update (bad_key_statement) and changes nothing.
+#
+#   --manifest URL  a release manifest ("gateway-release/1", which build-images.sh --push
+#                   --manifest writes) at an https:// or file:// URL; its images are pulled
+#                   by digest. Default: UPDATE_MANIFEST_URL in update.conf.
+#   --bundle DIR    a release bundle ("gateway-release-bundle/1", build-images.sh --bundle):
+#                   DIR/manifest.json and DIR/images.tar, loaded with no network at all.
+#   --service NAME  update only this service (repeatable). Default: every service the release
+#                   names that runs on this gateway.
+#   --restore-from JOB
+#                   install an older gateway-server image: restore the database backup job JOB
+#                   took, which must be at that image's migration head.
+#
+# check     says which services the release would change, and changes nothing but the trust
+#           set (the key statements beside the release).
+# apply     for each service: preflight (free disk, no drift between the compose files and
+#           the running containers), fetch the image, check its migrations against the
+#           database and back the database up (gateway-server), pin the image in .env
+#           (<SVC>_IMAGE), check with a dry run that exactly that one container would change,
+#           recreate it, and wait for its healthcheck. On a failure after the pin, .env is put
+#           back byte for byte, the previous image is started again, and the database is
+#           restored if the new image migrated it. It stops at the first service that fails.
+# status    the newest job's record, or job JOB's, with whether its process is alive.
+# recover   finishes or rolls back a job a shutdown or a kill interrupted; run at boot.
+# scheduled what the daily timer runs: check, then apply only when UPDATE_AUTO_APPLY is on.
+# trust     makes <public-key.pem> (an ECDSA P-256 public key, PEM, its point uncompressed) the
+#           owner key, the only trusted release key, replacing any other, and prints its
+#           fingerprint (the SHA-256 of its DER encoding). It refuses a key on the trust set's
+#           refused list, and a compressed key, which OpenSSL would fingerprint differently.
+# keys      prints the trust set: which keys are trusted (owner key, project trust set, or
+#           none), its version and threshold, each release and root key's fingerprint, and how
+#           many keys are refused. With --from DIR (statements in DIR/statements/, as in the
+#           repository's deploy/keys), --bundle DIR (DIR/release-keys/) or --manifest URL
+#           (release-keys/ beside it), it applies the statements there, in order, all or none,
+#           and prints what changed. Exit 0 also when there is nothing to apply.
+#
+# It never touches a mesh-forming service (wisun-br, its container wsbrd, openthread):
+# replacing one re-forms the mesh, which every node then has to find again. Those move with
+# their radio, by hand.
+#
+# Files, in NODESCALE_DIR (default /opt/nodescale): compose.yml and .env (as compose runs them;
+# COMPOSE_FILE and COMPOSE_PROFILES in .env are honoured), update.conf (this command's own
+# settings, kept out of .env because gateway-server reads all of .env), trust/ (the project
+# trust set, replaced whole by a rename), and updates/: one folder per job (state.json, job.log,
+# env.bak, db.bak) and history.jsonl, every state any job passed through.
+#
+# update.conf:
+#   UPDATE_MANIFEST_URL=   where scheduled and a bare check or apply read the release
+#   UPDATE_AUTO_APPLY=     true: scheduled applies what it finds; anything else: it only checks
+#   UPDATE_TRUSTED_KEY=    the owner key's public half (default NODESCALE_DIR/release-key.pub.pem)
+#
+# Exit codes: 0 done (or nothing to do), 1 a job failed (and was rolled back where it had
+# started), 2 a usage error, 3 refused before any change, 4 no such job.
+#
+# Needs bash, docker with compose v2, jq, curl and openssl. Tunables (environment): UPDATE_MIN_FREE_MB
+# (1024), UPDATE_VERIFY_TIMEOUT_S (420), UPDATE_POLL_S (5), UPDATE_STEADY_S (30),
+# UPDATE_UP_TIMEOUT_S (300), UPDATE_PULL_TIMEOUT_S (900); UPDATE_HELPER_LABELS adds labels
+# (--label K=V ...) to its throwaway helper containers.
+set -uo pipefail
+
+PROG="nodescale-gateway"
+DIR="${NODESCALE_DIR:-/opt/nodescale}"
+STATE_ROOT="$DIR/updates"
+CONF="$DIR/update.conf"
+MIN_FREE_MB="${UPDATE_MIN_FREE_MB:-1024}"
+VERIFY_TIMEOUT_S="${UPDATE_VERIFY_TIMEOUT_S:-420}"
+POLL_S="${UPDATE_POLL_S:-5}"
+STEADY_S="${UPDATE_STEADY_S:-30}"
+UP_TIMEOUT_S="${UPDATE_UP_TIMEOUT_S:-300}"
+PULL_TIMEOUT_S="${UPDATE_PULL_TIMEOUT_S:-900}"
+
+# The labels of the throwaway containers that read the database and an image's migrations:
+# nodescale-update-helper=1, and UPDATE_HELPER_LABELS (e.g. a test run's own, for its cleanup).
+read -r -a HELPER_LABELS <<< "--label nodescale-update-helper=1 ${UPDATE_HELPER_LABELS:-}"
+
+# .env decides what compose runs. The caller's environment would win over it in compose's
+# interpolation, so drop every variable that could.
+for _v in $(compgen -e); do
+    case "$_v" in COMPOSE_* | REGISTRY | *_IMAGE | *_DIGEST | *_TAG) unset "$_v" ;; esac
+done
+unset _v
+
+usage() { sed -n '2,/^set -uo/{/^set -uo/d;s/^# \{0,1\}//;p;}' "$0" >&2; exit 2; }
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+say() { echo "$PROG: $*" >&2; }
+refuse() { say "refused ($1): $2"; exit 3; } # before any job or change
+is_uint() { [[ "$1" =~ ^[0-9]+$ ]]; }
+file_mode() { stat -c '%a' "$1" 2> /dev/null || stat -f '%Lp' "$1"; }
+file_gid() { stat -c '%g' "$1" 2> /dev/null || stat -f '%g' "$1"; }
+boot_id() {
+    [ -z "${NODESCALE_BOOT_ID:-}" ] || { echo "$NODESCALE_BOOT_ID"; return; }
+    cat /proc/sys/kernel/random/boot_id 2> /dev/null && return
+    sysctl -n kern.boottime 2> /dev/null | sed -E 's/.*sec = ([0-9]+).*/\1/'
+}
+pid_alive() { [ -n "$1" ] && ps -p "$1" > /dev/null 2>&1; }
+# set_job_pid: JOB_PID = this (sub)shell's own pid ($$ is the top shell's even in a subshell).
+# Not a function called through $(...): that would be the pid of the $(...)'s own subshell.
+# Bash 3.2 has no BASHPID; there the $(...) execs sh, whose parent is this shell.
+set_job_pid() {
+    if [ -n "${BASHPID:-}" ]; then JOB_PID="$BASHPID"; else JOB_PID="$(exec sh -c 'echo "$PPID"')"; fi
+}
+
+# with_timeout <seconds> <command...>: coreutils timeout where it is, else a watchdog. Give it a
+# program, never a shell function: coreutils timeout execs its argument (it cannot see this
+# script's functions), so a function name fails there as "No such file or directory".
+with_timeout() {
+    local secs="$1" pid guard rc
+    shift
+    if [ "$(type -t "$1")" != file ]; then
+        say "with_timeout: $1 is not a program"
+        return 126
+    fi
+    if command -v timeout > /dev/null 2>&1; then timeout "$secs" "$@"; return; fi
+    "$@" &
+    pid=$!
+    # A watchdog that ends within a second of the command, and holds none of its output:
+    # an orphaned sleep on a $(...) pipe would keep the caller waiting for the whole timeout.
+    (
+        t=0
+        while [ "$t" -lt "$secs" ]; do
+            sleep 1
+            kill -0 "$pid" 2> /dev/null || exit 0
+            t=$((t + 1))
+        done
+        kill -TERM "$pid" 2> /dev/null
+    ) < /dev/null > /dev/null 2>&1 &
+    guard=$!
+    wait "$pid"
+    rc=$?
+    kill "$guard" 2> /dev/null # it holds no pipe, so it need not be waited for
+    return "$rc"
+}
+
+# conf <NAME>: a setting from update.conf (the last line wins; quotes stripped).
+conf() {
+    [ -f "$CONF" ] || return 0
+    sed -n "s/^$1=//p" "$CONF" | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
+}
+
+# From DIR: compose resolves a relative COMPOSE_FILE in .env against the working directory,
+# not --project-directory, and a timer runs this from /.
+compose() { (cd "$DIR" && docker compose --ansi never --project-directory "$DIR" "$@"); }
+config_json() { compose config --format json; }
+container_name() { jq -r --arg s "$2" '.services[$s].container_name // "\(.name)-\($s)-1"' <<< "$1"; }
+service_image() { jq -r --arg s "$2" '.services[$s].image // empty' <<< "$1"; }
+
+# ---- Services -------------------------------------------------------------------------------
+
+# Replacing one of these re-forms the mesh: never updated here. Matched on the service, its
+# container and its image name.
+is_mesh() { case "$1" in wisun-br | wsbrd | openthread) return 0 ;; *) return 1 ;; esac; }
+
+# pin_vars <service>: the .env variables compose.yml builds its image from: "<IMAGE> <DIGEST>".
+pin_vars() {
+    case "$1" in
+        gateway-server) echo "GATEWAY_SERVER_IMAGE GATEWAY_SERVER_DIGEST" ;;
+        caddy) echo "CADDY_IMAGE CADDY_DIGEST" ;;
+        tftpd-hpa) echo "TFTPD_IMAGE TFTPD_HPA_DIGEST" ;;
+        agent-host) echo "AGENT_HOST_IMAGE AGENT_HOST_DIGEST" ;;
+        *) return 1 ;;
+    esac
+}
+
+# repo_of <ref>: the reference without its tag or digest (a registry port is not a tag).
+repo_of() {
+    local r="${1%%@*}"
+    case "${r##*/}" in *:*) echo "${r%:*}" ;; *) echo "$r" ;; esac
+}
+
+host_arch() {
+    case "$(docker info --format '{{.Architecture}}' 2> /dev/null)" in
+        x86_64 | amd64) echo amd64 ;;
+        aarch64 | arm64) echo arm64 ;;
+        *) echo unknown ;;
+    esac
+}
+
+# ---- The release ----------------------------------------------------------------------------
+
+trusted_key() { local k; k="$(conf UPDATE_TRUSTED_KEY)"; echo "${k:-$DIR/release-key.pub.pem}"; }
+
+# The DER SubjectPublicKeyInfo of a P-256 key with an uncompressed point starts with these 27
+# bytes, and is 91 bytes long.
+P256_SPKI_HEAD=3059301306072a8648ce3d020106082a8648ce3d03010703420004
+
+# key_fingerprint <public-key.pem>: the SHA-256 of the key's DER encoding (SubjectPublicKeyInfo),
+# the fingerprint the signing tool prints for the same key. Only for a P-256 key whose PEM holds
+# the uncompressed point (exactly those 91 bytes, as openssl writes them back): OpenSSL keeps a
+# compressed point compressed, so one key would have two fingerprints, the signing tool's and a
+# second. Prints nothing and fails for any other key.
+key_fingerprint() {
+    local der written
+    der="$(openssl pkey -pubin -in "$1" -outform DER 2> /dev/null | od -An -v -tx1 | tr -d ' \n')"
+    written="$(sed -n '/-----BEGIN PUBLIC KEY-----/,/-----END PUBLIC KEY-----/{/-----/d;p;}' "$1" 2> /dev/null \
+        | tr -d ' \t\r\n' | openssl base64 -d -A 2> /dev/null | od -An -v -tx1 | tr -d ' \n')"
+    [ "${#der}" = 182 ] && [ "${der:0:54}" = "$P256_SPKI_HEAD" ] && [ "$written" = "$der" ] || return 1
+    openssl pkey -pubin -in "$1" -outform DER 2> /dev/null | openssl dgst -sha256 -r | cut -d' ' -f1
+}
+NOT_UNCOMPRESSED="not an uncompressed ECDSA P-256 public key in PEM (its DER SubjectPublicKeyInfo must be the 91 bytes of the uncompressed point; a compressed key is refused, as it has a second fingerprint; 'openssl ec -pubin -in KEY -conv_form uncompressed' writes the same key uncompressed)"
+
+# ---- The trust set and key statements -------------------------------------------------------
+
+TRUST="$DIR/trust"
+KS_MAX_STEPS=64
+
+is_fp() { [[ "$1" =~ ^[0-9a-f]{64}$ ]]; }
+
+# pub_key_ok <file>: one PEM block, an uncompressed ECDSA P-256 public key (key_fingerprint),
+# and no private key anywhere.
+pub_key_ok() {
+    [ -f "$1" ] && ! grep -q "PRIVATE KEY" "$1" || return 1
+    [ "$(grep -c -e '-----BEGIN ' "$1")" = 1 ] && grep -q -e '-----BEGIN PUBLIC KEY-----' "$1" || return 1
+    key_fingerprint "$1" > /dev/null
+}
+
+# refused_fps <refused.txt>: the fingerprints it lists, one per line, in lowercase: the first
+# word of each line that is not blank and does not start with "#" (a reason may follow the
+# fingerprint). An entry in capitals refuses its key all the same.
+refused_fps() {
+    [ -f "$1" ] || return 0
+    awk '$1 !~ /^#/ && NF { print $1 }' "$1" | tr 'A-F' 'a-f' | grep -E '^[0-9a-f]{64}$'
+    return 0
+}
+# refused_ok <refused.txt>: every such word is a fingerprint (64 lowercase hex).
+refused_ok() {
+    [ -f "$1" ] || return 0
+    ! awk '$1 !~ /^#/ && NF { print $1 }' "$1" | grep -qvE '^[0-9a-f]{64}$'
+}
+
+# set_value <set> <version|threshold>: the file's one line; a version is 0 when the file is
+# missing (the repository's deploy/keys has none: it is version 0).
+set_value() {
+    local v=""
+    [ ! -f "$1/$2" ] || v="$(head -n 1 "$1/$2" | tr -d '[:space:]')"
+    [ -n "$v" ] || [ "$2" != version ] || v=0
+    echo "$v"
+}
+
+# set_keys <set> <release|root> [all]: "<fingerprint> <file>" for each key the set holds,
+# without a file that is not a P-256 public key, and without a refused key unless "all".
+set_keys() {
+    local f fp refused=""
+    [ "${3:-}" = all ] || refused="$(refused_fps "$1/refused.txt")"
+    for f in "$1/$2"/*.pub.pem; do
+        pub_key_ok "$f" || continue
+        fp="$(key_fingerprint "$f")"
+        is_fp "$fp" || continue
+        [ -n "$refused" ] && grep -qxF "$fp" <<< "$refused" && continue
+        echo "$fp $f"
+    done
+    return 0
+}
+
+# trust_mode: owner (an owner key), project (a trust set) or none.
+trust_mode() {
+    if [ -f "$(trusted_key)" ]; then echo owner; elif [ -d "$TRUST" ]; then echo project; else echo none; fi
+}
+
+# count_signers <statement> <sigs> <keys>: how many distinct keys of <keys> ("<fp> <file>" lines)
+# have a line in <sigs> whose signature over the statement's bytes verifies. A line from a key
+# not in <keys>, or whose signature does not verify, counts for nothing.
+count_signers() {
+    local line lfp b64 rest file n=0 seen=" " sig
+    [ -f "$2" ] || { echo 0; return; }
+    sig="$(mktemp "${TMPDIR:-/tmp}/nodescale-sig.XXXXXX")" || { echo 0; return; }
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        case "$line" in '' | '#'*) continue ;; esac
+        read -r lfp b64 rest <<< "$line"
+        lfp="$(tr 'A-F' 'a-f' <<< "$lfp")"
+        [ -n "$b64" ] && [ -z "$rest" ] && is_fp "$lfp" || continue
+        [[ "$seen" == *" $lfp "* ]] && continue
+        file="$(awk -v f="$lfp" '$1 == f { print $2; exit }' <<< "$3")"
+        [ -n "$file" ] || continue
+        printf '%s' "$b64" | openssl base64 -d -A > "$sig" 2> /dev/null || continue
+        if [ -s "$sig" ] && openssl dgst -sha256 -verify "$file" -signature "$sig" "$1" > /dev/null 2>&1; then
+            seen="$seen$lfp "
+            n=$((n + 1))
+        fi
+    done < "$2"
+    rm -f "${sig:?}"
+    echo "$n"
+}
+
+# whole_number_text <statement> <field>: with JSON's white space taken out, the statement's text
+# has "<field>": and each time it is followed by digits alone. jq reads 2.0 and 2e0 as 2, and
+# the signing tool refuses them, so both read the text by this same rule.
+whole_number_text() {
+    local m
+    m="$(tr -d ' \t\r\n' < "$1" | grep -oE "\"$2\":[^,}]*")"
+    [ -n "$m" ] && ! grep -qvE "^\"$2\":[0-9]+\$" <<< "$m"
+}
+
+# check_statement <statement> <sigs> <held set> <new set> <scratch>: whether the statement is
+# valid against the held set; if it is, writes the set it makes in <new set>. On a refusal,
+# KS_ERR says why. Never exits.
+check_statement() {
+    local st="$1" sigs="$2" held="$3" out="$4" w="$5"
+    local hv ht want refused kind n i f fp fps new_roots="" held_roots signed t
+    KS_ERR=""
+    hv="$(set_value "$held" version)" ht="$(set_value "$held" threshold)"
+    is_uint "$hv" || { KS_ERR="the held trust set's version is not a number"; return 1; }
+    is_uint "$ht" && [ "$ht" -ge 1 ] || { KS_ERR="the held trust set has no threshold of 1 or more"; return 1; }
+    refused_ok "$held/refused.txt" || { KS_ERR="the held refused list has a line that is not a fingerprint"; return 1; }
+    want=$((hv + 1))
+    mkdir -p "$w" "$out/release" "$out/root" || { KS_ERR="cannot make a temporary folder"; return 1; }
+    ! grep -Eq -e '-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----' "$st" || { KS_ERR="the statement holds a private key"; return 1; }
+    jq -e '
+        type == "object" and .format == "nodescale-release-keys/1"
+        and (.version | type == "number" and . == floor and . >= 1)
+        and (.release_keys | type == "array" and length >= 1 and length <= 4 and all(.[]; type == "string"))
+        and (.root_keys | type == "array" and length >= 1 and length <= 5 and all(.[]; type == "string"))
+        and (.threshold | type == "number" and . == floor and . >= 1)
+        and .threshold <= (.root_keys | length)
+        and ((has("refused") | not)
+             or (.refused | type == "array" and all(.[]; type == "string" and test("^[0-9a-f]{64}$"))))
+        and ((has("note") | not) or (.note | type == "string"))' \
+        "$st" > /dev/null 2>&1 || {
+        KS_ERR="not a nodescale-release-keys/1 statement (format, version, 1 to 4 release keys, 1 to 5 root keys, a threshold from 1 to the number of root keys, refused fingerprints, a note in text)"
+        return 1
+    }
+    if ! { whole_number_text "$st" version && whole_number_text "$st" threshold; }; then
+        KS_ERR="its version and threshold must be written as whole numbers in digits (not 2.0 or 2e0)"
+        return 1
+    fi
+    [ "$(jq -r .version "$st")" = "$want" ] \
+        || { KS_ERR="its version is $(jq -r .version "$st"); the trust set is at $hv, so the next statement is $want"; return 1; }
+    refused="$(refused_fps "$held/refused.txt"; jq -r '.refused[]?' "$st")"
+    for kind in release root; do
+        n="$(jq -r --arg k "${kind}_keys" '.[$k] | length' "$st")"
+        fps=" "
+        for ((i = 0; i < n; i++)); do
+            f="$w/$kind.$i.pem"
+            jq -j --arg k "${kind}_keys" --argjson i "$i" '.[$k][$i]' "$st" > "$f"
+            grep -q "PRIVATE KEY" "$f" && { KS_ERR="${kind}_keys[$i] holds a private key"; return 1; }
+            pub_key_ok "$f" || { KS_ERR="${kind}_keys[$i] is not one PEM public key, or $NOT_UNCOMPRESSED"; return 1; }
+            fp="$(key_fingerprint "$f")"
+            is_fp "$fp" || { KS_ERR="${kind}_keys[$i]: cannot read its fingerprint"; return 1; }
+            grep -qxF "$fp" <<< "$refused" && { KS_ERR="${kind}_keys[$i] ($fp) is a refused key"; return 1; }
+            [[ "$fps" != *" $fp "* ]] || { KS_ERR="${kind}_keys[$i] ($fp) is there twice"; return 1; }
+            fps="$fps$fp "
+            openssl pkey -pubin -in "$f" -out "$out/$kind/$fp.pub.pem" 2> /dev/null \
+                || { KS_ERR="cannot write ${kind}_keys[$i]"; return 1; }
+            [ "$kind" = release ] || new_roots="$new_roots$fp $out/root/$fp.pub.pem"$'\n'
+        done
+    done
+    held_roots="$(set_keys "$held" root)"
+    signed="$(count_signers "$st" "$sigs" "$held_roots")"
+    [ "$signed" -ge "$ht" ] \
+        || { KS_ERR="signed by $signed of the held root keys; it needs $ht"; return 1; }
+    t="$(jq -r .threshold "$st")"
+    # A root change: compared with every root key the held set lists, a refused one included.
+    if [ "$t" != "$ht" ] || [ "$(set_keys "$held" root all | awk 'NF { print $1 }' | sort -u | tr '\n' ' ')" != "$(awk 'NF { print $1 }' <<< "$new_roots" | sort | tr '\n' ' ')" ]; then
+        signed="$(count_signers "$st" "$sigs" "$new_roots")"
+        [ "$signed" -ge "$t" ] \
+            || { KS_ERR="it changes the root keys or the threshold, and is signed by $signed of its new root keys; it needs $t"; return 1; }
+    fi
+    echo "$t" > "$out/threshold"
+    echo "$want" > "$out/version"
+    { [ ! -f "$held/refused.txt" ] || cat "$held/refused.txt"; } > "$out/refused.txt"
+    for fp in $(jq -r '.refused[]?' "$st"); do
+        grep -qxF "$fp" <<< "$(refused_fps "$out/refused.txt")" || echo "$fp" >> "$out/refused.txt"
+    done
+    return 0
+}
+
+# fetch_statement <N> <dest>: <N>.json and <N>.json.sigs from the source (KS_KIND dir or url,
+# KS_BASE) into <dest>. Returns 1 when there is no <N>.json; refuses on any other failure. A
+# missing .sigs is no signatures, which leaves the statement not valid.
+fetch_statement() {
+    local n="$1" d="$2" code rc
+    mkdir -p "$d" || refuse bad_key_statement "cannot make a temporary folder"
+    if [ "$KS_KIND" = dir ]; then
+        [ -f "$KS_BASE/$n.json" ] || return 1
+        cp "$KS_BASE/$n.json" "$d/$n.json" || refuse bad_key_statement "cannot read $KS_BASE/$n.json"
+        [ ! -f "$KS_BASE/$n.json.sigs" ] || cp "$KS_BASE/$n.json.sigs" "$d/$n.json.sigs" \
+            || refuse bad_key_statement "cannot read $KS_BASE/$n.json.sigs"
+        return 0
+    fi
+    code="$(curl -sSL --max-time 60 --proto '=https,file' --proto-redir '=https' -o "$d/$n.json" -w '%{http_code}' "$KS_BASE/$n.json" 2> /dev/null)"
+    rc=$?
+    case "$KS_BASE" in file://*) [ "$rc" != 37 ] || return 1 ;; esac # no such file
+    [ "$code" != 404 ] || return 1
+    [ "$rc" = 0 ] && { [ "$code" = 200 ] || [ "$code" = 000 ]; } \
+        || refuse bad_key_statement "cannot fetch $KS_BASE/$n.json (curl $rc, HTTP $code)"
+    code="$(curl -sSL --max-time 60 --proto '=https,file' --proto-redir '=https' -o "$d/$n.json.sigs.part" -w '%{http_code}' "$KS_BASE/$n.json.sigs" 2> /dev/null)"
+    rc=$?
+    if [ "$rc" = 0 ] && { [ "$code" = 200 ] || [ "$code" = 000 ]; }; then
+        mv "$d/$n.json.sigs.part" "$d/$n.json.sigs"
+    else
+        case "$KS_BASE" in file://*) [ "$rc" = 37 ] ;; *) [ "$code" = 404 ] ;; esac \
+            || refuse bad_key_statement "cannot fetch $KS_BASE/$n.json.sigs (curl $rc, HTTP $code)"
+    fi
+    return 0
+}
+
+# apply_chain <dir|url> <base>: applies the statements at <base>, from the held version + 1 on,
+# each against the set the one before made, at most KS_MAX_STEPS. All or none: the final set is
+# made in a temporary folder and swapped in once. Sets KS_FROM and KS_TO (the versions).
+apply_chain() {
+    KS_KIND="$1" KS_BASE="$2"
+    local cur="$TRUST" n steps=0 note
+    KS_FROM="$(set_value "$TRUST" version)" KS_TO="$KS_FROM"
+    is_uint "$KS_FROM" || refuse bad_key_statement "$TRUST/version is not a number"
+    KS_TMP="$(mktemp -d "${TMPDIR:-/tmp}/nodescale-keys.XXXXXX")" || refuse bad_key_statement "cannot make a temporary folder"
+    n=$((KS_FROM + 1))
+    while [ "$steps" -lt "$KS_MAX_STEPS" ]; do
+        fetch_statement "$n" "$KS_TMP/in.$n" || break
+        check_statement "$KS_TMP/in.$n/$n.json" "$KS_TMP/in.$n/$n.json.sigs" "$cur" "$KS_TMP/set.$n" "$KS_TMP/scratch.$n" \
+            || refuse bad_key_statement "key statement $n.json from $KS_BASE: $KS_ERR. The trust set is unchanged (version $KS_FROM)"
+        note="$(jq -r '.note // empty' "$KS_TMP/in.$n/$n.json" | head -c 400 | tr -d '\000-\010\013-\037')"
+        say "key statement $n: valid${note:+: $note}"
+        cur="$KS_TMP/set.$n"
+        n=$((n + 1)) steps=$((steps + 1))
+    done
+    [ "$steps" -lt "$KS_MAX_STEPS" ] || say "applied $KS_MAX_STEPS key statements, the most one run applies: run it again for the rest"
+    [ "$steps" -gt 0 ] || return 0
+    # Every write of the trust set happens under the updater's lock. A run that has not taken it
+    # (check, keys) takes it now, and refuses when another run moved the set on meanwhile.
+    [ "${LOCKED:-0}" = 1 ] || take_lock
+    [ "$(set_value "$TRUST" version)" = "$KS_FROM" ] \
+        || refuse busy "the trust set in $TRUST changed while this run read the key statements: run it again"
+    swap_trust "$cur"
+    KS_TO="$(set_value "$TRUST" version)"
+}
+
+# swap_trust <set>: makes <set> the trust set, by a rename: trust.new.<pid> is built whole, the
+# old set moved aside, the new one moved in, and the old one removed.
+swap_trust() {
+    local new="$DIR/trust.new.$$" old="$DIR/trust.old.$$"
+    rm -rf "${new:?}" "${old:?}"
+    if ! { mkdir -p "$new/release" "$new/root" \
+        && { [ -z "$(ls "$1/release")" ] || cp "$1"/release/*.pub.pem "$new/release/"; } \
+        && { [ -z "$(ls "$1/root")" ] || cp "$1"/root/*.pub.pem "$new/root/"; } \
+        && cp "$1/threshold" "$1/version" "$1/refused.txt" "$new/" \
+        && find "$new" -type d -exec chmod 755 {} + && find "$new" -type f -exec chmod 644 {} +; }; then
+        rm -rf "${new:?}"
+        refuse bad_key_statement "cannot write $new; the trust set is unchanged"
+    fi
+    if ! mv "$TRUST" "$old"; then
+        rm -rf "${new:?}"
+        refuse bad_key_statement "cannot move $TRUST aside; it is unchanged"
+    fi
+    if ! mv "$new" "$TRUST"; then
+        mv "$old" "$TRUST"
+        rm -rf "${new:?}"
+        refuse bad_key_statement "cannot move $new into place; the trust set is unchanged"
+    fi
+    rm -rf "${old:?}"
+}
+
+# recover_trust: after a run cut off between swap_trust's two renames, the new set (complete
+# before the first rename) is moved into place, or else the old one back. Leftovers of runs no
+# longer alive are removed; a live run's (one between its renames now) are left alone.
+recover_trust() {
+    local d
+    if [ ! -d "$TRUST" ]; then
+        for d in "$DIR"/trust.new.* "$DIR"/trust.old.*; do
+            ! pid_alive "${d##*.}" && [ -f "$d/threshold" ] && [ -f "$d/version" ] || continue
+            mv "$d" "$TRUST" && say "put back the trust set an interrupted key update left in $d"
+            break
+        done
+    fi
+    for d in "$DIR"/trust.new.* "$DIR"/trust.old.*; do
+        [ -d "$d" ] && ! pid_alive "${d##*.}" && rm -rf "${d:?}"
+    done
+    return 0
+}
+
+# release_statements <manifest URL or "">: before a release's signature is checked, the key
+# statements beside it (a bundle's release-keys/, or release-keys/ beside the manifest's URL).
+release_statements() {
+    case "$(trust_mode)" in
+        owner)
+            [ "${OWNER_SAID:-0}" = 1 ] || say "an owner key is trusted ($(trusted_key)): key statements are not applied"
+            OWNER_SAID=1
+            return 0 ;;
+        none) return 0 ;;
+    esac
+    if [ -n "$BUNDLE" ]; then
+        [ -d "$BUNDLE/release-keys" ] || return 0
+        apply_chain dir "$BUNDLE/release-keys"
+    else
+        apply_chain url "${1%/*}/release-keys"
+    fi
+    [ "$KS_FROM" = "$KS_TO" ] || say "trust set: version $KS_FROM -> $KS_TO, from the key statements beside the release"
+}
+
+# verify_release <manifest> <signature>: the signature over the manifest's exact bytes verifies
+# with a trusted key: the owner key when there is one, else any release key of the trust set
+# that is not refused. Before the manifest is parsed, so nothing in an unsigned one is acted on.
+verify_release() {
+    local key fp file keys
+    command -v openssl > /dev/null 2>&1 || refuse untrusted "needs openssl to check the release's signature"
+    key="$(trusted_key)"
+    if [ -f "$key" ]; then
+        fp="$(key_fingerprint "$key")" \
+            || refuse untrusted "the owner key $key is $NOT_UNCOMPRESSED; trust it again with '$PROG update trust <public-key.pem>'"
+        keys="$fp $key"
+    else
+        [ -d "$TRUST" ] || refuse untrusted "no trusted release key (no owner key at $key, no trust set in $TRUST): make one trusted with '$PROG update trust <public-key.pem>', or install the project's with install.sh"
+        keys="$(set_keys "$TRUST" release)"
+        [ -n "$keys" ] || refuse untrusted "the trust set in $TRUST has no release key (version $(set_value "$TRUST" version)): every update is refused until it has one (a key statement, '$PROG update keys'), or you trust your own key with '$PROG update trust <public-key.pem>'"
+    fi
+    [ -s "$2" ] || refuse unsigned "the release has no signature (${BUNDLE:+$BUNDLE/}manifest.json.sig${BUNDLE:-, or <URL>.sig})"
+    while read -r fp file; do
+        if openssl dgst -sha256 -verify "$file" -signature "$2" "$1" > /dev/null 2>&1; then
+            say "the release is signed by the trusted key $fp"
+            return 0
+        fi
+    done <<< "$keys"
+    if [ -f "$key" ]; then
+        refuse bad_signature "the release manifest's signature does not verify with the trusted key $key ($(key_fingerprint "$key")): it was changed after signing, or signed by another key"
+    fi
+    refuse bad_signature "the release manifest's signature does not verify with any trusted release key ($(cut -d' ' -f1 <<< "$keys" | paste -sd ' ' -)): it was changed after signing, or signed by another key"
+}
+
+# read_release: applies the key statements beside the release, checks the release's signature,
+# then sets RELEASE (the manifest's JSON), SOURCE (bundle or registry) and VERSION. A bundle's images.tar must match the SHA-256 its
+# signed manifest gives, before anything reads it: the signature covers manifest.json only, and
+# the ids bundle_ids reads come from inside the tar.
+read_release() {
+    local url="" format arch man sig tar_sha256
+    REL_DIR="$(mktemp -d "${TMPDIR:-/tmp}/nodescale-release.XXXXXX")" || refuse no_release "cannot make a temporary folder"
+    man="$REL_DIR/manifest.json" sig="$REL_DIR/manifest.json.sig"
+    if [ -n "$BUNDLE" ]; then
+        [ -f "$BUNDLE/manifest.json" ] && [ -f "$BUNDLE/images.tar" ] \
+            || refuse no_release "$BUNDLE holds no manifest.json and images.tar"
+        cp "$BUNDLE/manifest.json" "$man" || refuse no_release "cannot read $BUNDLE/manifest.json"
+        [ ! -f "$BUNDLE/manifest.json.sig" ] || cp "$BUNDLE/manifest.json.sig" "$sig"
+        SOURCE=bundle
+        format="gateway-release-bundle/1"
+    else
+        url="${MANIFEST_URL:-$(conf UPDATE_MANIFEST_URL)}"
+        [ -n "$url" ] || refuse no_release "no --manifest, no --bundle and no UPDATE_MANIFEST_URL in $CONF"
+        case "$url" in https://* | file://*) ;; *) refuse no_release "the manifest URL must be https:// or file://: $url" ;; esac
+        curl -fsSL --max-time 60 --proto '=https,file' -o "$man" "$url" \
+            || refuse no_release "cannot fetch the release manifest from $url"
+        curl -fsSL --max-time 60 --proto '=https,file' -o "$sig" "$url.sig" 2> /dev/null || rm -f "$sig"
+        SOURCE=registry
+        format="gateway-release/1"
+    fi
+    release_statements "$url"
+    verify_release "$man" "$sig"
+    RELEASE="$(cat "$man")"
+    rm -rf "$REL_DIR"
+    REL_DIR=""
+    jq -e --arg f "$format" '
+        .format == $f and (.version | type == "string" and length > 0)
+        and (.images | type == "array" and length > 0)
+        and all(.images[];
+            (.name | type == "string" and test("^[a-z][a-z0-9-]{0,63}$"))
+            and (.ref | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$"))
+            and (.digest | type == "string" and test("^sha256:[0-9a-f]{64}$")))' <<< "$RELEASE" > /dev/null 2>&1 \
+        || refuse bad_manifest "not a $format manifest with a name, ref and sha256 digest for every image (a tag is not a digest)"
+    VERSION="$(jq -r .version <<< "$RELEASE")"
+    arch="$(jq -r '.arch // empty' <<< "$RELEASE")"
+    if [ -n "$arch" ] && [ "$arch" != "$(host_arch)" ]; then
+        refuse wrong_arch "release $VERSION is for $arch; this gateway is $(host_arch)"
+    fi
+    if [ "$SOURCE" = bundle ]; then
+        [[ "$(jq -r '.images_sha256 // empty' <<< "$RELEASE")" =~ ^[0-9a-f]{64}$ ]] \
+            || refuse bad_manifest "the bundle's manifest gives no images_sha256, so its signature does not cover images.tar"
+        say "checking $BUNDLE/images.tar against the signed manifest"
+        tar_sha256="$(openssl dgst -sha256 -r "$BUNDLE/images.tar" 2> /dev/null | cut -d' ' -f1)"
+        [ "$tar_sha256" = "$(jq -r .images_sha256 <<< "$RELEASE")" ] \
+            || refuse bad_signature "$BUNDLE/images.tar is not the one the manifest was signed with (its SHA-256 is $tar_sha256)"
+    fi
+}
+
+release_digest() { jq -r --arg n "$1" '.images[] | select(.name == $n) | .digest' <<< "$RELEASE" | head -n 1; }
+release_ref() { jq -r --arg n "$1" '.images[] | select(.name == $n) | .ref' <<< "$RELEASE" | head -n 1; }
+
+# bundle_ids <name>: the ids images.tar gives that image, the two a Docker image store may
+# know it by: its config digest (the classic store's image id) and its manifest digest (the
+# containerd store's).
+bundle_ids() {
+    local ref
+    ref="$(release_ref "$1")"
+    tar -xOf "$BUNDLE/images.tar" manifest.json 2> /dev/null \
+        | jq -r --arg r "$ref" '.[] | select((.RepoTags // []) | index($r)) | .Config | sub("^blobs/sha256/"; "sha256:")'
+    tar -xOf "$BUNDLE/images.tar" index.json 2> /dev/null \
+        | jq -r --arg r "$ref" '.manifests[]? | select(.annotations["io.containerd.image.name"] == $r) | .digest'
+}
+
+# load_bundle: docker load the bundle, without moving any tag this gateway already has (so
+# what .env runs now is what it ran before), and check each image against the manifest.
+# Sets LOADED_<name> (the image's id here) for each image.
+load_bundle() {
+    local dir t id name digest ids want
+    dir="$STATE_ROOT/bundle-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    mkdir -p "$dir" || refuse load_failed "cannot create $dir"
+    : > "$dir/tags.before"
+    while read -r t; do
+        [ -n "$t" ] || continue
+        id="$(docker image inspect --format '{{.Id}}' "$t" 2> /dev/null)" && echo "$t $id" >> "$dir/tags.before"
+    done < <(tar -xOf "$BUNDLE/images.tar" manifest.json 2> /dev/null | jq -r '.[].RepoTags[]?')
+    say "loading $BUNDLE/images.tar"
+    if ! with_timeout "$PULL_TIMEOUT_S" docker load -q -i "$BUNDLE/images.tar" > "$dir/load.log" 2>&1; then
+        restore_tags "$dir"
+        refuse load_failed "docker load failed: $(tail -n 1 "$dir/load.log")"
+    fi
+    restore_tags "$dir"
+    for name in $(jq -r '.images[].name' <<< "$RELEASE"); do
+        digest="$(release_digest "$name")"
+        ids="$(bundle_ids "$name")"
+        grep -qxF "$digest" <<< "$ids" \
+            || refuse load_failed "$name: the manifest's digest $digest is not an id images.tar gives $(release_ref "$name")"
+        want=""
+        for id in $ids; do
+            if [ "$(docker image inspect --format '{{.Id}}' "$id" 2> /dev/null)" = "$id" ]; then want="$id"; break; fi
+        done
+        [ -n "$want" ] || refuse load_failed "$name: no image with an id images.tar gives after docker load"
+        printf -v "LOADED_${name//-/_}" '%s' "$want"
+    done
+}
+
+# restore_tags <dir>: point every tag listed in <dir>/tags.before back at its image.
+restore_tags() {
+    local t id
+    while read -r t id; do
+        [ -n "$t" ] && docker tag "$id" "$t" > /dev/null 2>&1 || say "could not put tag $t back on $id"
+    done < "$1/tags.before"
+    touch "$1/tags.restored"
+}
+
+# ---- Drift and the dry run (the compose model against the running containers) -------------
+
+# label_hashes: "<service> <hash> <no-deps hash>" for each service, the values `up` writes to
+# the com.docker.compose.config-hash label. Plain `config --hash` hashes the model before
+# env_file is read, so it misses an .env change `up` would act on; the fully resolved model
+# hashes to the label. Compose 2.27 and older keep depends_on in a plain `up`'s hash and drop
+# it under --no-deps; later versions always drop it. A label matching either is in sync.
+label_hashes() {
+    local dir full no_deps
+    dir="$(mktemp -d "${TMPDIR:-/tmp}/nodescale-update.XXXXXX")" || return 1
+    if compose config --format json > "$dir/resolved.json" \
+        && jq 'del(.services[].depends_on)' "$dir/resolved.json" > "$dir/no-deps.json" \
+        && full="$(docker compose --ansi never --project-directory "$dir" -f "$dir/resolved.json" config --hash '*')" \
+        && no_deps="$(docker compose --ansi never --project-directory "$dir" -f "$dir/no-deps.json" config --hash '*')"; then
+        rm -rf "$dir"
+        { printf '%s\n' "$no_deps"; echo --; printf '%s\n' "$full"; } \
+            | awk '$0 == "--" { f = 1; next } !f { n[$1] = $2; next } NF { print $1, $2, n[$1] }'
+        return 0
+    fi
+    rm -rf "$dir"
+    return 1
+}
+
+# drift_scan <service-to-ignore>: one line per service; returns 1 when a container is missing
+# or does not match the compose model, other than the ignored service's.
+drift_scan() {
+    local ignore="$1" json hashes project svc hash no_deps name info reason rc=0
+    json="$(config_json)" || { echo "cannot resolve the compose files in $DIR"; return 1; }
+    hashes="$(label_hashes)" || { echo "cannot compute the config hashes"; return 1; }
+    project="$(jq -r .name <<< "$json")"
+    while read -r svc hash no_deps; do
+        [ -n "$svc" ] || continue
+        name="$(container_name "$json" "$svc")"
+        if ! info="$(docker container inspect "$name" 2> /dev/null)"; then
+            reason="no container $name"
+        else
+            reason="$(jq -r --arg h "$hash" --arg n "$no_deps" --arg p "$project" --arg s "$svc" '.[0].Config.Labels // {} | [
+                (.["com.docker.compose.config-hash"] as $l
+                 | if $l != $h and $l != $n then "config hash \($l // "none") != \($h)" else empty end),
+                (if .["com.docker.compose.project"] != $p then "project \(.["com.docker.compose.project"] // "none") != \($p)" else empty end),
+                (if .["com.docker.compose.service"] != $s then "service \(.["com.docker.compose.service"] // "none") != \($s)" else empty end)
+                ] | join("; ")' <<< "$info")"
+        fi
+        if [ -z "$reason" ]; then
+            echo "ok $svc"
+        elif [ "$svc" = "$ignore" ]; then
+            echo "target $svc ($name): $reason"
+        else
+            echo "drift $svc ($name): $reason"
+            rc=1
+        fi
+    done <<< "$hashes"
+    return "$rc"
+}
+
+# dry_run_changes: the containers an `up --dry-run` would change, from its output on stdin.
+# Lines read " DRY-RUN MODE -  Container <name>  <Action>" (Compose v2) or
+# " Container <name> <Action>" (v5); a replacement shows as "<12 hex>_<name>".
+dry_run_changes() {
+    sed -nE 's/^[[:space:]]*(DRY-RUN MODE -[[:space:]]+)?Container[[:space:]]+([^[:space:]]+)[[:space:]]+([A-Za-z]+).*/\2 \3/p' \
+        | awk '$2 != "Running" && $2 != "Waiting" && $2 != "Healthy" { print $1 }' \
+        | sed -E 's/^[0-9a-f]{12}_//' | sort -u | tr '\n' ' ' | sed 's/ $//'
+}
+
+# remove_recreate_leftovers: `up --force-recreate` creates the replacement as
+# "<12 hex>_<name>" and renames it once the old one is gone. Cut off in between, it leaves
+# that container created and stopped, and a later `up` would start it under the temporary
+# name. Remove such containers of the service before an `up`.
+remove_recreate_leftovers() {
+    local id
+    for id in $(compose ps -a --format json "$SERVICE" 2> /dev/null | jq -rs '
+        flatten | .[] | objects | select((.Name // "") | test("^[0-9a-f]{12}_."))
+        | select(.State != "running") | .ID // "" | select(test("^[0-9a-f]{12,64}$"))' 2> /dev/null); do
+        docker rm "$id" > /dev/null 2>&1 && log "removed $id, left by an interrupted recreate"
+    done
+}
+
+# ---- The database (gateway-server) ----------------------------------------------------------
+
+# Run in a gateway-server image, against the database or with none:
+#   heads    the database's alembic heads, space-separated (empty: no database yet)
+#   backup   an online backup of the database on stdout; HEADS= and then BYTES= on stderr
+#   restore  replace the database with the bytes on stdin; no bytes: remove it
+#   target   this image's heads (HEADS=) and whether it knows every head given in place of
+#            the database path (KNOWN=1|0), read from its migration files; starts nothing
+#   filehead the alembic heads of the SQLite file on stdin
+read -r -d '' PY_HELPER << 'PY'
+import os, sqlite3, sys, tempfile
+cmd, db = sys.argv[1], sys.argv[2]
+
+def heads_of(path):
+    if not os.path.exists(path):
+        return ""
+    conn = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=30)
+    try:
+        rows = conn.execute("SELECT version_num FROM alembic_version").fetchall()
+    except sqlite3.Error:
+        rows = []
+    conn.close()
+    return " ".join(sorted(r[0] for r in rows))
+
+def script_directory():
+    from alembic.script import ScriptDirectory
+    try:
+        from src.infrastructure.database.migrations import migration_config
+    except ImportError:
+        return ScriptDirectory("/app/alembic")
+    return ScriptDirectory.from_config(migration_config())
+
+if cmd == "heads":
+    print(heads_of(db))
+elif cmd == "backup":
+    if not os.path.exists(db):
+        sys.stderr.write("HEADS=\nBYTES=0\n")
+        sys.exit(0)
+    fd, tmp = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    try:
+        src = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=30)
+        dst = sqlite3.connect(tmp)
+        src.backup(dst)
+        dst.execute("PRAGMA journal_mode=DELETE")  # one file: no -wal to lose
+        dst.close()
+        src.close()
+        sys.stderr.write("HEADS=%s\n" % heads_of(tmp))
+        size = 0
+        with open(tmp, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                sys.stdout.buffer.write(chunk)
+                size += len(chunk)
+        sys.stdout.buffer.flush()
+        sys.stderr.write("BYTES=%d\n" % size)  # last: a stream cut short loses it
+    finally:
+        os.unlink(tmp)
+elif cmd == "restore":
+    data = sys.stdin.buffer.read()
+    if data and not data.startswith(b"SQLite format 3\x00"):
+        sys.exit("refusing to restore: not an SQLite database")
+    for suffix in ("-wal", "-shm"):
+        try:
+            os.unlink(db + suffix)
+        except FileNotFoundError:
+            pass
+    if not data:
+        try:
+            os.unlink(db)
+        except FileNotFoundError:
+            pass
+        sys.exit(0)
+    part = db + ".restore"
+    with open(part, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(part, db)
+elif cmd == "target":
+    script = script_directory()
+    known = {rev.revision for rev in script.walk_revisions()}
+    print("HEADS=%s" % " ".join(sorted(script.get_heads())))
+    print("KNOWN=%d" % all(h in known for h in db.split()))
+elif cmd == "filehead":
+    data = sys.stdin.buffer.read()
+    if not data:
+        print("")
+        sys.exit(0)
+    fd, tmp = tempfile.mkstemp(suffix=".db")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        print(heads_of(tmp))
+    finally:
+        os.unlink(tmp)
+else:
+    sys.exit("unknown command %s" % cmd)
+PY
+
+# The database's path inside gateway-server (DB_URL) and the -v that mounts its folder.
+gs_db_path() {
+    local url
+    url="$(jq -r '.services["gateway-server"].environment.DB_URL // "sqlite:////data/iot_gateway.db"' <<< "$JSON")"
+    case "$url" in sqlite:////*) echo "/${url#sqlite:////}" ;; *) return 1 ;; esac
+}
+gs_data_mount() {
+    jq -r --arg d "$1" '
+        . as $root | .services["gateway-server"].volumes // [] | map(select(.target == $d)) | first // empty
+        | if .type == "volume" then "\($root.volumes[.source].name // "\($root.name)_\(.source)"):\($d)"
+          elif .type == "bind" then "\(.source):\($d)" else empty end' <<< "$JSON"
+}
+
+# gs_helper <cmd> <image> [arg]: PY_HELPER in the running container, or (for restore, or
+# when it is not running) in a throwaway container of <image> with the data volume.
+gs_helper() {
+    local cmd="$1" image="$2" db mount
+    db="$(gs_db_path)" || { echo "DB_URL is not an sqlite://// path" >&2; return 1; }
+    if [ "$cmd" != restore ] && [ "$(docker container inspect --format '{{.State.Running}}' "$CTR" 2> /dev/null)" = true ]; then
+        docker exec -i "$CTR" python -c "$PY_HELPER" "$cmd" "$db"
+        return
+    fi
+    mount="$(gs_data_mount "${db%/*}")"
+    [ -n "$mount" ] || { echo "no volume holds ${db%/*}" >&2; return 1; }
+    docker run --rm -i "${HELPER_LABELS[@]}" --network none --entrypoint python -v "$mount" "$image" -c "$PY_HELPER" "$cmd" "$db"
+}
+
+# ---- A job: one service to one image --------------------------------------------------------
+
+log() { printf '%s %s\n' "$(now)" "$*" | tee -a "${JOB_DIR:-/dev/null}/job.log" >&2; }
+
+set_state() { # set_state <state> <message> [error]
+    local tmp="$JOB_DIR/.state.json.$$"
+    STATE="$1"
+    if jq -n --arg id "$JOB_ID" --arg service "$SERVICE" --arg source "$SOURCE" --arg version "$VERSION" \
+        --arg image "$WANT" --arg target_id "$TARGET_ID" --arg prev "$PREV_REF" --arg prev_id "$PREV_ID" \
+        --arg state "$1" --arg message "$2" --arg error "${3:-}" --argjson pid "$JOB_PID" \
+        --arg boot "$BOOT" --arg started "$STARTED_AT" --arg updated "$(now)" \
+        --argjson pinned "$PINNED" --argjson recreated "$RECREATED" --argjson rolled_back "$ROLLED_BACK" \
+        --arg db_heads "$DB_HEADS" --arg target_heads "$TARGET_HEADS" --argjson backup "$BACKUP" \
+        --arg restored_from "$RESTORE_FROM" '
+        def nullable: if . == "" then null else . end;
+        {id: $id, service: $service, source: $source, version: $version, image: $image,
+         target_id: ($target_id | nullable), previous_image: ($prev | nullable),
+         previous_id: ($prev_id | nullable), state: $state, message: $message,
+         error: ($error | nullable), pid: $pid, boot_id: $boot, started_at: $started,
+         updated_at: $updated, pinned: ($pinned == 1), recreated: ($recreated == 1),
+         rolled_back: ($rolled_back == 1), db_heads: ($db_heads | nullable),
+         target_heads: ($target_heads | nullable), backup: ($backup == 1),
+         restored_from: ($restored_from | nullable)}' > "$tmp" && mv -f "$tmp" "$JOB_DIR/state.json"; then
+        jq -c . "$JOB_DIR/state.json" >> "$STATE_ROOT/history.jsonl"
+    else
+        log "ERROR: cannot write $JOB_DIR/state.json"
+    fi
+    log "$SERVICE: $1${3:+ ($3)} - $2"
+}
+
+finish_failed() { set_state failed "$2" "$1"; exit 1; }
+
+new_job() { # new_job <service>: sets the job's globals and creates its folder
+    SERVICE="$1"
+    JOB_ID="$(date -u +%Y%m%dT%H%M%SZ)-$SERVICE"
+    local n=2 base="$JOB_ID"
+    while [ -e "$STATE_ROOT/$JOB_ID" ]; do JOB_ID="$base-$n"; n=$((n + 1)); done
+    JOB_DIR="$STATE_ROOT/$JOB_ID"
+    # A job holds copies of .env and the database: only root reads them, from the first byte.
+    umask 077
+    mkdir -p -m 700 "$JOB_DIR"
+    set_job_pid
+    BOOT="$(boot_id)" STARTED_AT="$(now)"
+    PINNED=0 RECREATED=0 ROLLED_BACK=0 BACKUP=0
+    PREV_REF="" PREV_ID="" TARGET_ID="" DB_HEADS="" TARGET_HEADS="" WANT="${WANT:-}"
+    read -r IMAGE_VAR DIGEST_VAR < <(pin_vars "$SERVICE")
+}
+
+write_env_from() { # replace .env with a file's bytes by a rename, keeping its mode and group
+    local tmp="$DIR/.env.update.$$"
+    cp "$1" "$tmp" || return 1
+    chmod "$ENV_MODE" "$tmp" && { chgrp "$ENV_GID" "$tmp" 2> /dev/null || true; } && mv -f "$tmp" "$DIR/.env" && return 0
+    rm -f "$tmp"
+    return 1
+}
+
+pin_env() {
+    ENV_MODE="$(file_mode "$DIR/.env")" && ENV_GID="$(file_gid "$DIR/.env")" \
+        || finish_failed recreate_failed "cannot stat $DIR/.env"
+    { cp "$DIR/.env" "$JOB_DIR/env.bak" && chmod 600 "$JOB_DIR/env.bak"; } \
+        || finish_failed recreate_failed "cannot back up $DIR/.env"
+    # Replace the first IMAGE line (dropping repeats) or append one; blank the DIGEST pin,
+    # which the IMAGE pin overrides anyway, so .env does not read two ways.
+    awk -v iv="$IMAGE_VAR" -v val="$WANT" -v dv="$DIGEST_VAR" '
+        index($0, iv "=") == 1 { if (!di) { print iv "=" val; di = 1 } next }
+        index($0, dv "=") == 1 { if (!dd) { print dv "="; dd = 1 } next }
+        { print }
+        END { if (!di) print iv "=" val }' "$DIR/.env" > "$JOB_DIR/env.new" \
+        || finish_failed recreate_failed "cannot stage the new .env"
+    write_env_from "$JOB_DIR/env.new" || finish_failed recreate_failed "cannot write $DIR/.env"
+    PINNED=1
+    if [ "$(grep -c "^$IMAGE_VAR=" "$DIR/.env")" != 1 ] || ! grep -qxF "$IMAGE_VAR=$WANT" "$DIR/.env"; then
+        rollback_and_fail dry_run_mismatch "the pin did not land in .env as written"
+    fi
+}
+
+restore_env() {
+    [ "$PINNED" = 1 ] || return 0
+    # env.bak is 0600 whatever .env's mode; the pin kept .env's own mode and group, so read them there.
+    ENV_MODE="$(file_mode "$DIR/.env" 2> /dev/null)" || ENV_MODE=600
+    ENV_GID="$(file_gid "$DIR/.env" 2> /dev/null)" || ENV_GID=""
+    if write_env_from "$JOB_DIR/env.bak" && cmp -s "$JOB_DIR/env.bak" "$DIR/.env"; then
+        PINNED=0
+        echo ".env restored"
+    else
+        echo ".ENV NOT RESTORED: copy $JOB_DIR/env.bak over $DIR/.env by hand"
+    fi
+}
+
+check_disk() {
+    local where avail_kb
+    where="$(docker info --format '{{.DockerRootDir}}' 2> /dev/null)"
+    [ -d "$where" ] || where="$DIR"
+    avail_kb="$(df -Pk "$where" 2> /dev/null | awk 'NR == 2 { print $4 }')"
+    is_uint "$avail_kb" || finish_failed low_disk "cannot read the free space under $where"
+    [ "$avail_kb" -ge $((MIN_FREE_MB * 1024)) ] \
+        || finish_failed low_disk "$((avail_kb / 1024)) MB free under $where, under UPDATE_MIN_FREE_MB=$MIN_FREE_MB"
+}
+
+# verify <image> <id> <deadline seconds>: the container runs exactly that image and its
+# healthcheck says healthy; with no healthcheck, it runs with no restart for STEADY_S.
+verify() {
+    local want="$1" want_id="$2" deadline info img id health running restarting restarts last="" since=""
+    deadline=$(($(date +%s) + $3))
+    while :; do
+        if info="$(docker container inspect "$CTR" 2> /dev/null | jq -c '.[0]')" && [ -n "$info" ] && [ "$info" != null ]; then
+            img="$(jq -r .Config.Image <<< "$info")"
+            id="$(jq -r .Image <<< "$info")"
+            if [ "$img" != "$want" ] || [ "$id" != "$want_id" ]; then
+                VERIFY_ERROR=image_mismatch REASON="$CTR runs $img ($id), not $want ($want_id)"
+                return 1
+            fi
+            health="$(jq -r '.State.Health.Status // "none"' <<< "$info")"
+            running="$(jq -r .State.Running <<< "$info")"
+            restarting="$(jq -r .State.Restarting <<< "$info")"
+            restarts="$(jq -r .RestartCount <<< "$info")"
+            case "$health" in
+                healthy) return 0 ;;
+                unhealthy) VERIFY_ERROR=unhealthy REASON="$CTR's healthcheck reports unhealthy"; return 1 ;;
+                none)
+                    if [ "$running" = true ] && [ "$restarting" = false ]; then
+                        if [ -n "$since" ] && [ "$restarts" = "$last" ] && [ $(($(date +%s) - since)) -ge "$STEADY_S" ]; then
+                            return 0
+                        fi
+                        if [ -z "$since" ] || [ "$restarts" != "$last" ]; then since="$(date +%s)" last="$restarts"; fi
+                    else
+                        since=""
+                    fi ;;
+            esac
+        else
+            health=absent
+        fi
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            VERIFY_ERROR=unhealthy REASON="$CTR not healthy within $3 s (health: $health)"
+            return 1
+        fi
+        sleep "$POLL_S"
+    done
+}
+
+up_service() { # up_service [--force-recreate]: start the service as .env now names it
+    local out
+    remove_recreate_leftovers
+    # compose's own flags, as compose() gives them; not compose() itself, which timeout cannot run.
+    out="$(cd "$DIR" && with_timeout "$UP_TIMEOUT_S" docker compose --ansi never --project-directory "$DIR" \
+        up -d --no-deps "$@" "$SERVICE" 2>&1)" && return 0
+    UP_ERROR="$(printf '%s' "$out" | tail -n 1 | cut -c1-200)"
+    return 1
+}
+
+# rollback_and_fail <error> <reason>: undo the pin and, once the container was recreated,
+# start the previous image again, first restoring the database if the new image migrated it.
+rollback_and_fail() {
+    local code="$1" reason="$2" notes heads_now want
+    notes="$(restore_env)"
+    [ "$notes" != ".env restored" ] || PINNED=0
+    if [ "$RECREATED" = 1 ]; then
+        if [ "$SERVICE" = gateway-server ] && [ "$BACKUP" = 1 ]; then
+            heads_now="$(docker run --rm "${HELPER_LABELS[@]}" --network none --entrypoint python -v "$(gs_data_mount "$(dirname "$(gs_db_path)")")" \
+                "$PREV_ID" -c "$PY_HELPER" heads "$(gs_db_path)" 2> /dev/null)" || heads_now=unknown
+            if [ "$heads_now" != "$DB_HEADS" ]; then
+                log "the database moved from [$DB_HEADS] to [$heads_now]: restoring this job's backup"
+                docker stop -t 30 "$CTR" > /dev/null 2>&1
+                if gs_helper restore "$PREV_ID" < "$JOB_DIR/db.bak"; then
+                    notes="$notes; database restored to [$DB_HEADS]"
+                else
+                    notes="$notes; DATABASE RESTORE FAILED (backup $JOB_DIR/db.bak)"
+                fi
+            fi
+        fi
+        if up_service; then
+            want="$(service_image "$(config_json)" "$SERVICE")"
+            if verify "$want" "$PREV_ID" "$VERIFY_TIMEOUT_S"; then
+                notes="$notes; back on $PREV_REF, healthy"
+            else
+                notes="$notes; back on $PREV_REF, BUT NOT HEALTHY: $REASON"
+            fi
+        else
+            notes="$notes; STARTING $PREV_REF FAILED: $UP_ERROR"
+        fi
+    fi
+    ROLLED_BACK=1
+    finish_failed "$code" "$reason; $notes"
+}
+
+# guard_lineage: the target image lacks the database's revisions. It is older than the database
+# only if the running image has the target's heads. If not, the target's migrations start from a
+# baseline of their own, a line that does not continue the database's: no backup is on that line,
+# so no restore can help, and the database has to move onto it on a release that holds both.
+guard_lineage() {
+    local out
+    out="$(docker run --rm "${HELPER_LABELS[@]}" --network none --entrypoint python "$PREV_ID" -c "$PY_HELPER" target "$TARGET_HEADS" 2>&1)" \
+        || finish_failed head_check_failed "cannot read the running image's migrations: $(tail -n 1 <<< "$out")"
+    [ "$(sed -n 's/^KNOWN=//p' <<< "$out")" = 0 ] || return 0
+    finish_failed lineage_mismatch "the database (migration head $DB_HEADS) is on a revision line $WANT (head $TARGET_HEADS) does not continue, and $WANT is not older than it: deploy a release whose migrations hold both revision lines first, so the database moves onto $WANT's line"
+}
+
+# guard_migrations: read the database's heads and the target image's; refuse an image older
+# than the database unless --restore-from names a backup at its head; refuse an image on another
+# revision line (lineage_mismatch); back the database up.
+guard_migrations() {
+    local out known bak="$STATE_ROOT/$RESTORE_FROM"
+    DB_HEADS="$(gs_helper heads "$PREV_ID")" || finish_failed head_check_failed "cannot read the database's migration heads"
+    out="$(docker run --rm "${HELPER_LABELS[@]}" --network none --entrypoint python "$TARGET_ID" -c "$PY_HELPER" target "$DB_HEADS" 2>&1)" \
+        || finish_failed head_check_failed "cannot read $WANT's migrations: $(tail -n 1 <<< "$out")"
+    TARGET_HEADS="$(sed -n 's/^HEADS=//p' <<< "$out")"
+    known="$(sed -n 's/^KNOWN=//p' <<< "$out")"
+    if [ -n "$DB_HEADS" ] && [ "$known" != 1 ]; then
+        guard_lineage
+        [ -n "$RESTORE_FROM" ] || finish_failed needs_restore \
+            "$WANT (migration head $TARGET_HEADS) is older than the database (head $DB_HEADS): it would not start on it. Pass --restore-from <job> naming a job whose backup is at $TARGET_HEADS"
+        [ -f "$bak/db.bak" ] && [ -f "$bak/db.bak.log" ] || finish_failed restore_unusable "job $RESTORE_FROM has no database backup"
+        [ "$(wc -c < "$bak/db.bak" | tr -d ' ')" = "$(sed -n 's/^BYTES=//p' "$bak/db.bak.log")" ] \
+            || finish_failed restore_unusable "job $RESTORE_FROM's backup is incomplete"
+        [ "$(sed -n 's/^HEADS=//p' "$bak/db.bak.log")" = "$TARGET_HEADS" ] \
+            || finish_failed restore_unusable "job $RESTORE_FROM's backup is at [$(sed -n 's/^HEADS=//p' "$bak/db.bak.log")], not $WANT's [$TARGET_HEADS]"
+    elif [ -n "$RESTORE_FROM" ]; then
+        finish_failed invalid_input "--restore-from is for an image older than the database; $WANT knows head [$DB_HEADS]"
+    fi
+    set_state backing_up "backing up the database (heads [$DB_HEADS])"
+    gs_helper backup "$PREV_ID" > "$JOB_DIR/db.bak" 2> "$JOB_DIR/db.bak.log" \
+        || finish_failed backup_failed "the database backup failed: $(tail -n 1 "$JOB_DIR/db.bak.log")"
+    [ "$(wc -c < "$JOB_DIR/db.bak" | tr -d ' ')" = "$(sed -n 's/^BYTES=//p' "$JOB_DIR/db.bak.log")" ] \
+        || finish_failed backup_failed "the database backup is incomplete"
+    if [ -s "$JOB_DIR/db.bak" ] && [ "$(head -c 15 "$JOB_DIR/db.bak")" != "SQLite format 3" ]; then
+        finish_failed backup_failed "the database backup is not an SQLite file"
+    fi
+    BACKUP=1
+}
+
+dry_run() { # dry_run <hashes before the pin>
+    local out changed post image
+    out="$(compose up --dry-run -d --no-deps --force-recreate "$SERVICE" 2>&1)" \
+        || rollback_and_fail dry_run_mismatch "the dry run failed: $(tail -n 1 <<< "$out" | cut -c1-200)"
+    changed="$(dry_run_changes <<< "$out")"
+    [ "$changed" = "$CTR" ] || rollback_and_fail dry_run_mismatch "the dry run would change [$changed], not only [$CTR]"
+    post="$(label_hashes)" || rollback_and_fail dry_run_mismatch "cannot compute the config hashes after the pin"
+    [ "$(grep -v "^$SERVICE " <<< "$1")" = "$(grep -v "^$SERVICE " <<< "$post")" ] \
+        || rollback_and_fail dry_run_mismatch "the pin changes another service's configuration"
+    image="$(service_image "$(config_json)" "$SERVICE")"
+    [ "$image" = "$WANT" ] || rollback_and_fail dry_run_mismatch "compose runs $SERVICE as $image after the pin, not $WANT"
+}
+
+# run_job <service>: one service to the release's image. Run in a subshell: it exits.
+run_job() {
+    local info drift hashes name
+    name="$1"
+    new_job "$1"
+    trap 'set_state failed "stopped by a signal" interrupted; exit 1' TERM INT
+    case "$SOURCE" in
+        bundle) local v="LOADED_${name//-/_}"; TARGET_ID="${!v}" WANT="$TARGET_ID" ;;
+        registry) WANT="$(repo_of "$(release_ref "$name")")@$(release_digest "$name")" ;;
+    esac
+    set_state checking "preflight for $VERSION"
+    JSON="$(config_json)" || finish_failed drift "cannot resolve the compose files in $DIR"
+    CTR="$(container_name "$JSON" "$SERVICE")"
+    is_mesh "$CTR" && finish_failed mesh_service "$SERVICE runs as $CTR, a mesh-forming container"
+    info="$(docker container inspect "$CTR" 2> /dev/null | jq -c '.[0]')" && [ "$info" != null ] \
+        || finish_failed not_running "no container $CTR: start the gateway (docker compose up -d) first"
+    PREV_REF="$(jq -r .Config.Image <<< "$info")" PREV_ID="$(jq -r .Image <<< "$info")"
+    check_disk
+    drift="$(drift_scan "$SERVICE")" || finish_failed drift "the containers do not match the compose files: $(grep -v '^ok ' <<< "$drift" | paste -sd ';' -)"
+    hashes="$(label_hashes)" || finish_failed drift "cannot compute the config hashes"
+    if [ "$SOURCE" = registry ]; then
+        set_state pulling "pulling $WANT"
+        with_timeout "$PULL_TIMEOUT_S" docker pull -q "$WANT" > /dev/null 2>> "$JOB_DIR/job.log" \
+            || finish_failed pull_failed "cannot pull $WANT"
+        TARGET_ID="$(docker image inspect --format '{{.Id}}' "$WANT" 2> /dev/null)" \
+            || finish_failed pull_failed "$WANT is not here after the pull"
+    fi
+    if [ "$PREV_ID" = "$TARGET_ID" ] && [ "$(jq -r .State.Running <<< "$info")" = true ] \
+        && ! grep -q "^target $SERVICE " <<< "$drift"; then
+        set_state skipped "already runs $TARGET_ID"
+        exit 0
+    fi
+    [ "$SERVICE" = gateway-server ] && guard_migrations
+    pin_env
+    set_state pinned "$IMAGE_VAR=$WANT in .env"
+    dry_run "$hashes"
+    RECREATED=1 # before the state is written: a job killed from here on has to be recreated
+    set_state recreating "recreating $CTR on $WANT"
+    if [ -n "$RESTORE_FROM" ]; then
+        docker stop -t 30 "$CTR" > /dev/null 2>&1
+        gs_helper restore "$TARGET_ID" < "$STATE_ROOT/$RESTORE_FROM/db.bak" \
+            || rollback_and_fail restore_failed "cannot restore job $RESTORE_FROM's backup"
+        log "restored the database from job $RESTORE_FROM (heads [$TARGET_HEADS])"
+    fi
+    up_service --force-recreate || rollback_and_fail recreate_failed "compose up failed: $UP_ERROR"
+    set_state verifying "waiting for $CTR's healthcheck"
+    verify "$WANT" "$TARGET_ID" "$VERIFY_TIMEOUT_S" || rollback_and_fail "$VERIFY_ERROR" "$REASON"
+    set_state succeeded "$CTR runs $WANT ($VERSION)"
+}
+
+# ---- Locking --------------------------------------------------------------------------------
+
+take_lock() {
+    local lock="$STATE_ROOT/.lock" pid boot
+    # 0700: the jobs inside hold copies of .env, older jobs' included.
+    { mkdir -p "$STATE_ROOT" && chmod 700 "$STATE_ROOT"; } || refuse busy "cannot create $STATE_ROOT"
+    if ! mkdir "$lock" 2> /dev/null; then
+        read -r pid boot < "$lock/owner" 2> /dev/null
+        if [ "$boot" = "$(boot_id)" ] && pid_alive "$pid"; then
+            refuse busy "another update (pid $pid) is running"
+        fi
+        rm -rf "$lock"
+        mkdir "$lock" 2> /dev/null || refuse busy "cannot take $lock"
+    fi
+    echo "$$ $(boot_id)" > "$lock/owner"
+    LOCKED=1
+}
+
+cleanup() {
+    [ -z "${REL_DIR:-}" ] || rm -rf "$REL_DIR"
+    [ -z "${KS_TMP:-}" ] || rm -rf "$KS_TMP"
+    [ "${LOCKED:-0}" != 1 ] || rm -rf "$STATE_ROOT/.lock"
+}
+
+# ---- Commands -------------------------------------------------------------------------------
+
+parse_source() { # sets BUNDLE, MANIFEST_URL, SERVICES, RESTORE_FROM from the arguments
+    BUNDLE="" MANIFEST_URL="" SERVICES=() RESTORE_FROM=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --bundle) BUNDLE="${2:?--bundle needs a folder}"; shift 2 ;;
+            --manifest) MANIFEST_URL="${2:?--manifest needs a URL}"; shift 2 ;;
+            --service) SERVICES+=("${2:?--service needs a name}"); shift 2 ;;
+            --restore-from) RESTORE_FROM="${2:?--restore-from needs a job}"; shift 2 ;;
+            *) usage ;;
+        esac
+    done
+    [ -z "$BUNDLE" ] || [ -z "$MANIFEST_URL" ] || refuse invalid_input "--bundle and --manifest are alternatives"
+    if [ -n "$RESTORE_FROM" ]; then
+        [[ "$RESTORE_FROM" =~ ^[0-9]{8}T[0-9]{6}Z-[a-z][a-z0-9-]*$ ]] || refuse invalid_input "--restore-from: not a job id: $RESTORE_FROM"
+    fi
+}
+
+# plan: the services to update, one per line, after the refusals. Prints the left-out ones.
+plan() {
+    local name
+    if [ ${#SERVICES[@]} -gt 0 ]; then
+        for name in "${SERVICES[@]}"; do
+            is_mesh "$name" && refuse mesh_service "$name forms the mesh; it moves with its radio, by hand"
+            pin_vars "$name" > /dev/null || refuse invalid_input "$name is not a service this command updates (gateway-server, caddy, tftpd-hpa)"
+            [ -n "$(release_digest "$name")" ] || refuse invalid_input "release $VERSION has no image for $name"
+            jq -e --arg s "$name" '.services[$s]' <<< "$JSON" > /dev/null || refuse invalid_input "$name does not run on this gateway"
+        done
+        [ -z "$RESTORE_FROM" ] || [ "${SERVICES[*]}" = gateway-server ] \
+            || refuse invalid_input "--restore-from goes with --service gateway-server alone"
+        printf '%s\n' "${SERVICES[@]}"
+        return
+    fi
+    [ -z "$RESTORE_FROM" ] || refuse invalid_input "--restore-from goes with --service gateway-server"
+    for name in $(jq -r '.images[].name' <<< "$RELEASE"); do
+        if is_mesh "$name"; then
+            say "left alone: $name forms the mesh"
+        elif ! pin_vars "$name" > /dev/null; then
+            say "left alone: $name is not a service this command updates"
+        elif ! jq -e --arg s "$name" '.services[$s]' <<< "$JSON" > /dev/null; then
+            say "left alone: $name does not run on this gateway"
+        else
+            echo "$name"
+        fi
+    done
+}
+
+cmd_check() {
+    local name info img id want n=0 current
+    trap cleanup EXIT # also when run in a $(...), which does not inherit the trap
+    parse_source "$@"
+    read_release
+    JSON="$(config_json)" || refuse drift "cannot resolve the compose files in $DIR"
+    local todo
+    todo="$(plan)" || exit $?
+    for name in $todo; do
+        info="$(docker container inspect "$(container_name "$JSON" "$name")" 2> /dev/null | jq -c '.[0]')"
+        img="$(jq -r '.Config.Image // empty' <<< "$info" 2> /dev/null)" id="$(jq -r '.Image // empty' <<< "$info" 2> /dev/null)"
+        current=0
+        if [ "$SOURCE" = bundle ]; then
+            grep -qxF "$id" <<< "$(bundle_ids "$name")" && current=1
+            want="$(release_digest "$name")"
+        else
+            want="$(repo_of "$(release_ref "$name")")@$(release_digest "$name")"
+            [ "$img" = "$want" ] && current=1
+            docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$id" 2> /dev/null | grep -qxF "$want" && current=1
+        fi
+        if [ "$current" = 1 ]; then
+            echo "$name: current ($VERSION)"
+        else
+            echo "$name: update to $VERSION ($want; runs ${img:-nothing})"
+            n=$((n + 1))
+        fi
+    done
+    echo "check: $n update(s) in $VERSION"
+}
+
+cmd_apply() {
+    local name rc=0
+    parse_source "$@"
+    take_lock
+    read_release
+    JSON="$(config_json)" || refuse drift "cannot resolve the compose files in $DIR"
+    local todo
+    todo="$(plan)" || exit $?
+    [ -n "$todo" ] || { say "nothing in release $VERSION runs on this gateway"; exit 0; }
+    [ "$SOURCE" = bundle ] && load_bundle
+    for name in $todo; do
+        (run_job "$name") || { rc=1; say "stopped: $name failed (updates/ has its record); later services left as they are"; break; }
+    done
+    exit "$rc"
+}
+
+cmd_status() {
+    local job="${1:-}" file pid boot alive
+    if [ -z "$job" ]; then
+        job="$(find "$STATE_ROOT" -mindepth 2 -maxdepth 2 -name state.json 2> /dev/null | sort | tail -n 1)"
+        [ -n "$job" ] || { say "no update jobs in $STATE_ROOT"; exit 4; }
+        file="$job"
+    else
+        file="$STATE_ROOT/$job/state.json"
+        [ -f "$file" ] || { say "no job $job"; exit 4; }
+    fi
+    pid="$(jq -r .pid "$file")" boot="$(jq -r .boot_id "$file")"
+    alive=false
+    [ "$boot" = "$(boot_id)" ] && pid_alive "$pid" && alive=true
+    jq --argjson alive "$alive" '. + {alive: $alive}' "$file"
+}
+
+# recover: a job whose state is not final and whose process is gone (a kill, a power cut).
+# Before its pin, nothing changed; after the pin and before the recreate, the pin is undone;
+# once recreated, the job is finished if the image turns healthy, and rolled back if not.
+cmd_recover() {
+    local file st pid boot dir n=0
+    take_lock
+    for dir in "$STATE_ROOT"/bundle-*; do
+        [ -f "$dir/tags.before" ] && [ ! -f "$dir/tags.restored" ] && { restore_tags "$dir"; say "put back the tags an interrupted bundle load moved"; }
+    done
+    for file in $(find "$STATE_ROOT" -mindepth 2 -maxdepth 2 -name state.json 2> /dev/null | sort); do
+        st="$(jq -r .state "$file")"
+        case "$st" in succeeded | failed | skipped | interrupted) continue ;; esac
+        pid="$(jq -r .pid "$file")" boot="$(jq -r .boot_id "$file")"
+        if [ "$boot" = "$(boot_id)" ] && pid_alive "$pid"; then continue; fi
+        n=$((n + 1))
+        (recover_job "$file") || true
+    done
+    say "recover: $n interrupted job(s)"
+}
+
+recover_job() {
+    local f="$1" want
+    JOB_DIR="$(dirname "$f")"
+    eval "$(jq -r '@sh "JOB_ID=\(.id) SERVICE=\(.service) SOURCE=\(.source) VERSION=\(.version) WANT=\(.image) TARGET_ID=\(.target_id // "") PREV_REF=\(.previous_image // "") PREV_ID=\(.previous_id // "") STATE=\(.state) DB_HEADS=\(.db_heads // "") TARGET_HEADS=\(.target_heads // "") RESTORE_FROM=\(.restored_from // "") STARTED_AT=\(.started_at)", "PINNED=\(if .pinned then 1 else 0 end) RECREATED=\(if .recreated then 1 else 0 end) BACKUP=\(if .backup then 1 else 0 end)"' "$f")"
+    set_job_pid
+    BOOT="$(boot_id)" ROLLED_BACK=0
+    read -r IMAGE_VAR DIGEST_VAR < <(pin_vars "$SERVICE")
+    JSON="$(config_json)" || { log "cannot resolve the compose files"; return 1; }
+    CTR="$(container_name "$JSON" "$SERVICE")"
+    log "recovering job $JOB_ID, interrupted in state $STATE"
+    case "$STATE" in recreating | verifying) RECREATED=1 ;; esac
+    if [ "$RECREATED" != 1 ]; then
+        local notes="nothing was changed"
+        if [ "$PINNED" = 1 ]; then
+            notes="$(restore_env)"
+            [ "$notes" != ".env restored" ] || PINNED=0 ROLLED_BACK=1
+        fi
+        set_state interrupted "interrupted in $STATE; $notes" interrupted
+        return 0
+    fi
+    # Recreated (or recreating): finish on the pinned image if it turns healthy.
+    if up_service && verify "$WANT" "$TARGET_ID" "$VERIFY_TIMEOUT_S"; then
+        set_state succeeded "finished at recovery: $CTR runs $WANT ($VERSION)"
+        return 0
+    fi
+    rollback_and_fail "${VERIFY_ERROR:-recreate_failed}" "interrupted in $STATE and not healthy at recovery: ${REASON:-${UP_ERROR:-}}"
+}
+
+cmd_scheduled() {
+    local out auto
+    [ -n "$(conf UPDATE_MANIFEST_URL)" ] || { say "no UPDATE_MANIFEST_URL in $CONF: nothing to check"; exit 0; }
+    out="$(cmd_check)" || exit $?
+    echo "$out"
+    grep -q '^check: 0 update' <<< "$out" && exit 0
+    auto="$(conf UPDATE_AUTO_APPLY)"
+    case "$auto" in
+        true | 1 | yes) say "UPDATE_AUTO_APPLY is on: applying"; cmd_apply ;;
+        *) say "UPDATE_AUTO_APPLY is off: not applying (run '$PROG update apply')" ;;
+    esac
+}
+
+cmd_trust() {
+    local src="${1:-}" key tmp fp
+    [ -n "$src" ] && [ $# -eq 1 ] || usage
+    command -v openssl > /dev/null 2>&1 || refuse untrusted "needs openssl"
+    # OpenSSL 3 reads a private key under -pubin too; a private key has no place on a gateway.
+    ! grep -q "PRIVATE KEY" "$src" 2> /dev/null \
+        || refuse invalid_input "$src holds a private key: give the gateway only the public half (<key>.pub.pem)"
+    if ! { [ "$(grep -c -e '-----BEGIN ' "$src" 2> /dev/null)" = 1 ] && fp="$(key_fingerprint "$src")" && is_fp "$fp"; }; then
+        refuse invalid_input "$src is $NOT_UNCOMPRESSED"
+    fi
+    take_lock
+    ! grep -qxF "$fp" <<< "$(refused_fps "$TRUST/refused.txt")" \
+        || refuse refused_key "$src ($fp) is on the refused list in $TRUST/refused.txt: it is never trusted"
+    key="$(trusted_key)"
+    tmp="$key.new.$$"
+    openssl pkey -pubin -in "$src" -out "$tmp" 2> /dev/null && chmod 644 "$tmp" && mv -f "$tmp" "$key" \
+        || { rm -f "$tmp"; refuse invalid_input "cannot write $key"; }
+    echo "trusted release key: $key ($(key_fingerprint "$key"))"
+}
+
+# keys: see the header.
+cmd_keys() {
+    case "${1:-}" in
+        "") show_keys ;;
+        --from | --bundle | --manifest)
+            [ $# -eq 2 ] && [ -n "$2" ] || usage
+            if [ "$(trust_mode)" = owner ]; then
+                say "an owner key is trusted ($(trusted_key)): key statements are not applied"
+                exit 0
+            fi
+            [ -d "$TRUST" ] || refuse untrusted "no trust set in $TRUST to apply key statements to (install.sh installs the project's)"
+            local before
+            before="$(set_keys "$TRUST" release; echo --; set_keys "$TRUST" root)"
+            case "$1" in
+                --from) apply_chain dir "$2/statements" ;;
+                --bundle) apply_chain dir "$2/release-keys" ;;
+                --manifest)
+                    case "$2" in https://* | file://*) ;; *) refuse invalid_input "the manifest URL must be https:// or file://: $2" ;; esac
+                    apply_chain url "${2%/*}/release-keys" ;;
+            esac
+            if [ "$KS_FROM" = "$KS_TO" ]; then
+                echo "trust set: version $KS_TO, no key statement to apply"
+            else
+                echo "trust set: version $KS_FROM -> $KS_TO"
+                key_changes "$before" "$(set_keys "$TRUST" release; echo --; set_keys "$TRUST" root)"
+            fi ;;
+        *) usage ;;
+    esac
+}
+
+# key_changes <before> <after>: the release and root keys added and removed.
+key_changes() {
+    local kind fp b a
+    for kind in release root; do
+        if [ "$kind" = release ]; then
+            b="$(awk '/^--$/ { exit } { print $1 }' <<< "$1")" a="$(awk '/^--$/ { exit } { print $1 }' <<< "$2")"
+        else
+            b="$(awk 'f { print $1 } /^--$/ { f = 1 }' <<< "$1")" a="$(awk 'f { print $1 } /^--$/ { f = 1 }' <<< "$2")"
+        fi
+        for fp in $a; do grep -qxF "$fp" <<< "$b" || echo "  $kind key added: $fp"; done
+        for fp in $b; do grep -qxF "$fp" <<< "$a" || echo "  $kind key removed: $fp"; done
+    done
+}
+
+show_keys() {
+    local key fp file n=0
+    key="$(trusted_key)"
+    case "$(trust_mode)" in
+        owner)
+            echo "mode: owner key ($key): the only trusted release key; key statements are not applied"
+            echo "release key: $(key_fingerprint "$key" || echo "none: $key is $NOT_UNCOMPRESSED, so every update is refused")"
+            return 0 ;;
+        none)
+            echo "mode: none (no owner key at $key, no trust set in $TRUST): every update is refused"
+            return 0 ;;
+    esac
+    echo "mode: project trust set ($TRUST)"
+    echo "version: $(set_value "$TRUST" version)"
+    echo "threshold: $(set_value "$TRUST" threshold)"
+    while read -r fp file; do [ -z "$fp" ] || { echo "release key: $fp"; n=$((n + 1)); }; done <<< "$(set_keys "$TRUST" release)"
+    [ "$n" -gt 0 ] || echo "release key: none (every update is refused)"
+    while read -r fp file; do [ -z "$fp" ] || echo "root key: $fp"; done <<< "$(set_keys "$TRUST" root)"
+    echo "refused: $(refused_fps "$TRUST/refused.txt" | sort -u | grep -c .) key(s)"
+}
+
+# release_keys_line: the trusted release keys' fingerprints, and where they come from.
+release_keys_line() {
+    local keys
+    case "$(trust_mode)" in
+        owner) echo "$(key_fingerprint "$(trusted_key)" || echo "none: not an uncompressed P-256 key, so every update is refused") (owner key)" ;;
+        project)
+            keys="$(set_keys "$TRUST" release | cut -d' ' -f1 | paste -sd ' ' -)"
+            if [ -n "$keys" ]; then echo "$keys (project trust set, version $(set_value "$TRUST" version))"; else echo "none (every update is refused)"; fi ;;
+        none) echo "none (every update is refused)" ;;
+    esac
+}
+
+# status: see the header.
+cmd_gateway_status() {
+    [ $# -eq 0 ] || usage
+    local cfg svc name json state health bad=0 code version job
+    cfg="$(config_json)" || { say "cannot read the compose files in $DIR"; exit 1; }
+    printf '%-16s %-18s %-9s %s\n' SERVICE CONTAINER STATE HEALTH
+    for svc in $(jq -r '.services | keys[]' <<< "$cfg"); do
+        name="$(container_name "$cfg" "$svc")"
+        if json="$(docker container inspect "$name" 2> /dev/null)"; then
+            state="$(jq -r 'if .[0].State.Running then "running" else "stopped" end' <<< "$json")"
+            health="$(jq -r '.[0].State.Health.Status // "-"' <<< "$json")"
+        else
+            state=missing health=-
+        fi
+        printf '%-16s %-18s %-9s %s\n' "$svc" "$name" "$state" "$health"
+        [ "$state" = running ] && { [ "$health" = healthy ] || [ "$health" = - ]; } || bad=1
+        if [ "$svc" = gateway-server ] && [ -n "${json:-}" ]; then
+            version="$(jq -r '.[0].Config.Labels["org.opencontainers.image.version"] // empty' <<< "$json")"
+        fi
+    done
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8000/api/health 2> /dev/null)"
+    [ "$code" = 200 ] || bad=1
+    echo "console:  /api/health through caddy: $([ "$code" = 200 ] && echo 200 || echo "no answer (${code:-000})")"
+    echo "version:  ${version:-unknown}"
+    echo "release keys: $(release_keys_line)"
+    job=""
+    for job in "$STATE_ROOT"/[0-9]*/; do :; done # the last in name order: a job's name starts with its time
+    if [ -f "${job}state.json" ]; then
+        echo "last update: $(basename "$job"): $(jq -r '.state' "${job}state.json")"
+    else
+        echo "last update: none"
+    fi
+    exit "$bad"
+}
+
+# logs: see the header.
+cmd_logs() {
+    local args=() tail=--tail=200
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --follow | -f) args+=(--follow); shift ;;
+            --since | --tail) [ $# -ge 2 ] || usage; [ "$1" = --tail ] && tail=""; args+=("$1" "$2"); shift 2 ;;
+            -*) usage ;;
+            *) args+=("$1"); shift ;;
+        esac
+    done
+    compose logs ${tail:+"$tail"} ${args[@]+"${args[@]}"} # bash before 4.4 calls an empty array unbound
+}
+
+# setup-code: see the header.
+cmd_setup_code() {
+    [ $# -le 1 ] || usage
+    case "${1:-new}" in new | status) ;; *) usage ;; esac
+    compose exec -T gateway-server gw-setup-code "${1:-new}"
+}
+
+main() {
+    case "${1:-}" in
+        setup-code)
+            [ -f "$DIR/.env" ] || { say "no $DIR/.env (NODESCALE_DIR is $DIR)"; exit 2; }
+            shift; cmd_setup_code "$@"
+            exit $? ;;
+        status | logs)
+            command -v jq > /dev/null 2>&1 || { say "needs jq"; exit 2; }
+            [ -f "$DIR/.env" ] || { say "no $DIR/.env (NODESCALE_DIR is $DIR)"; exit 2; }
+            if [ "$1" = status ]; then shift; cmd_gateway_status "$@"; else shift; cmd_logs "$@"; fi
+            exit $? ;;
+    esac
+    [ "${1:-}" = update ] || usage
+    shift
+    command -v jq > /dev/null 2>&1 || { say "needs jq"; exit 2; }
+    is_uint "$MIN_FREE_MB" && is_uint "$VERIFY_TIMEOUT_S" && is_uint "$POLL_S" && is_uint "$STEADY_S" \
+        && is_uint "$UP_TIMEOUT_S" && is_uint "$PULL_TIMEOUT_S" || { say "the UPDATE_* tunables must be whole numbers"; exit 2; }
+    [ -f "$DIR/.env" ] || { say "no $DIR/.env (NODESCALE_DIR is $DIR)"; exit 2; }
+    recover_trust
+    SOURCE="" VERSION="" WANT="" RESTORE_FROM="" REL_DIR="" KS_TMP="" BUNDLE="" LOCKED=0
+    trap cleanup EXIT
+    case "${1:-}" in
+        check) shift; cmd_check "$@" ;;
+        apply) shift; cmd_apply "$@" ;;
+        status) shift; cmd_status "$@" ;;
+        recover) shift; cmd_recover ;;
+        scheduled) shift; cmd_scheduled ;;
+        trust) shift; cmd_trust "$@" ;;
+        keys) shift; cmd_keys "$@" ;;
+        *) usage ;;
+    esac
+}
+
+main "$@"

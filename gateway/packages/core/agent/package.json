@@ -1,0 +1,50 @@
+{
+  "name": "@iot/agent-core",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "One MCP agent server for every host: the site verbs, the guide and three transports",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "node": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "default": "./src/index.ts"
+    },
+    "./evals": {
+      "development": "./evals/index.ts",
+      "default": "./evals/index.ts"
+    }
+  },
+  "bin": {
+    "nodescale-agent": "./dist/bin/stdio.js"
+  },
+  "files": [
+    "dist",
+    "guide"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src/ evals/",
+    "test": "vitest run --project unit --project integration",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.28.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@iot/web-platform": "workspace:*",
+    "@types/node": "^22.10.5",
+    "eslint": "^9.17.0",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.19.0",
+    "vitest": "^4.0.0"
+  }
+}

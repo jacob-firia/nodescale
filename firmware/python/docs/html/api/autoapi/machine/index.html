@@ -1,0 +1,1251 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../../genindex.html"><link rel="search" title="Search" href="../../search.html"><link rel="next" title="time" href="../time/index.html"><link rel="prev" title="board" href="../board/index.html">
+
+    <!-- Generated with Sphinx 9.1.0 and Furo 2025.12.19 -->
+        <title>machine - NodeScale API reference</title>
+      <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=4ae1632d" />
+    <link rel="stylesheet" type="text/css" href="../../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #0b6e8a;
+  --color-brand-content: #0b6e8a;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #5cc4e0;
+  --color-brand-content: #5cc4e0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #5cc4e0;
+  --color-brand-content: #5cc4e0;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../../index.html"><div class="brand">NodeScale API reference</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../../index.html">
+  
+  <span class="sidebar-brand-text">NodeScale API reference</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Modules</span></p>
+<ul class="current">
+<li class="toctree-l1 has-children"><a class="reference internal" href="../nodescale/index.html">nodescale</a><input aria-label="Toggle navigation of nodescale" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../nodescale/ble/index.html">nodescale.ble</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../nodescale/cli/index.html">nodescale.cli</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../nodescale/dm/index.html">nodescale.dm</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../nodescale/led/index.html">nodescale.led</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../nodescale/net/index.html">nodescale.net</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../nodescale/nv/index.html">nodescale.nv</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../nodescale/port/index.html">nodescale.port</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../nodescale/safe/index.html">nodescale.safe</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../nodescale/sys/index.html">nodescale.sys</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../board/index.html">board</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">machine</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../time/index.html">time</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../_onewire/index.html">_onewire</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../nodescale_features/index.html">nodescale_features</a><input aria-label="Toggle navigation of nodescale_features" class="toctree-checkbox" id="toctree-checkbox-2" name="toctree-checkbox-2" role="switch" type="checkbox"/><label for="toctree-checkbox-2"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../nodescale_features/envsns/index.html">nodescale_features.envsns</a></li>
+</ul>
+</li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="module-machine">
+<span id="machine"></span><h1>machine<a class="headerlink" href="#module-machine" title="Link to this heading">¶</a></h1>
+<p>MicroPython’s <code class="docutils literal notranslate"><span class="pre">machine</span></code>, as this core provides it.</p>
+<p>Stock MicroPython classes, built from <code class="docutils literal notranslate"><span class="pre">firmware/micropython/extmod/</span></code> with
+the port’s parts in <code class="docutils literal notranslate"><span class="pre">firmware/node/mp/</span></code> (<code class="docutils literal notranslate"><span class="pre">machine_*.c</span></code>,
+<code class="docutils literal notranslate"><span class="pre">modmachine_port.c</span></code>; configuration in <code class="docutils literal notranslate"><span class="pre">mpconfigport.h</span></code>;
+<code class="docutils literal notranslate"><span class="pre">TheoryOfOps.md</span></code> 5.10). Each is restricted to the mikroBUS socket’s
+twelve pins, which <a class="reference internal" href="../board/index.html#module-board" title="board"><code class="xref py py-mod docutils literal notranslate"><span class="pre">board</span></code></a> names, with one fixed instance where the
+hardware has one.</p>
+<p>A pin stays disabled until the application uses it. Everything an
+application constructs is released at a soft restart: controllers reset,
+pins back to disabled, interrupts off. An <code class="docutils literal notranslate"><span class="pre">I2C</span></code>, <code class="docutils literal notranslate"><span class="pre">SPI</span></code>, <code class="docutils literal notranslate"><span class="pre">UART</span></code> or
+<code class="docutils literal notranslate"><span class="pre">PWM</span></code> or <code class="docutils literal notranslate"><span class="pre">Counter</span></code> object used after that (or after its <code class="docutils literal notranslate"><span class="pre">deinit()</span></code>) raises
+<code class="docutils literal notranslate"><span class="pre">OSError(EPERM)</span></code>. A <code class="docutils literal notranslate"><span class="pre">Pin</span></code> raises nothing but is back to disabled until
+its <code class="docutils literal notranslate"><span class="pre">init()</span></code>; an <code class="docutils literal notranslate"><span class="pre">ADC</span></code> takes its pin and the converter back at its next
+read. Nothing stops a <code class="docutils literal notranslate"><span class="pre">Pin</span></code> on a pin a bus holds: that is the
+application’s choice.</p>
+<p><strong>Present:</strong> <a class="reference internal" href="#machine.Pin" title="machine.Pin"><code class="xref py py-class docutils literal notranslate"><span class="pre">Pin</span></code></a>, <a class="reference internal" href="#machine.I2C" title="machine.I2C"><code class="xref py py-class docutils literal notranslate"><span class="pre">I2C</span></code></a>, <a class="reference internal" href="#machine.SoftI2C" title="machine.SoftI2C"><code class="xref py py-class docutils literal notranslate"><span class="pre">SoftI2C</span></code></a>, <a class="reference internal" href="#machine.SPI" title="machine.SPI"><code class="xref py py-class docutils literal notranslate"><span class="pre">SPI</span></code></a>,
+<a class="reference internal" href="#machine.UART" title="machine.UART"><code class="xref py py-class docutils literal notranslate"><span class="pre">UART</span></code></a>, <a class="reference internal" href="#machine.ADC" title="machine.ADC"><code class="xref py py-class docutils literal notranslate"><span class="pre">ADC</span></code></a>, <a class="reference internal" href="#machine.PWM" title="machine.PWM"><code class="xref py py-class docutils literal notranslate"><span class="pre">PWM</span></code></a>, <a class="reference internal" href="#machine.Counter" title="machine.Counter"><code class="xref py py-class docutils literal notranslate"><span class="pre">Counter</span></code></a>,
+<a class="reference internal" href="#machine.time_pulse_us" title="machine.time_pulse_us"><code class="xref py py-func docutils literal notranslate"><span class="pre">time_pulse_us()</span></code></a>, <a class="reference internal" href="#machine.idle" title="machine.idle"><code class="xref py py-func docutils literal notranslate"><span class="pre">idle()</span></code></a>, <a class="reference internal" href="#machine.soft_reset" title="machine.soft_reset"><code class="xref py py-func docutils literal notranslate"><span class="pre">soft_reset()</span></code></a>.</p>
+<p><strong>Absent:</strong> <code class="docutils literal notranslate"><span class="pre">Timer</span></code>, <code class="docutils literal notranslate"><span class="pre">WDT</span></code>, <code class="docutils literal notranslate"><span class="pre">RTC</span></code>, <code class="docutils literal notranslate"><span class="pre">reset()</span></code>, <code class="docutils literal notranslate"><span class="pre">reset_cause()</span></code>,
+<code class="docutils literal notranslate"><span class="pre">bootloader()</span></code>, <code class="docutils literal notranslate"><span class="pre">freq()</span></code>, <code class="docutils literal notranslate"><span class="pre">unique_id()</span></code>, <code class="docutils literal notranslate"><span class="pre">lightsleep()</span></code>,
+<code class="docutils literal notranslate"><span class="pre">deepsleep()</span></code>, <code class="docutils literal notranslate"><span class="pre">mem8</span></code>, <code class="docutils literal notranslate"><span class="pre">mem16</span></code>, <code class="docutils literal notranslate"><span class="pre">mem32</span></code>, <code class="docutils literal notranslate"><span class="pre">SoftSPI</span></code>, <code class="docutils literal notranslate"><span class="pre">Signal</span></code>, <code class="docutils literal notranslate"><span class="pre">Encoder</span></code>,
+<code class="docutils literal notranslate"><span class="pre">disable_irq()</span></code>, <code class="docutils literal notranslate"><span class="pre">enable_irq()</span></code>. The core owns the chip: use
+<code class="docutils literal notranslate"><span class="pre">nodescale.sys.reset_cause()</span></code> and <code class="docutils literal notranslate"><span class="pre">nodescale.sys.unique_id()</span></code> instead.</p>
+<section id="classes">
+<h2>Classes<a class="headerlink" href="#classes" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#machine.Pin" title="machine.Pin"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Pin</span></code></a></p></td>
+<td><p>One of the twelve application pins.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#machine.I2C" title="machine.I2C"><code class="xref py py-obj docutils literal notranslate"><span class="pre">I2C</span></code></a></p></td>
+<td><p>The hardware I2C bus: <code class="docutils literal notranslate"><span class="pre">I2C(0,</span> <span class="pre">*,</span> <span class="pre">freq=100000)</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#machine.SoftI2C" title="machine.SoftI2C"><code class="xref py py-obj docutils literal notranslate"><span class="pre">SoftI2C</span></code></a></p></td>
+<td><p>A bit-banged I2C bus: <code class="docutils literal notranslate"><span class="pre">SoftI2C(scl,</span> <span class="pre">sda,</span> <span class="pre">*,</span> <span class="pre">freq=400000,</span> <span class="pre">timeout=50000)</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#machine.SPI" title="machine.SPI"><code class="xref py py-obj docutils literal notranslate"><span class="pre">SPI</span></code></a></p></td>
+<td><p>The SPI bus: <code class="docutils literal notranslate"><span class="pre">SPI(0,</span> <span class="pre">baudrate=1000000,</span> <span class="pre">*,</span> <span class="pre">polarity=0,</span> <span class="pre">phase=0,</span> <span class="pre">bits=8,</span> <span class="pre">firstbit=SPI.MSB)</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#machine.UART" title="machine.UART"><code class="xref py py-obj docutils literal notranslate"><span class="pre">UART</span></code></a></p></td>
+<td><p>The UART: <code class="docutils literal notranslate"><span class="pre">UART(0,</span> <span class="pre">baudrate=115200,</span> <span class="pre">bits=8,</span> <span class="pre">parity=None,</span> <span class="pre">stop=1,</span> <span class="pre">*,</span> <span class="pre">timeout=0,</span> <span class="pre">timeout_char=1,</span> <span class="pre">de=None)</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#machine.ADC" title="machine.ADC"><code class="xref py py-obj docutils literal notranslate"><span class="pre">ADC</span></code></a></p></td>
+<td><p>An analog input: <code class="docutils literal notranslate"><span class="pre">ADC(pin)</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#machine.PWM" title="machine.PWM"><code class="xref py py-obj docutils literal notranslate"><span class="pre">PWM</span></code></a></p></td>
+<td><p>A PWM output: <code class="docutils literal notranslate"><span class="pre">PWM(pin,</span> <span class="pre">freq=1000,</span> <span class="pre">*,</span> <span class="pre">duty_u16=...,</span> <span class="pre">duty_ns=...)</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#machine.Counter" title="machine.Counter"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Counter</span></code></a></p></td>
+<td><p>A hardware edge counter: <code class="docutils literal notranslate"><span class="pre">Counter(0,</span> <span class="pre">src,</span> <span class="pre">*,</span> <span class="pre">edge=Counter.RISING,</span> <span class="pre">filter_ns=0)</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="functions">
+<h2>Functions<a class="headerlink" href="#functions" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper autosummary longtable docutils container">
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#machine.idle" title="machine.idle"><code class="xref py py-obj docutils literal notranslate"><span class="pre">idle</span></code></a>(→ None)</p></td>
+<td><p>Let the VM task sleep until something wakes it (an interrupt, a callback to run), 1 ms at most.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#machine.soft_reset" title="machine.soft_reset"><code class="xref py py-obj docutils literal notranslate"><span class="pre">soft_reset</span></code></a>(→ NoReturn)</p></td>
+<td><p>Raise <code class="docutils literal notranslate"><span class="pre">SystemExit</span></code>, as <code class="docutils literal notranslate"><span class="pre">sys.exit()</span></code> does.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#machine.time_pulse_us" title="machine.time_pulse_us"><code class="xref py py-obj docutils literal notranslate"><span class="pre">time_pulse_us</span></code></a>(→ int)</p></td>
+<td><p>Time a pulse on <code class="docutils literal notranslate"><span class="pre">pin</span></code>, in microseconds, on a 1 MHz hardware timer.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="module-contents">
+<h2>Module Contents<a class="headerlink" href="#module-contents" title="Link to this heading">¶</a></h2>
+<dl class="py function">
+<dt class="sig sig-object py" id="machine.idle">
+<span class="sig-prename descclassname"><span class="pre">machine.</span></span><span class="sig-name descname"><span class="pre">idle</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.idle" title="Link to this definition">¶</a></dt>
+<dd><p>Let the VM task sleep until something wakes it (an interrupt, a callback to run), 1 ms at most.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="machine.soft_reset">
+<span class="sig-prename descclassname"><span class="pre">machine.</span></span><span class="sig-name descname"><span class="pre">soft_reset</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">NoReturn</span></span></span><a class="headerlink" href="#machine.soft_reset" title="Link to this definition">¶</a></dt>
+<dd><p>Raise <code class="docutils literal notranslate"><span class="pre">SystemExit</span></code>, as <code class="docutils literal notranslate"><span class="pre">sys.exit()</span></code> does.</p>
+<p>Out of <code class="docutils literal notranslate"><span class="pre">main.py</span></code> (or typed at the REPL) it soft-restarts the VM, as on
+MicroPython’s other ports: <code class="docutils literal notranslate"><span class="pre">boot.py</span></code> and <code class="docutils literal notranslate"><span class="pre">main.py</span></code> run again, and it is
+not counted as a failure. Caught on the way out, it restarts nothing;
+<code class="docutils literal notranslate"><span class="pre">nodescale.sys.restart_app()</span></code> restarts from anywhere.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="machine.time_pulse_us">
+<span class="sig-prename descclassname"><span class="pre">machine.</span></span><span class="sig-name descname"><span class="pre">time_pulse_us</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pin</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#machine.Pin" title="machine.Pin"><span class="pre">Pin</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pulse_level</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">timeout_us</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1000000</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#machine.time_pulse_us" title="Link to this definition">¶</a></dt>
+<dd><p>Time a pulse on <code class="docutils literal notranslate"><span class="pre">pin</span></code>, in microseconds, on a 1 MHz hardware timer.</p>
+<p>Waits for the pin to reach <code class="docutils literal notranslate"><span class="pre">pulse_level</span></code> (0 or 1), then times how long it
+stays there. The wait is a busy loop in the VM: it blocks the VM for up
+to <code class="docutils literal notranslate"><span class="pre">timeout_us</span></code> at each of the two edges.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>pin</strong> – a <a class="reference internal" href="#machine.Pin" title="machine.Pin"><code class="xref py py-class docutils literal notranslate"><span class="pre">Pin</span></code></a>, or a <a class="reference internal" href="../board/index.html#module-board" title="board"><code class="xref py py-mod docutils literal notranslate"><span class="pre">board</span></code></a> pin name.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>the pulse’s length; <code class="docutils literal notranslate"><span class="pre">-2</span></code> when the pulse did not start within
+<code class="docutils literal notranslate"><span class="pre">timeout_us</span></code>, <code class="docutils literal notranslate"><span class="pre">-1</span></code> when it did not end within it.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="machine.Pin">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">machine.</span></span><span class="sig-name descname"><span class="pre">Pin</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">id</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#machine.Pin" title="machine.Pin"><span class="pre">Pin</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mode</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">-1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pull</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">value</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#machine.Pin" title="Link to this definition">¶</a></dt>
+<dd><p>One of the twelve application pins.</p>
+<p><code class="docutils literal notranslate"><span class="pre">Pin(id,</span> <span class="pre">mode=-1,</span> <span class="pre">pull=None,</span> <span class="pre">*,</span> <span class="pre">value=None)</span></code>. <code class="docutils literal notranslate"><span class="pre">Pin(id)</span></code> alone returns
+the pin as it is. With <code class="docutils literal notranslate"><span class="pre">pull</span></code> or <code class="docutils literal notranslate"><span class="pre">value</span></code> but no <code class="docutils literal notranslate"><span class="pre">mode</span></code>, the pin keeps
+its mode (an input if it had none).</p>
+<p>An output has no pull; an open-drain pin pulls up or not at all. An output
+reads back what it drives; any other mode reads the pad.</p>
+<p>A <code class="docutils literal notranslate"><span class="pre">Pin</span></code> object is callable: <code class="docutils literal notranslate"><span class="pre">pin()</span></code> reads it and <code class="docutils literal notranslate"><span class="pre">pin(v)</span></code> writes it,
+as <a class="reference internal" href="#machine.Pin.value" title="machine.Pin.value"><code class="xref py py-meth docutils literal notranslate"><span class="pre">value()</span></code></a> does.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>id</strong> – a <a class="reference internal" href="../board/index.html#module-board" title="board"><code class="xref py py-mod docutils literal notranslate"><span class="pre">board</span></code></a> name, such as <code class="docutils literal notranslate"><span class="pre">board.MB1_INT</span></code> (<code class="docutils literal notranslate"><span class="pre">&quot;PC06&quot;</span></code>), or
+a <code class="docutils literal notranslate"><span class="pre">Pin</span></code>.</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>ValueError</strong> – for a pin that is not an application pin, or a bad
+mode, pull or combination.</p></li>
+<li><p><strong>TypeError</strong> – for an <code class="docutils literal notranslate"><span class="pre">id</span></code> that is neither a string nor a <code class="docutils literal notranslate"><span class="pre">Pin</span></code>.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="machine.Pin.IN">
+<span class="sig-name descname"><span class="pre">IN</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#machine.Pin.IN" title="Link to this definition">¶</a></dt>
+<dd><p>Mode: input.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="machine.Pin.OUT">
+<span class="sig-name descname"><span class="pre">OUT</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#machine.Pin.OUT" title="Link to this definition">¶</a></dt>
+<dd><p>Mode: push-pull output.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="machine.Pin.OPEN_DRAIN">
+<span class="sig-name descname"><span class="pre">OPEN_DRAIN</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#machine.Pin.OPEN_DRAIN" title="Link to this definition">¶</a></dt>
+<dd><p>Mode: open drain (wired AND).</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="machine.Pin.PULL_UP">
+<span class="sig-name descname"><span class="pre">PULL_UP</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#machine.Pin.PULL_UP" title="Link to this definition">¶</a></dt>
+<dd><p>Pull: up.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="machine.Pin.PULL_DOWN">
+<span class="sig-name descname"><span class="pre">PULL_DOWN</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#machine.Pin.PULL_DOWN" title="Link to this definition">¶</a></dt>
+<dd><p>Pull: down (inputs only).</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="machine.Pin.IRQ_RISING">
+<span class="sig-name descname"><span class="pre">IRQ_RISING</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#machine.Pin.IRQ_RISING" title="Link to this definition">¶</a></dt>
+<dd><p>Trigger: rising edge.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="machine.Pin.IRQ_FALLING">
+<span class="sig-name descname"><span class="pre">IRQ_FALLING</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#machine.Pin.IRQ_FALLING" title="Link to this definition">¶</a></dt>
+<dd><p>Trigger: falling edge.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.Pin.init">
+<span class="sig-name descname"><span class="pre">init</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">mode</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">-1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pull</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">value</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.Pin.init" title="Link to this definition">¶</a></dt>
+<dd><p>Reconfigure the pin, with the constructor’s arguments.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.Pin.value">
+<span class="sig-name descname"><span class="pre">value</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#machine.Pin.value" title="Link to this definition">¶</a></dt>
+<dt class="sig sig-object py">
+<span class="sig-name descname"><span class="pre">value</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">x</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">value()</span></code> reads the pin, 0 or 1; <code class="docutils literal notranslate"><span class="pre">value(x)</span></code> drives it to <code class="docutils literal notranslate"><span class="pre">x</span></code>’s truth.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.Pin.__call__">
+<span class="sig-name descname"><span class="pre">__call__</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#machine.Pin.__call__" title="Link to this definition">¶</a></dt>
+<dt class="sig sig-object py">
+<span class="sig-name descname"><span class="pre">__call__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">x</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span></dt>
+<dd><p>As <a class="reference internal" href="#machine.Pin.value" title="machine.Pin.value"><code class="xref py py-meth docutils literal notranslate"><span class="pre">value()</span></code></a>: <code class="docutils literal notranslate"><span class="pre">pin()</span></code> reads, <code class="docutils literal notranslate"><span class="pre">pin(x)</span></code> writes.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.Pin.on">
+<span class="sig-name descname"><span class="pre">on</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.Pin.on" title="Link to this definition">¶</a></dt>
+<dd><p>Drive high.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.Pin.off">
+<span class="sig-name descname"><span class="pre">off</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.Pin.off" title="Link to this definition">¶</a></dt>
+<dd><p>Drive low.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.Pin.high">
+<span class="sig-name descname"><span class="pre">high</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.Pin.high" title="Link to this definition">¶</a></dt>
+<dd><p>Drive high (as <a class="reference internal" href="#machine.Pin.on" title="machine.Pin.on"><code class="xref py py-meth docutils literal notranslate"><span class="pre">on()</span></code></a>).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.Pin.low">
+<span class="sig-name descname"><span class="pre">low</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.Pin.low" title="Link to this definition">¶</a></dt>
+<dd><p>Drive low (as <a class="reference internal" href="#machine.Pin.off" title="machine.Pin.off"><code class="xref py py-meth docutils literal notranslate"><span class="pre">off()</span></code></a>).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.Pin.toggle">
+<span class="sig-name descname"><span class="pre">toggle</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.Pin.toggle" title="Link to this definition">¶</a></dt>
+<dd><p>Invert the output.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.Pin.irq">
+<span class="sig-name descname"><span class="pre">irq</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">handler</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Callable</span><span class="p"><span class="pre">[</span></span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#machine.Pin" title="machine.Pin"><span class="pre">Pin</span></a><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">trigger</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">3</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hard</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.Pin.irq" title="Link to this definition">¶</a></dt>
+<dd><p>Call <code class="docutils literal notranslate"><span class="pre">handler(pin)</span></code> on an edge, or stop (<code class="docutils literal notranslate"><span class="pre">handler=None</span></code>).</p>
+<p>The handler runs in the VM soon after the edge, never in the
+interrupt. Edges that come while the VM is busy coalesce into one
+call. A pin with no mode becomes an input. Returns <code class="docutils literal notranslate"><span class="pre">None</span></code> (stock
+MicroPython returns an irq object).</p>
+<p>At most four pins may have an interrupt among PB00 to PB03, PC00 and
+PC01, and four among PC05 to PC10.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>trigger</strong> – <code class="docutils literal notranslate"><span class="pre">Pin.IRQ_RISING</span></code>, <code class="docutils literal notranslate"><span class="pre">Pin.IRQ_FALLING</span></code>, or both OR-ed
+(the default).</p></li>
+<li><p><strong>hard</strong> – must be false: handlers run in the VM.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>ValueError</strong> – for <code class="docutils literal notranslate"><span class="pre">hard=True</span></code> or another <code class="docutils literal notranslate"><span class="pre">trigger</span></code>.</p></li>
+<li><p><strong>TypeError</strong> – for a handler that is not callable.</p></li>
+<li><p><strong>OSError</strong> – when no interrupt is free in the pin’s group.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="machine.I2C">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">machine.</span></span><span class="sig-name descname"><span class="pre">I2C</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">id</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">freq</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">100000</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#machine.I2C" title="Link to this definition">¶</a></dt>
+<dd><p>The hardware I2C bus: <code class="docutils literal notranslate"><span class="pre">I2C(0,</span> <span class="pre">*,</span> <span class="pre">freq=100000)</span></code>.</p>
+<p>I2C0 on <a class="reference internal" href="../board/index.html#board.MB1_SCL" title="board.MB1_SCL"><code class="xref py py-data docutils literal notranslate"><span class="pre">board.MB1_SCL</span></code></a> and <a class="reference internal" href="../board/index.html#board.MB1_SDA" title="board.MB1_SDA"><code class="xref py py-data docutils literal notranslate"><span class="pre">board.MB1_SDA</span></code></a>
+(<code class="docutils literal notranslate"><span class="pre">board.QWIIC_I2C</span></code>), open drain with the board’s 10 kOhm pull-ups.</p>
+<p>Each transfer runs in the VM with a 100 ms timeout. Before it starts, SCL
+and SDA are read: a line held low fails the transfer with <code class="docutils literal notranslate"><span class="pre">EIO</span></code> rather
+than let it run, since the controller would read SDA held low as an ACK
+on every byte and zeros as data. After that, a timeout or a bus error,
+the bus clears itself before the error is raised: SCL clocked
+nine times, a STOP, the controller reset, so a device left holding SDA
+(by a glitch, or a reset of the node mid-transfer) lets go, and the next
+transfer can succeed with no restart. The error still reaches the caller:
+nothing is retried or hidden, because the device may have lost its state.
+A clear ends whatever <em>every</em> device on the bus was doing, so a driver
+keeps <code class="docutils literal notranslate"><span class="pre">stats()[&quot;clears&quot;]</span></code> from its own init and sets its device up
+again when it moves:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">clears</span> <span class="o">=</span> <span class="n">i2c</span><span class="o">.</span><span class="n">stats</span><span class="p">()[</span><span class="s2">"clears"</span><span class="p">]</span>
+<span class="o">...</span>
+<span class="k">if</span> <span class="n">i2c</span><span class="o">.</span><span class="n">stats</span><span class="p">()[</span><span class="s2">"clears"</span><span class="p">]</span> <span class="o">!=</span> <span class="n">clears</span><span class="p">:</span>
+    <span class="n">sensor</span><span class="o">.</span><span class="n">init</span><span class="p">()</span>          <span class="c1"># its configuration may be gone</span>
+    <span class="n">clears</span> <span class="o">=</span> <span class="n">i2c</span><span class="o">.</span><span class="n">stats</span><span class="p">()[</span><span class="s2">"clears"</span><span class="p">]</span>
+</pre></div>
+</div>
+<p>The bus also clears once when it is constructed, uncounted.</p>
+<p>The controller ends
+every transaction with a STOP, so <code class="docutils literal notranslate"><span class="pre">stop=False</span></code> is honoured only when a
+read follows in the same call, as <a class="reference internal" href="#machine.I2C.readfrom_mem" title="machine.I2C.readfrom_mem"><code class="xref py py-meth docutils literal notranslate"><span class="pre">readfrom_mem()</span></code></a> does (a write and
+a read with a repeated start). A transfer takes one or two buffers:
+<a class="reference internal" href="#machine.I2C.writevto" title="machine.I2C.writevto"><code class="xref py py-meth docutils literal notranslate"><span class="pre">writevto()</span></code></a> with more raises <code class="docutils literal notranslate"><span class="pre">OSError(EINVAL)</span></code>.</p>
+<p>The bus keeps its pins until the VM restarts: <a class="reference internal" href="#machine.I2C.deinit" title="machine.I2C.deinit"><code class="xref py py-meth docutils literal notranslate"><span class="pre">deinit()</span></code></a> does nothing.
+The primitive operations (<a class="reference internal" href="#machine.I2C.start" title="machine.I2C.start"><code class="xref py py-meth docutils literal notranslate"><span class="pre">start()</span></code></a>, <a class="reference internal" href="#machine.I2C.stop" title="machine.I2C.stop"><code class="xref py py-meth docutils literal notranslate"><span class="pre">stop()</span></code></a>, <a class="reference internal" href="#machine.I2C.readinto" title="machine.I2C.readinto"><code class="xref py py-meth docutils literal notranslate"><span class="pre">readinto()</span></code></a>,
+<a class="reference internal" href="#machine.I2C.write" title="machine.I2C.write"><code class="xref py py-meth docutils literal notranslate"><span class="pre">write()</span></code></a>) and <a class="reference internal" href="#machine.I2C.init" title="machine.I2C.init"><code class="xref py py-meth docutils literal notranslate"><span class="pre">init()</span></code></a> are <a class="reference internal" href="#machine.SoftI2C" title="machine.SoftI2C"><code class="xref py py-class docutils literal notranslate"><span class="pre">SoftI2C</span></code></a>’s only; here they
+raise <code class="docutils literal notranslate"><span class="pre">OSError(&quot;I2C</span> <span class="pre">operation</span> <span class="pre">not</span> <span class="pre">supported&quot;)</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> – 0, the one bus.</p></li>
+<li><p><strong>freq</strong> – up to 400000 Hz. Fast mode tops out a little lower with this
+part’s dividers (the SHT40 runs at 392 kHz when asked for 400 kHz).</p></li>
+</ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>ValueError</strong> – for another <code class="docutils literal notranslate"><span class="pre">id</span></code>, or <code class="docutils literal notranslate"><span class="pre">freq</span></code> not in 1 to 400000.</p></li>
+<li><p><strong>OSError</strong> – from a transfer: <code class="docutils literal notranslate"><span class="pre">ENODEV</span></code> when the device does not
+acknowledge (the bus is fine: nothing is cleared), <code class="docutils literal notranslate"><span class="pre">ETIMEDOUT</span></code> past
+the timeout, <code class="docutils literal notranslate"><span class="pre">EIO</span></code> for another bus error (both after a clear),
+<code class="docutils literal notranslate"><span class="pre">EPERM</span></code> after the VM restarted under the object.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.I2C.init">
+<span class="sig-name descname"><span class="pre">init</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.I2C.init" title="Link to this definition">¶</a></dt>
+<dd><p>Not supported on the hardware bus (<code class="docutils literal notranslate"><span class="pre">OSError</span></code>).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.I2C.deinit">
+<span class="sig-name descname"><span class="pre">deinit</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.I2C.deinit" title="Link to this definition">¶</a></dt>
+<dd><p>Does nothing on the hardware bus.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.I2C.scan">
+<span class="sig-name descname"><span class="pre">scan</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#machine.I2C.scan" title="Link to this definition">¶</a></dt>
+<dd><p>The 7-bit addresses, 0x08 to 0x77, that acknowledge.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.I2C.recover">
+<span class="sig-name descname"><span class="pre">recover</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">bool</span></span></span><a class="headerlink" href="#machine.I2C.recover" title="Link to this definition">¶</a></dt>
+<dd><p>Clear the bus now, as a timeout does; counted in <a class="reference internal" href="#machine.I2C.stats" title="machine.I2C.stats"><code class="xref py py-meth docutils literal notranslate"><span class="pre">stats()</span></code></a>.</p>
+<p><a class="reference internal" href="#machine.I2C" title="machine.I2C"><code class="xref py py-class docutils literal notranslate"><span class="pre">I2C</span></code></a> only: <a class="reference internal" href="#machine.SoftI2C" title="machine.SoftI2C"><code class="xref py py-class docutils literal notranslate"><span class="pre">SoftI2C</span></code></a> has no <code class="docutils literal notranslate"><span class="pre">recover()</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p>whether SCL and SDA are both high afterwards. <code class="docutils literal notranslate"><span class="pre">False</span></code> means
+something still holds a line low (a device holding SCL, or a
+short), which no clear can free.</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>OSError</strong> – <code class="docutils literal notranslate"><span class="pre">EPERM</span></code> after the VM restarted under the object.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.I2C.stats">
+<span class="sig-name descname"><span class="pre">stats</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></span></span><a class="headerlink" href="#machine.I2C.stats" title="Link to this definition">¶</a></dt>
+<dd><p>The bus’s counts since the node booted, across soft restarts.</p>
+<p><code class="docutils literal notranslate"><span class="pre">{&quot;nack&quot;:</span> <span class="pre">n,</span> <span class="pre">&quot;timeout&quot;:</span> <span class="pre">n,</span> <span class="pre">&quot;buserr&quot;:</span> <span class="pre">n,</span> <span class="pre">&quot;clears&quot;:</span> <span class="pre">n}</span></code>: transfers a
+device did not acknowledge, transfers past the timeout, other bus
+errors (a line found held low at the start included), and clears (each timeout and bus error, and each
+<a class="reference internal" href="#machine.I2C.recover" title="machine.I2C.recover"><code class="xref py py-meth docutils literal notranslate"><span class="pre">recover()</span></code></a>). A <a class="reference internal" href="#machine.I2C.scan" title="machine.I2C.scan"><code class="xref py py-meth docutils literal notranslate"><span class="pre">scan()</span></code></a> counts a NACK for each address
+that does not answer. <a class="reference internal" href="#machine.I2C" title="machine.I2C"><code class="xref py py-class docutils literal notranslate"><span class="pre">I2C</span></code></a> only: <a class="reference internal" href="#machine.SoftI2C" title="machine.SoftI2C"><code class="xref py py-class docutils literal notranslate"><span class="pre">SoftI2C</span></code></a> has no
+<code class="docutils literal notranslate"><span class="pre">stats()</span></code>. <code class="docutils literal notranslate"><span class="pre">API_VERSION</span></code> 9, as is the clearing itself.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.I2C.start">
+<span class="sig-name descname"><span class="pre">start</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.I2C.start" title="Link to this definition">¶</a></dt>
+<dd><p>A START condition (<a class="reference internal" href="#machine.SoftI2C" title="machine.SoftI2C"><code class="xref py py-class docutils literal notranslate"><span class="pre">SoftI2C</span></code></a> only).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.I2C.stop">
+<span class="sig-name descname"><span class="pre">stop</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.I2C.stop" title="Link to this definition">¶</a></dt>
+<dd><p>A STOP condition (<a class="reference internal" href="#machine.SoftI2C" title="machine.SoftI2C"><code class="xref py py-class docutils literal notranslate"><span class="pre">SoftI2C</span></code></a> only).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.I2C.readinto">
+<span class="sig-name descname"><span class="pre">readinto</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">buf</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bytearray</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nack</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.I2C.readinto" title="Link to this definition">¶</a></dt>
+<dd><p>Read into <code class="docutils literal notranslate"><span class="pre">buf</span></code>, NACKing the last byte if <code class="docutils literal notranslate"><span class="pre">nack</span></code> (<a class="reference internal" href="#machine.SoftI2C" title="machine.SoftI2C"><code class="xref py py-class docutils literal notranslate"><span class="pre">SoftI2C</span></code></a> only).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.I2C.write">
+<span class="sig-name descname"><span class="pre">write</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">buf</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bytes</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#machine.I2C.write" title="Link to this definition">¶</a></dt>
+<dd><p>Write <code class="docutils literal notranslate"><span class="pre">buf</span></code>; returns the number of ACKs (<a class="reference internal" href="#machine.SoftI2C" title="machine.SoftI2C"><code class="xref py py-class docutils literal notranslate"><span class="pre">SoftI2C</span></code></a> only).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.I2C.readfrom">
+<span class="sig-name descname"><span class="pre">readfrom</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">addr</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nbytes</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stop</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">bytes</span></span></span><a class="headerlink" href="#machine.I2C.readfrom" title="Link to this definition">¶</a></dt>
+<dd><p>Read <code class="docutils literal notranslate"><span class="pre">nbytes</span></code> from the device at <code class="docutils literal notranslate"><span class="pre">addr</span></code>.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.I2C.readfrom_into">
+<span class="sig-name descname"><span class="pre">readfrom_into</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">addr</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">buf</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bytearray</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stop</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.I2C.readfrom_into" title="Link to this definition">¶</a></dt>
+<dd><p>Read into <code class="docutils literal notranslate"><span class="pre">buf</span></code> from the device at <code class="docutils literal notranslate"><span class="pre">addr</span></code>.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.I2C.writeto">
+<span class="sig-name descname"><span class="pre">writeto</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">addr</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">buf</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bytes</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stop</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#machine.I2C.writeto" title="Link to this definition">¶</a></dt>
+<dd><p>Write <code class="docutils literal notranslate"><span class="pre">buf</span></code> to the device at <code class="docutils literal notranslate"><span class="pre">addr</span></code>; returns the bytes written.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.I2C.writevto">
+<span class="sig-name descname"><span class="pre">writevto</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">addr</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vector</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">bytes</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stop</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#machine.I2C.writevto" title="Link to this definition">¶</a></dt>
+<dd><p>Write the buffers of <code class="docutils literal notranslate"><span class="pre">vector</span></code> in one transaction; returns the bytes written.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.I2C.readfrom_mem">
+<span class="sig-name descname"><span class="pre">readfrom_mem</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">addr</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">memaddr</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nbytes</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">addrsize</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">8</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">bytes</span></span></span><a class="headerlink" href="#machine.I2C.readfrom_mem" title="Link to this definition">¶</a></dt>
+<dd><p>Write <code class="docutils literal notranslate"><span class="pre">memaddr</span></code> (<code class="docutils literal notranslate"><span class="pre">addrsize</span></code> bits), then read <code class="docutils literal notranslate"><span class="pre">nbytes</span></code>, with a repeated start.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.I2C.readfrom_mem_into">
+<span class="sig-name descname"><span class="pre">readfrom_mem_into</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">addr</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">memaddr</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">buf</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bytearray</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">addrsize</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">8</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.I2C.readfrom_mem_into" title="Link to this definition">¶</a></dt>
+<dd><p>Write <code class="docutils literal notranslate"><span class="pre">memaddr</span></code>, then read into <code class="docutils literal notranslate"><span class="pre">buf</span></code>, with a repeated start.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.I2C.writeto_mem">
+<span class="sig-name descname"><span class="pre">writeto_mem</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">addr</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">memaddr</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">buf</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bytes</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">addrsize</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">8</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.I2C.writeto_mem" title="Link to this definition">¶</a></dt>
+<dd><p>Write <code class="docutils literal notranslate"><span class="pre">memaddr</span></code> and then <code class="docutils literal notranslate"><span class="pre">buf</span></code>.</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="machine.SoftI2C">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">machine.</span></span><span class="sig-name descname"><span class="pre">SoftI2C</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">scl</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#machine.Pin" title="machine.Pin"><span class="pre">Pin</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sda</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#machine.Pin" title="machine.Pin"><span class="pre">Pin</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">freq</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">400000</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">timeout</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">50000</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#machine.SoftI2C" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="#machine.I2C" title="machine.I2C"><code class="xref py py-obj docutils literal notranslate"><span class="pre">I2C</span></code></a></p>
+<p>A bit-banged I2C bus: <code class="docutils literal notranslate"><span class="pre">SoftI2C(scl,</span> <span class="pre">sda,</span> <span class="pre">*,</span> <span class="pre">freq=400000,</span> <span class="pre">timeout=50000)</span></code>.</p>
+<p>On any two application pins, open drain with the pins’ own weak pull-ups
+(about 40 kOhm) beside any on the board or module. Not on
+<a class="reference internal" href="../board/index.html#board.MB1_SCL" title="board.MB1_SCL"><code class="xref py py-data docutils literal notranslate"><span class="pre">board.MB1_SCL</span></code></a> and <a class="reference internal" href="../board/index.html#board.MB1_SDA" title="board.MB1_SDA"><code class="xref py py-data docutils literal notranslate"><span class="pre">board.MB1_SDA</span></code></a> once <code class="docutils literal notranslate"><span class="pre">I2C(0)</span></code> holds
+them: the hardware bus keeps its pins until the VM restarts. Every
+method of <a class="reference internal" href="#machine.I2C" title="machine.I2C"><code class="xref py py-class docutils literal notranslate"><span class="pre">I2C</span></code></a> works, the primitive ones too.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>scl</strong> – a <a class="reference internal" href="#machine.Pin" title="machine.Pin"><code class="xref py py-class docutils literal notranslate"><span class="pre">Pin</span></code></a> or <a class="reference internal" href="../board/index.html#module-board" title="board"><code class="xref py py-mod docutils literal notranslate"><span class="pre">board</span></code></a> pin name.</p></li>
+<li><p><strong>sda</strong> – a <a class="reference internal" href="#machine.Pin" title="machine.Pin"><code class="xref py py-class docutils literal notranslate"><span class="pre">Pin</span></code></a> or <a class="reference internal" href="../board/index.html#module-board" title="board"><code class="xref py py-mod docutils literal notranslate"><span class="pre">board</span></code></a> pin name.</p></li>
+<li><p><strong>freq</strong> – the clock, in Hz.</p></li>
+<li><p><strong>timeout</strong> – how long a device may stretch the clock, in microseconds.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.SoftI2C.init">
+<span class="sig-name descname"><span class="pre">init</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">scl</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#machine.Pin" title="machine.Pin"><span class="pre">Pin</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sda</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#machine.Pin" title="machine.Pin"><span class="pre">Pin</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">freq</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">400000</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">timeout</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">50000</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.SoftI2C.init" title="Link to this definition">¶</a></dt>
+<dd><p>Reconfigure the bus, with the constructor’s arguments.</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="machine.SPI">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">machine.</span></span><span class="sig-name descname"><span class="pre">SPI</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">id</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">baudrate</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1000000</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">polarity</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">phase</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">8</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">firstbit</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#machine.SPI" title="Link to this definition">¶</a></dt>
+<dd><p>The SPI bus: <code class="docutils literal notranslate"><span class="pre">SPI(0,</span> <span class="pre">baudrate=1000000,</span> <span class="pre">*,</span> <span class="pre">polarity=0,</span> <span class="pre">phase=0,</span> <span class="pre">bits=8,</span> <span class="pre">firstbit=SPI.MSB)</span></code>.</p>
+<p>EUSART3, controller only, 8 bits, on <a class="reference internal" href="../board/index.html#board.MB1_SCK" title="board.MB1_SCK"><code class="xref py py-data docutils literal notranslate"><span class="pre">board.MB1_SCK</span></code></a>,
+<a class="reference internal" href="../board/index.html#board.MB1_MOSI" title="board.MB1_MOSI"><code class="xref py py-data docutils literal notranslate"><span class="pre">board.MB1_MOSI</span></code></a> and <a class="reference internal" href="../board/index.html#board.MB1_MISO" title="board.MB1_MISO"><code class="xref py py-data docutils literal notranslate"><span class="pre">board.MB1_MISO</span></code></a>. Chip select is a
+<a class="reference internal" href="#machine.Pin" title="machine.Pin"><code class="xref py py-class docutils literal notranslate"><span class="pre">Pin</span></code></a> (<code class="docutils literal notranslate"><span class="pre">board.MB1_CS</span></code>). Transfers are polled in the VM, a byte at
+a time.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> – 0, the one bus (<code class="docutils literal notranslate"><span class="pre">board.MB1_SPI</span></code>).</p></li>
+<li><p><strong>baudrate</strong> – from about 153 kHz (an 8-bit divider of 39 MHz) up to
+half the EUSART’s clock.</p></li>
+<li><p><strong>polarity</strong> – the clock’s idle level, 0 or 1.</p></li>
+<li><p><strong>phase</strong> – 0 samples on the first clock edge, 1 on the second.</p></li>
+<li><p><strong>bits</strong> – 8; another value raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>.</p></li>
+<li><p><strong>firstbit</strong> – <a class="reference internal" href="#machine.SPI.MSB" title="machine.SPI.MSB"><code class="xref py py-data docutils literal notranslate"><span class="pre">SPI.MSB</span></code></a> or <a class="reference internal" href="#machine.SPI.LSB" title="machine.SPI.LSB"><code class="xref py py-data docutils literal notranslate"><span class="pre">SPI.LSB</span></code></a>.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>ValueError</strong> – for another <code class="docutils literal notranslate"><span class="pre">id</span></code>, <code class="docutils literal notranslate"><span class="pre">bits</span></code> other than 8, a
+<code class="docutils literal notranslate"><span class="pre">baudrate</span></code> under 1, or another <code class="docutils literal notranslate"><span class="pre">firstbit</span></code>.</p></li>
+<li><p><strong>OSError</strong> – <code class="docutils literal notranslate"><span class="pre">EPERM</span></code> from a transfer after <a class="reference internal" href="#machine.SPI.deinit" title="machine.SPI.deinit"><code class="xref py py-meth docutils literal notranslate"><span class="pre">deinit()</span></code></a> or after
+the VM restarted under the object.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="machine.SPI.MSB">
+<span class="sig-name descname"><span class="pre">MSB</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#machine.SPI.MSB" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">firstbit</span></code>: most significant bit first.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="machine.SPI.LSB">
+<span class="sig-name descname"><span class="pre">LSB</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#machine.SPI.LSB" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">firstbit</span></code>: least significant bit first.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.SPI.init">
+<span class="sig-name descname"><span class="pre">init</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">baudrate</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">polarity</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">phase</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">8</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">firstbit</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.SPI.init" title="Link to this definition">¶</a></dt>
+<dd><p>Reconfigure the bus; an argument left out keeps its value.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.SPI.deinit">
+<span class="sig-name descname"><span class="pre">deinit</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.SPI.deinit" title="Link to this definition">¶</a></dt>
+<dd><p>Release the bus and its pins.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.SPI.read">
+<span class="sig-name descname"><span class="pre">read</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">nbytes</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">write</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">bytes</span></span></span><a class="headerlink" href="#machine.SPI.read" title="Link to this definition">¶</a></dt>
+<dd><p>Read <code class="docutils literal notranslate"><span class="pre">nbytes</span></code>, sending <code class="docutils literal notranslate"><span class="pre">write</span></code> for each.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.SPI.readinto">
+<span class="sig-name descname"><span class="pre">readinto</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">buf</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bytearray</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">write</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.SPI.readinto" title="Link to this definition">¶</a></dt>
+<dd><p>Read into <code class="docutils literal notranslate"><span class="pre">buf</span></code>, sending <code class="docutils literal notranslate"><span class="pre">write</span></code> for each byte.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.SPI.write">
+<span class="sig-name descname"><span class="pre">write</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">buf</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bytes</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.SPI.write" title="Link to this definition">¶</a></dt>
+<dd><p>Send <code class="docutils literal notranslate"><span class="pre">buf</span></code>.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.SPI.write_readinto">
+<span class="sig-name descname"><span class="pre">write_readinto</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">write_buf</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bytes</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">read_buf</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bytearray</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.SPI.write_readinto" title="Link to this definition">¶</a></dt>
+<dd><p>Send <code class="docutils literal notranslate"><span class="pre">write_buf</span></code> while reading into <code class="docutils literal notranslate"><span class="pre">read_buf</span></code> (the same length).</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="machine.UART">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">machine.</span></span><span class="sig-name descname"><span class="pre">UART</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">id</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">baudrate</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">115200</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">8</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">parity</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stop</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">timeout</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">timeout_char</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">de</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#machine.Pin" title="machine.Pin"><span class="pre">Pin</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#machine.UART" title="Link to this definition">¶</a></dt>
+<dd><p>The UART: <code class="docutils literal notranslate"><span class="pre">UART(0,</span> <span class="pre">baudrate=115200,</span> <span class="pre">bits=8,</span> <span class="pre">parity=None,</span> <span class="pre">stop=1,</span> <span class="pre">*,</span> <span class="pre">timeout=0,</span> <span class="pre">timeout_char=1,</span> <span class="pre">de=None)</span></code>.</p>
+<p>EUSART2: the node sends on <a class="reference internal" href="../board/index.html#board.MB1_TX" title="board.MB1_TX"><code class="xref py py-data docutils literal notranslate"><span class="pre">board.MB1_TX</span></code></a> and receives on
+<a class="reference internal" href="../board/index.html#board.MB1_RX" title="board.MB1_RX"><code class="xref py py-data docutils literal notranslate"><span class="pre">board.MB1_RX</span></code></a>. No flow control: the socket has no RTS/CTS.</p>
+<p>Reception fills a 1 KB ring from its interrupt and wakes the VM, so
+<a class="reference internal" href="#machine.UART.read" title="machine.UART.read"><code class="xref py py-meth docutils literal notranslate"><span class="pre">read()</span></code></a>, <code class="docutils literal notranslate"><span class="pre">select</span></code> and <code class="docutils literal notranslate"><span class="pre">asyncio</span></code> streams wait without polling.
+1 KB is about 90 ms at 115200 baud; bytes that arrive to a full ring are
+dropped and counted (<code class="docutils literal notranslate"><span class="pre">print(uart)</span></code> shows <code class="docutils literal notranslate"><span class="pre">dropped</span></code>). Transmission goes
+through a 256-byte ring that its interrupt empties: <a class="reference internal" href="#machine.UART.write" title="machine.UART.write"><code class="xref py py-meth docutils literal notranslate"><span class="pre">write()</span></code></a> returns
+once its bytes are queued (waiting while the ring is full), and they leave
+the wire without a gap however long the VM is preempted.</p>
+<p><strong>RS-485</strong> (<code class="docutils literal notranslate"><span class="pre">API_VERSION</span></code> 10): <code class="docutils literal notranslate"><span class="pre">de=</span></code> names the transceiver’s driver
+enable, any application pin (<code class="docutils literal notranslate"><span class="pre">board.MB1_RST</span></code>, say), driven low until a
+write. The core raises it before the first byte and drops it from the
+transmit-complete interrupt, microseconds after the last stop bit, so a
+device that answers 1.8 ms after a request is heard. What arrives while
+DE is up is discarded: the node’s own echo. Tie the transceiver’s <code class="docutils literal notranslate"><span class="pre">/RE</span></code>
+to DE, or to ground. Framing, parity per transaction (<a class="reference internal" href="#machine.UART.init" title="machine.UART.init"><code class="xref py py-meth docutils literal notranslate"><span class="pre">init()</span></code></a> with
+<code class="docutils literal notranslate"><span class="pre">parity=</span></code> between transactions) and the glitch byte some transceivers
+make as the bus turns around are the application’s; the pin goes back
+to disabled when the port is released, so a board whose DE floats high
+needs a pull-down.</p>
+<p>A read waits up to <code class="docutils literal notranslate"><span class="pre">timeout</span></code> ms for its first byte, then up to
+<code class="docutils literal notranslate"><span class="pre">timeout_char</span></code> ms for each next one, and returns what arrived; with
+nothing, <code class="docutils literal notranslate"><span class="pre">read()</span></code>, <code class="docutils literal notranslate"><span class="pre">readinto()</span></code> and <code class="docutils literal notranslate"><span class="pre">readline()</span></code> return <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> – 0, the one port (<code class="docutils literal notranslate"><span class="pre">board.MB1_UART</span></code>).</p></li>
+<li><p><strong>baudrate</strong> – 300 to 3000000.</p></li>
+<li><p><strong>bits</strong> – 7 or 8.</p></li>
+<li><p><strong>parity</strong> – <code class="docutils literal notranslate"><span class="pre">None</span></code>, 0 (even) or 1 (odd).</p></li>
+<li><p><strong>stop</strong> – 1 or 2.</p></li>
+<li><p><strong>timeout</strong> – ms to wait for the first byte of a read.</p></li>
+<li><p><strong>timeout_char</strong> – ms to wait between bytes.</p></li>
+<li><p><strong>de</strong> – the RS-485 driver enable pin, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for none.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>ValueError</strong> – for another <code class="docutils literal notranslate"><span class="pre">id</span></code>, an argument out of range, or
+<code class="docutils literal notranslate"><span class="pre">de</span></code> on the UART’s own TX or RX.</p></li>
+<li><p><strong>OSError</strong> – <code class="docutils literal notranslate"><span class="pre">EPERM</span></code> after <a class="reference internal" href="#machine.UART.deinit" title="machine.UART.deinit"><code class="xref py py-meth docutils literal notranslate"><span class="pre">deinit()</span></code></a> or after the VM restarted
+under the object; <code class="docutils literal notranslate"><span class="pre">ETIMEDOUT</span></code> when the transmitter stays full for
+100 ms.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.UART.init">
+<span class="sig-name descname"><span class="pre">init</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">baudrate</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">parity</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stop</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">timeout</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">timeout_char</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">de</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#machine.Pin" title="machine.Pin"><span class="pre">Pin</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.UART.init" title="Link to this definition">¶</a></dt>
+<dd><p>Reconfigure the port; an argument left out keeps its value.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.UART.deinit">
+<span class="sig-name descname"><span class="pre">deinit</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.UART.deinit" title="Link to this definition">¶</a></dt>
+<dd><p>Release the port and its pins.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.UART.any">
+<span class="sig-name descname"><span class="pre">any</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#machine.UART.any" title="Link to this definition">¶</a></dt>
+<dd><p>The bytes waiting in the receive ring.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.UART.txdone">
+<span class="sig-name descname"><span class="pre">txdone</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">bool</span></span></span><a class="headerlink" href="#machine.UART.txdone" title="Link to this definition">¶</a></dt>
+<dd><p>Whether everything written has left the transmitter (and DE, if any, is down).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.UART.flush">
+<span class="sig-name descname"><span class="pre">flush</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.UART.flush" title="Link to this definition">¶</a></dt>
+<dd><p>Wait, up to 1 s, until everything written has been sent (<code class="docutils literal notranslate"><span class="pre">OSError(ETIMEDOUT)</span></code> after).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.UART.read">
+<span class="sig-name descname"><span class="pre">read</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">nbytes</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">bytes</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></span><a class="headerlink" href="#machine.UART.read" title="Link to this definition">¶</a></dt>
+<dd><p>Read up to <code class="docutils literal notranslate"><span class="pre">nbytes</span></code> (all that arrives, if left out); <code class="docutils literal notranslate"><span class="pre">None</span></code> when nothing came.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.UART.readinto">
+<span class="sig-name descname"><span class="pre">readinto</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">buf</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bytearray</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nbytes</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></span><a class="headerlink" href="#machine.UART.readinto" title="Link to this definition">¶</a></dt>
+<dd><p>Read into <code class="docutils literal notranslate"><span class="pre">buf</span></code>; the number of bytes, or <code class="docutils literal notranslate"><span class="pre">None</span></code> when nothing came.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.UART.readline">
+<span class="sig-name descname"><span class="pre">readline</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">bytes</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></span><a class="headerlink" href="#machine.UART.readline" title="Link to this definition">¶</a></dt>
+<dd><p>Read up to and including a newline, within the timeouts.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.UART.write">
+<span class="sig-name descname"><span class="pre">write</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">buf</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bytes</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#machine.UART.write" title="Link to this definition">¶</a></dt>
+<dd><p>Queue <code class="docutils literal notranslate"><span class="pre">buf</span></code> to send; returns the bytes queued (fewer when the ring stays full for 100 ms).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.UART.readchar">
+<span class="sig-name descname"><span class="pre">readchar</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#machine.UART.readchar" title="Link to this definition">¶</a></dt>
+<dd><p>One byte, or <code class="docutils literal notranslate"><span class="pre">-1</span></code> when none came within <code class="docutils literal notranslate"><span class="pre">timeout</span></code>.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.UART.writechar">
+<span class="sig-name descname"><span class="pre">writechar</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">char</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.UART.writechar" title="Link to this definition">¶</a></dt>
+<dd><p>Send one byte.</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="machine.ADC">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">machine.</span></span><span class="sig-name descname"><span class="pre">ADC</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pin</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#machine.Pin" title="machine.Pin"><span class="pre">Pin</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span><a class="headerlink" href="#machine.ADC" title="Link to this definition">¶</a></dt>
+<dd><p>An analog input: <code class="docutils literal notranslate"><span class="pre">ADC(pin)</span></code>.</p>
+<p>On any application pin (<code class="docutils literal notranslate"><span class="pre">board.MB1_AN</span></code> is the socket’s analog pin):
+IADC0, 12 bits, single ended. The pin is put in its analog mode. A source
+above about 1 kOhm reads low, the sampling capacitor loading it (a
+10 kOhm pull-up reads 2 to 3 % under its rail): buffer it, or put 100 nF
+on the pin. After a soft restart the object takes its pin and the
+converter back at its next read.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>pin</strong> – a <a class="reference internal" href="#machine.Pin" title="machine.Pin"><code class="xref py py-class docutils literal notranslate"><span class="pre">Pin</span></code></a> or <a class="reference internal" href="../board/index.html#module-board" title="board"><code class="xref py py-mod docutils literal notranslate"><span class="pre">board</span></code></a> pin name.</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>OSError</strong> – <code class="docutils literal notranslate"><span class="pre">ETIMEDOUT</span></code> when a conversion does not finish.</p>
+</dd>
+</dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.ADC.read_u16">
+<span class="sig-name descname"><span class="pre">read_u16</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#machine.ADC.read_u16" title="Link to this definition">¶</a></dt>
+<dd><p>The voltage, 0 to 65535 spanning 0 to the pins’ 3.3 V supply (VDDIO).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.ADC.read_uv">
+<span class="sig-name descname"><span class="pre">read_uv</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#machine.ADC.read_uv" title="Link to this definition">¶</a></dt>
+<dd><p>The voltage, in microvolts.</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="machine.PWM">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">machine.</span></span><span class="sig-name descname"><span class="pre">PWM</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pin</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#machine.Pin" title="machine.Pin"><span class="pre">Pin</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">freq</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">duty_u16</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">duty_ns</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#machine.PWM" title="Link to this definition">¶</a></dt>
+<dd><p>A PWM output: <code class="docutils literal notranslate"><span class="pre">PWM(pin,</span> <span class="pre">freq=1000,</span> <span class="pre">*,</span> <span class="pre">duty_u16=...,</span> <span class="pre">duty_ns=...)</span></code>.</p>
+<p>On any application pin (<code class="docutils literal notranslate"><span class="pre">board.MB1_PWM</span></code> is the socket’s). TIMER1 has
+three channels, so three pins at once, all sharing one frequency: a new
+<code class="docutils literal notranslate"><span class="pre">freq</span></code> applies to all, each keeping its duty. 1 Hz to a few MHz, the
+resolution falling as the frequency rises. Changes take effect at the next
+period; adding a channel can stretch one period of the others. Give one
+of <code class="docutils literal notranslate"><span class="pre">duty_u16</span></code> and <code class="docutils literal notranslate"><span class="pre">duty_ns</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>pin</strong> – a <a class="reference internal" href="#machine.Pin" title="machine.Pin"><code class="xref py py-class docutils literal notranslate"><span class="pre">Pin</span></code></a> or <a class="reference internal" href="../board/index.html#module-board" title="board"><code class="xref py py-mod docutils literal notranslate"><span class="pre">board</span></code></a> pin name.</p></li>
+<li><p><strong>freq</strong> – Hz; the timer’s current frequency (1000 Hz when it is
+stopped) if left out.</p></li>
+<li><p><strong>duty_u16</strong> – the duty, 0 to 65535 (clamped).</p></li>
+<li><p><strong>duty_ns</strong> – the high time, in nanoseconds.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>ValueError</strong> – for a fourth pin, <code class="docutils literal notranslate"><span class="pre">freq</span></code> under 1 or too high.</p></li>
+<li><p><strong>OSError</strong> – <code class="docutils literal notranslate"><span class="pre">EPERM</span></code> after <a class="reference internal" href="#machine.PWM.deinit" title="machine.PWM.deinit"><code class="xref py py-meth docutils literal notranslate"><span class="pre">deinit()</span></code></a> or after the VM restarted
+under the object.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.PWM.init">
+<span class="sig-name descname"><span class="pre">init</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">freq</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">duty_u16</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">duty_ns</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.PWM.init" title="Link to this definition">¶</a></dt>
+<dd><p>Reconfigure, with the constructor’s arguments.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.PWM.deinit">
+<span class="sig-name descname"><span class="pre">deinit</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.PWM.deinit" title="Link to this definition">¶</a></dt>
+<dd><p>Stop this pin’s channel (and the timer, with the last channel).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.PWM.freq">
+<span class="sig-name descname"><span class="pre">freq</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#machine.PWM.freq" title="Link to this definition">¶</a></dt>
+<dt class="sig sig-object py">
+<span class="sig-name descname"><span class="pre">freq</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">value</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">freq()</span></code> is the frequency in Hz; <code class="docutils literal notranslate"><span class="pre">freq(value)</span></code> sets every channel’s (<code class="docutils literal notranslate"><span class="pre">ValueError</span></code> under 1 or too high).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.PWM.duty_u16">
+<span class="sig-name descname"><span class="pre">duty_u16</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#machine.PWM.duty_u16" title="Link to this definition">¶</a></dt>
+<dt class="sig sig-object py">
+<span class="sig-name descname"><span class="pre">duty_u16</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">value</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">duty_u16()</span></code> is the duty, 0 to 65535; <code class="docutils literal notranslate"><span class="pre">duty_u16(value)</span></code> sets it (clamped to 0 to 65535).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.PWM.duty_ns">
+<span class="sig-name descname"><span class="pre">duty_ns</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#machine.PWM.duty_ns" title="Link to this definition">¶</a></dt>
+<dt class="sig sig-object py">
+<span class="sig-name descname"><span class="pre">duty_ns</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">value</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">duty_ns()</span></code> is the high time in nanoseconds; <code class="docutils literal notranslate"><span class="pre">duty_ns(value)</span></code> sets it.</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="machine.Counter">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">machine.</span></span><span class="sig-name descname"><span class="pre">Counter</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">id</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">src</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#machine.Pin" title="machine.Pin"><span class="pre">Pin</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">edge</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">filter_ns</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#machine.Counter" title="Link to this definition">¶</a></dt>
+<dd><p>A hardware edge counter: <code class="docutils literal notranslate"><span class="pre">Counter(0,</span> <span class="pre">src,</span> <span class="pre">*,</span> <span class="pre">edge=Counter.RISING,</span> <span class="pre">filter_ns=0)</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">API_VERSION</span></code> 10. PCNT0 counts the edges of one application pin in
+hardware, so nothing is lost however long the VM is busy: a cup
+anemometer, a rain gauge’s tipping bucket, a flow meter. <a class="reference internal" href="#machine.Pin.irq" title="machine.Pin.irq"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Pin.irq()</span></code></a>
+cannot count, since edges that come before its handler runs are one
+interrupt.</p>
+<p>The counter samples the pin on the 32,768 Hz low-frequency clock: an edge
+is seen when the level holds for one of its cycles (31 us), so a square
+wave counts exactly up to 16 kHz (measured) and undercounts above (20 kHz
+counts 64% of its edges); a shorter pulse can be missed. <code class="docutils literal notranslate"><span class="pre">filter_ns</span></code> turns on its digital filter, which counts a level
+only once it has held for that long, 153 us to 7.9 ms (rounded up to a
+whole number of clock cycles, 5 at least): a reed switch’s bounce is a few
+ms. The pin is made an input if the application has not configured it
+(configure it first, as <code class="docutils literal notranslate"><span class="pre">Pin(board.MB1_INT,</span> <span class="pre">Pin.IN,</span> <span class="pre">Pin.PULL_UP)</span></code>, for
+a pull), and it takes one of the GPIO’s interrupt lines, as
+<a class="reference internal" href="#machine.Pin.irq" title="machine.Pin.irq"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Pin.irq()</span></code></a> does, and one PRS channel. The count is 64 bits.</p>
+<p>One counter. <code class="docutils literal notranslate"><span class="pre">Counter</span></code> is MicroPython’s own class; <code class="docutils literal notranslate"><span class="pre">direction</span></code>, the
+<code class="docutils literal notranslate"><span class="pre">UP</span></code> and <code class="docutils literal notranslate"><span class="pre">DOWN</span></code> constants, <code class="docutils literal notranslate"><span class="pre">irq()</span></code> and <code class="docutils literal notranslate"><span class="pre">Encoder</span></code> are not
+implemented.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> – <ol class="arabic simple" start="0">
+<li></li>
+</ol>
+</p></li>
+<li><p><strong>src</strong> – the pin to count, a <a class="reference internal" href="#machine.Pin" title="machine.Pin"><code class="xref py py-class docutils literal notranslate"><span class="pre">Pin</span></code></a> or <a class="reference internal" href="../board/index.html#module-board" title="board"><code class="xref py py-mod docutils literal notranslate"><span class="pre">board</span></code></a> pin name.</p></li>
+<li><p><strong>edge</strong> – <a class="reference internal" href="#machine.Counter.RISING" title="machine.Counter.RISING"><code class="xref py py-attr docutils literal notranslate"><span class="pre">RISING</span></code></a> or <a class="reference internal" href="#machine.Counter.FALLING" title="machine.Counter.FALLING"><code class="xref py py-attr docutils literal notranslate"><span class="pre">FALLING</span></code></a>.</p></li>
+<li><p><strong>filter_ns</strong> – 0 for no filter, else the shortest level that counts.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>ValueError</strong> – for another <code class="docutils literal notranslate"><span class="pre">id</span></code>, an <code class="docutils literal notranslate"><span class="pre">edge</span></code> that is not one of the
+two, or a <code class="docutils literal notranslate"><span class="pre">filter_ns</span></code> over 7.9 ms.</p></li>
+<li><p><strong>OSError</strong> – when no interrupt line or PRS channel is free for the
+pin; <code class="docutils literal notranslate"><span class="pre">EPERM</span></code> after <a class="reference internal" href="#machine.Counter.deinit" title="machine.Counter.deinit"><code class="xref py py-meth docutils literal notranslate"><span class="pre">deinit()</span></code></a> or after the VM restarted under
+the object.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="machine.Counter.RISING">
+<span class="sig-name descname"><span class="pre">RISING</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#machine.Counter.RISING" title="Link to this definition">¶</a></dt>
+<dd><p>Count rising edges.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="machine.Counter.FALLING">
+<span class="sig-name descname"><span class="pre">FALLING</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#machine.Counter.FALLING" title="Link to this definition">¶</a></dt>
+<dd><p>Count falling edges.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.Counter.init">
+<span class="sig-name descname"><span class="pre">init</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">src</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#machine.Pin" title="machine.Pin"><span class="pre">Pin</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">edge</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">filter_ns</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.Counter.init" title="Link to this definition">¶</a></dt>
+<dd><p>Reconfigure (<code class="docutils literal notranslate"><span class="pre">src</span></code> left out keeps the pin); the count starts again at 0.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.Counter.deinit">
+<span class="sig-name descname"><span class="pre">deinit</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#machine.Counter.deinit" title="Link to this definition">¶</a></dt>
+<dd><p>Stop counting and release the pin’s interrupt line and the PRS channel.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="machine.Counter.value">
+<span class="sig-name descname"><span class="pre">value</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">value</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">...</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="headerlink" href="#machine.Counter.value" title="Link to this definition">¶</a></dt>
+<dd><p>The count; <code class="docutils literal notranslate"><span class="pre">value(v)</span></code> sets it to <code class="docutils literal notranslate"><span class="pre">v</span></code> and returns the count before, in one step.</p>
+</dd></dl>
+
+</dd></dl>
+
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="../time/index.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">time</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="../board/index.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">board</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; Firia
+            </div>
+            Made with 
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">machine</a><ul>
+<li><a class="reference internal" href="#classes">Classes</a></li>
+<li><a class="reference internal" href="#functions">Functions</a></li>
+<li><a class="reference internal" href="#module-contents">Module Contents</a><ul>
+<li><a class="reference internal" href="#machine.idle"><code class="docutils literal notranslate"><span class="pre">idle()</span></code></a></li>
+<li><a class="reference internal" href="#machine.soft_reset"><code class="docutils literal notranslate"><span class="pre">soft_reset()</span></code></a></li>
+<li><a class="reference internal" href="#machine.time_pulse_us"><code class="docutils literal notranslate"><span class="pre">time_pulse_us()</span></code></a></li>
+<li><a class="reference internal" href="#machine.Pin"><code class="docutils literal notranslate"><span class="pre">Pin</span></code></a><ul>
+<li><a class="reference internal" href="#machine.Pin.IN"><code class="docutils literal notranslate"><span class="pre">Pin.IN</span></code></a></li>
+<li><a class="reference internal" href="#machine.Pin.OUT"><code class="docutils literal notranslate"><span class="pre">Pin.OUT</span></code></a></li>
+<li><a class="reference internal" href="#machine.Pin.OPEN_DRAIN"><code class="docutils literal notranslate"><span class="pre">Pin.OPEN_DRAIN</span></code></a></li>
+<li><a class="reference internal" href="#machine.Pin.PULL_UP"><code class="docutils literal notranslate"><span class="pre">Pin.PULL_UP</span></code></a></li>
+<li><a class="reference internal" href="#machine.Pin.PULL_DOWN"><code class="docutils literal notranslate"><span class="pre">Pin.PULL_DOWN</span></code></a></li>
+<li><a class="reference internal" href="#machine.Pin.IRQ_RISING"><code class="docutils literal notranslate"><span class="pre">Pin.IRQ_RISING</span></code></a></li>
+<li><a class="reference internal" href="#machine.Pin.IRQ_FALLING"><code class="docutils literal notranslate"><span class="pre">Pin.IRQ_FALLING</span></code></a></li>
+<li><a class="reference internal" href="#machine.Pin.init"><code class="docutils literal notranslate"><span class="pre">Pin.init()</span></code></a></li>
+<li><a class="reference internal" href="#machine.Pin.value"><code class="docutils literal notranslate"><span class="pre">Pin.value()</span></code></a></li>
+<li><a class="reference internal" href="#machine.Pin.__call__"><code class="docutils literal notranslate"><span class="pre">Pin.__call__()</span></code></a></li>
+<li><a class="reference internal" href="#machine.Pin.on"><code class="docutils literal notranslate"><span class="pre">Pin.on()</span></code></a></li>
+<li><a class="reference internal" href="#machine.Pin.off"><code class="docutils literal notranslate"><span class="pre">Pin.off()</span></code></a></li>
+<li><a class="reference internal" href="#machine.Pin.high"><code class="docutils literal notranslate"><span class="pre">Pin.high()</span></code></a></li>
+<li><a class="reference internal" href="#machine.Pin.low"><code class="docutils literal notranslate"><span class="pre">Pin.low()</span></code></a></li>
+<li><a class="reference internal" href="#machine.Pin.toggle"><code class="docutils literal notranslate"><span class="pre">Pin.toggle()</span></code></a></li>
+<li><a class="reference internal" href="#machine.Pin.irq"><code class="docutils literal notranslate"><span class="pre">Pin.irq()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#machine.I2C"><code class="docutils literal notranslate"><span class="pre">I2C</span></code></a><ul>
+<li><a class="reference internal" href="#machine.I2C.init"><code class="docutils literal notranslate"><span class="pre">I2C.init()</span></code></a></li>
+<li><a class="reference internal" href="#machine.I2C.deinit"><code class="docutils literal notranslate"><span class="pre">I2C.deinit()</span></code></a></li>
+<li><a class="reference internal" href="#machine.I2C.scan"><code class="docutils literal notranslate"><span class="pre">I2C.scan()</span></code></a></li>
+<li><a class="reference internal" href="#machine.I2C.recover"><code class="docutils literal notranslate"><span class="pre">I2C.recover()</span></code></a></li>
+<li><a class="reference internal" href="#machine.I2C.stats"><code class="docutils literal notranslate"><span class="pre">I2C.stats()</span></code></a></li>
+<li><a class="reference internal" href="#machine.I2C.start"><code class="docutils literal notranslate"><span class="pre">I2C.start()</span></code></a></li>
+<li><a class="reference internal" href="#machine.I2C.stop"><code class="docutils literal notranslate"><span class="pre">I2C.stop()</span></code></a></li>
+<li><a class="reference internal" href="#machine.I2C.readinto"><code class="docutils literal notranslate"><span class="pre">I2C.readinto()</span></code></a></li>
+<li><a class="reference internal" href="#machine.I2C.write"><code class="docutils literal notranslate"><span class="pre">I2C.write()</span></code></a></li>
+<li><a class="reference internal" href="#machine.I2C.readfrom"><code class="docutils literal notranslate"><span class="pre">I2C.readfrom()</span></code></a></li>
+<li><a class="reference internal" href="#machine.I2C.readfrom_into"><code class="docutils literal notranslate"><span class="pre">I2C.readfrom_into()</span></code></a></li>
+<li><a class="reference internal" href="#machine.I2C.writeto"><code class="docutils literal notranslate"><span class="pre">I2C.writeto()</span></code></a></li>
+<li><a class="reference internal" href="#machine.I2C.writevto"><code class="docutils literal notranslate"><span class="pre">I2C.writevto()</span></code></a></li>
+<li><a class="reference internal" href="#machine.I2C.readfrom_mem"><code class="docutils literal notranslate"><span class="pre">I2C.readfrom_mem()</span></code></a></li>
+<li><a class="reference internal" href="#machine.I2C.readfrom_mem_into"><code class="docutils literal notranslate"><span class="pre">I2C.readfrom_mem_into()</span></code></a></li>
+<li><a class="reference internal" href="#machine.I2C.writeto_mem"><code class="docutils literal notranslate"><span class="pre">I2C.writeto_mem()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#machine.SoftI2C"><code class="docutils literal notranslate"><span class="pre">SoftI2C</span></code></a><ul>
+<li><a class="reference internal" href="#machine.SoftI2C.init"><code class="docutils literal notranslate"><span class="pre">SoftI2C.init()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#machine.SPI"><code class="docutils literal notranslate"><span class="pre">SPI</span></code></a><ul>
+<li><a class="reference internal" href="#machine.SPI.MSB"><code class="docutils literal notranslate"><span class="pre">SPI.MSB</span></code></a></li>
+<li><a class="reference internal" href="#machine.SPI.LSB"><code class="docutils literal notranslate"><span class="pre">SPI.LSB</span></code></a></li>
+<li><a class="reference internal" href="#machine.SPI.init"><code class="docutils literal notranslate"><span class="pre">SPI.init()</span></code></a></li>
+<li><a class="reference internal" href="#machine.SPI.deinit"><code class="docutils literal notranslate"><span class="pre">SPI.deinit()</span></code></a></li>
+<li><a class="reference internal" href="#machine.SPI.read"><code class="docutils literal notranslate"><span class="pre">SPI.read()</span></code></a></li>
+<li><a class="reference internal" href="#machine.SPI.readinto"><code class="docutils literal notranslate"><span class="pre">SPI.readinto()</span></code></a></li>
+<li><a class="reference internal" href="#machine.SPI.write"><code class="docutils literal notranslate"><span class="pre">SPI.write()</span></code></a></li>
+<li><a class="reference internal" href="#machine.SPI.write_readinto"><code class="docutils literal notranslate"><span class="pre">SPI.write_readinto()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#machine.UART"><code class="docutils literal notranslate"><span class="pre">UART</span></code></a><ul>
+<li><a class="reference internal" href="#machine.UART.init"><code class="docutils literal notranslate"><span class="pre">UART.init()</span></code></a></li>
+<li><a class="reference internal" href="#machine.UART.deinit"><code class="docutils literal notranslate"><span class="pre">UART.deinit()</span></code></a></li>
+<li><a class="reference internal" href="#machine.UART.any"><code class="docutils literal notranslate"><span class="pre">UART.any()</span></code></a></li>
+<li><a class="reference internal" href="#machine.UART.txdone"><code class="docutils literal notranslate"><span class="pre">UART.txdone()</span></code></a></li>
+<li><a class="reference internal" href="#machine.UART.flush"><code class="docutils literal notranslate"><span class="pre">UART.flush()</span></code></a></li>
+<li><a class="reference internal" href="#machine.UART.read"><code class="docutils literal notranslate"><span class="pre">UART.read()</span></code></a></li>
+<li><a class="reference internal" href="#machine.UART.readinto"><code class="docutils literal notranslate"><span class="pre">UART.readinto()</span></code></a></li>
+<li><a class="reference internal" href="#machine.UART.readline"><code class="docutils literal notranslate"><span class="pre">UART.readline()</span></code></a></li>
+<li><a class="reference internal" href="#machine.UART.write"><code class="docutils literal notranslate"><span class="pre">UART.write()</span></code></a></li>
+<li><a class="reference internal" href="#machine.UART.readchar"><code class="docutils literal notranslate"><span class="pre">UART.readchar()</span></code></a></li>
+<li><a class="reference internal" href="#machine.UART.writechar"><code class="docutils literal notranslate"><span class="pre">UART.writechar()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#machine.ADC"><code class="docutils literal notranslate"><span class="pre">ADC</span></code></a><ul>
+<li><a class="reference internal" href="#machine.ADC.read_u16"><code class="docutils literal notranslate"><span class="pre">ADC.read_u16()</span></code></a></li>
+<li><a class="reference internal" href="#machine.ADC.read_uv"><code class="docutils literal notranslate"><span class="pre">ADC.read_uv()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#machine.PWM"><code class="docutils literal notranslate"><span class="pre">PWM</span></code></a><ul>
+<li><a class="reference internal" href="#machine.PWM.init"><code class="docutils literal notranslate"><span class="pre">PWM.init()</span></code></a></li>
+<li><a class="reference internal" href="#machine.PWM.deinit"><code class="docutils literal notranslate"><span class="pre">PWM.deinit()</span></code></a></li>
+<li><a class="reference internal" href="#machine.PWM.freq"><code class="docutils literal notranslate"><span class="pre">PWM.freq()</span></code></a></li>
+<li><a class="reference internal" href="#machine.PWM.duty_u16"><code class="docutils literal notranslate"><span class="pre">PWM.duty_u16()</span></code></a></li>
+<li><a class="reference internal" href="#machine.PWM.duty_ns"><code class="docutils literal notranslate"><span class="pre">PWM.duty_ns()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#machine.Counter"><code class="docutils literal notranslate"><span class="pre">Counter</span></code></a><ul>
+<li><a class="reference internal" href="#machine.Counter.RISING"><code class="docutils literal notranslate"><span class="pre">Counter.RISING</span></code></a></li>
+<li><a class="reference internal" href="#machine.Counter.FALLING"><code class="docutils literal notranslate"><span class="pre">Counter.FALLING</span></code></a></li>
+<li><a class="reference internal" href="#machine.Counter.init"><code class="docutils literal notranslate"><span class="pre">Counter.init()</span></code></a></li>
+<li><a class="reference internal" href="#machine.Counter.deinit"><code class="docutils literal notranslate"><span class="pre">Counter.deinit()</span></code></a></li>
+<li><a class="reference internal" href="#machine.Counter.value"><code class="docutils literal notranslate"><span class="pre">Counter.value()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="../../_static/documentation_options.js?v=3b5cce75"></script>
+    <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../../_static/scripts/furo.js?v=46bd48cc"></script>
+    </body>
+</html>

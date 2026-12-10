@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# The Wi-SUN and radio configurations slc reads from config/, as this project
+# changes them from the SDK's: the build writes each from the SDK file it names
+# and the changes below (firmware/tools/slc_inputs.py), so no SDK file is kept
+# here. dk_fg25_app keeps the same list.
+
+# The Wi-SUN configuration, which slc generates into sl_wisun_config.c/.h: the
+# SDK's North America template (FAN 1.1, regulatory domain NA, channel plan 1),
+# which also carries Silicon Labs' published demonstration certificates and key
+# for dev images (a secure build compiles the owner's instead, see
+# cmake/secure_profile.cmake).
+[[file]]
+out = "config/wisun/wisun_settings.wisunconf"
+sdk = "wisun_config_generator/component/wisun_config/config/NA_1_1b/wisun_settings.wisunconf"
+# A medium network's timings, as the node asks for at run time
+# (ports/wisun/node/net_wisun_mesh.c), and PHY mode 3 (2-FSK 2a, 100 kb/s)
+# as the default PHY rather than the template's mode 2 (1b, 50 kb/s).
+set = { networkSize = "SL_WISUN_NETWORK_SIZE_MEDIUM", phyModeId = 3 }
+
+# The radio configuration, which slc generates into rail_config.c/.h: the SDK's
+# Wi-SUN single-PHY configuration for the xG25, NA channel plan 1, whose one
+# channel group (512 to 640) carries PHY mode 2.
+[[file]]
+out = "config/rail/radio_settings.radioconf"
+sdk = "proprietary_default_radio_confs/WiSUN/brd_wisun_singlephy/device_generic_family_efr32xg25/NA_1_1b/radio_settings.radioconf"
+
+# A second channel group (768 to 896) for PHY mode 3, so the node can run
+# either 2-FSK PHY of the plan (firmware/docs/TheoryOfOps.md, "Wi-SUN on
+# the FG25 is 2-FSK only").
+[[file.insert]]
+after = "</channel_config_entry>"
+text = '''
+        <channel_config_entry name="WiSunConf Channel Group 3">
+          <channel_number_start>768</channel_number_start>
+          <channel_number_end>896</channel_number_end>
+          <physical_channel_offset>SAME_AS_FIRST_CHANNEL</physical_channel_offset>
+          <max_power>RAIL_TX_POWER_MAX</max_power>
+          <metadata>{"selectedPhy":"PHY_WISUN_FAN_1v1_915MHz_Plan1_2FSK_2a_NA"}</metadata>
+          <phy_name_override>PHY_WISUN_FAN_1v1_915MHz_Plan1_2FSK_2a_NA</phy_name_override>
+        </channel_config_entry>
+'''

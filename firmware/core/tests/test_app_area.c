@@ -1,0 +1,1350 @@
+// SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+// SPDX-License-Identifier: Apache-2.0
+
+// The image slot's writers on the host: the application's area at the slot's
+// top (firmware/node/app_area.c) and the slot's owner every download writes
+// through (fw_slot.c: a core image by unicast, multicast or USB, a
+// coprocessor image, a bundle), with NVM3, the kernel lock, the flash controller, the
+// bootloader and the VM stubbed, and the slot mapped at its real address so
+// the code's own reads of flash are real.
+//
+// It checks what a reset at any point would find (the record in NV while the
+// rollback copy and a restore are written), that a download is admitted only
+// below the area or the pages an install in progress spans, that a core
+// download taking the application's place stops it before its pages are
+// written, that nothing writes the image while it runs, that no writer begins
+// while a core image is armed or committing, and, over random sequences of
+// every writer, that a download is never let write a page the area holds and
+// the record always keeps slot_plan.h's rules.
+
+#define _GNU_SOURCE
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+
+// The modules themselves, so each case starts them from their power-on state.
+#include "../../node/app_area.c"
+#include "../../node/fw_slot.c"
+#include "../../node/data_fetch.c"
+
+static int s_failures;
+static int s_checks;
+
+#define CHECK(cond)                                                     \
+  do {                                                                  \
+    s_checks++;                                                         \
+    if (!(cond)) {                                                      \
+      printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);            \
+      s_failures++;                                                     \
+    }                                                                   \
+  } while (0)
+
+#define PAGE   LAYOUT_PAGE_SIZE
+#define P      (LAYOUT_SLOT_SIZE / LAYOUT_PAGE_SIZE)
+#define TOP    (LAYOUT_SLOT_BASE + LAYOUT_SLOT_SIZE)
+#define SLOT   ((uint8_t *)(uintptr_t)LAYOUT_SLOT_BASE)
+
+// ------------------------------------------------------------- the stubs
+
+static int s_lock_depth;
+
+int32_t osKernelLock(void)
+{
+  if (s_lock_depth != 0) {
+    s_failures++;   // never nested: the area's lock is taken whole
+    printf("FAIL: the kernel lock nested\n");
+  }
+  s_lock_depth++;
+  return 0;
+}
+
+int32_t osKernelRestoreLock(int32_t lock)
+{
+  (void)lock;
+  s_lock_depth--;
+  return 0;
+}
+
+nvm3_Handle_t *nvm3_defaultHandle;
+static slot_area_t s_nv;
+static bool s_nv_set;
+static int s_nv_writes;
+
+// fw_slot.c's staged record, the one other key.
+static uint8_t s_staged_nv[32];
+static size_t s_staged_len;
+
+Ecode_t nvm3_getObjectInfo(nvm3_Handle_t *h, nvm3_ObjectKey_t key, uint32_t *type, size_t *len)
+{
+  (void)h;
+  *type = 0;
+  if (key == NV_KEY_FW_STAGED_IMAGE && s_staged_len != 0) {
+    *len = s_staged_len;
+    return ECODE_NVM3_OK;
+  }
+  if (key != NV_KEY_APP_AREA || !s_nv_set) {
+    return ECODE_NVM3_ERR_KEY_NOT_FOUND;
+  }
+  *len = sizeof s_nv;
+  return ECODE_NVM3_OK;
+}
+
+Ecode_t nvm3_readData(nvm3_Handle_t *h, nvm3_ObjectKey_t key, void *value, size_t len)
+{
+  (void)h;
+  if (key == NV_KEY_FW_STAGED_IMAGE && s_staged_len == len) {
+    memcpy(value, s_staged_nv, len);
+    return ECODE_NVM3_OK;
+  }
+  if (key != NV_KEY_APP_AREA || !s_nv_set || len != sizeof s_nv) {
+    return ECODE_NVM3_ERR_KEY_NOT_FOUND;
+  }
+  memcpy(value, &s_nv, len);
+  return ECODE_NVM3_OK;
+}
+
+Ecode_t nvm3_writeData(nvm3_Handle_t *h, nvm3_ObjectKey_t key, const void *value, size_t len)
+{
+  (void)h;
+  if (key == NV_KEY_FW_STAGED_IMAGE && len <= sizeof s_staged_nv) {
+    memcpy(s_staged_nv, value, len);
+    s_staged_len = len;
+    return ECODE_NVM3_OK;
+  }
+  CHECK(key == NV_KEY_APP_AREA && len == sizeof s_nv);
+  CHECK(s_lock_depth == 0);   // NV is written outside the lock
+  memcpy(&s_nv, value, sizeof s_nv);
+  s_nv_set = true;
+  s_nv_writes++;
+  return ECODE_NVM3_OK;
+}
+
+Ecode_t nvm3_deleteObject(nvm3_Handle_t *h, nvm3_ObjectKey_t key)
+{
+  (void)h;
+  if (key == NV_KEY_FW_STAGED_IMAGE) {
+    s_staged_len = 0;
+  }
+  return ECODE_NVM3_OK;
+}
+
+// The flash controller. A hook sees each first program of an operation: what
+// a reset at that moment would find in NV.
+static void (*s_on_prog)(uint32_t addr);
+static bool s_flash_fail;
+
+bool fs_layout_erase_page(uint32_t addr)
+{
+  CHECK(addr >= LAYOUT_SLOT_BASE && addr < TOP && (addr - LAYOUT_SLOT_BASE) % PAGE == 0);
+  if (s_flash_fail) {
+    return false;
+  }
+  memset((void *)(uintptr_t)addr, 0xFF, PAGE);
+  return true;
+}
+
+bool fs_layout_prog_words(uint32_t addr, const void *data, uint32_t len)
+{
+  CHECK(addr >= LAYOUT_SLOT_BASE && addr + len <= TOP && addr % 4 == 0 && len % 4 == 0);
+  const uint8_t *at = (const uint8_t *)(uintptr_t)addr;
+  for (uint32_t i = 0; i < len; i++) {
+    if (at[i] != 0xFF) {
+      printf("FAIL: a program of unerased flash at 0x%08x\n", (unsigned)(addr + i));
+      s_failures++;
+      return false;
+    }
+  }
+  if (s_on_prog != NULL) {
+    void (*hook)(uint32_t) = s_on_prog;
+    s_on_prog = NULL;
+    hook(addr);
+  }
+  if (s_flash_fail) {
+    return false;
+  }
+  memcpy((void *)(uintptr_t)addr, data, len);
+  return true;
+}
+
+// What the slot's own content holds from page 0, as fw_slot.c keeps it: a
+// staged image of @p pages pages (the bundle being installed).
+static uint32_t s_low_pages;
+
+static void set_low(uint32_t pages)
+{
+  s_low_pages = pages;
+  s_staged.image_id = pages != 0 ? 1u : 0u;
+  s_image_size = pages * PAGE;
+}
+
+// ------------------------------------------- the bootloader and the SDK
+
+static uint8_t s_node_obj[sizeof(node_properties_t)];
+node_properties_t *features_get_node(void)
+{
+  return (node_properties_t *)s_node_obj;
+}
+
+const ApplicationProperties_t sl_app_properties = { .app = { .productId = FW_PRODUCT_ID_MAIN } };
+
+int32_t bootloader_init(void)
+{
+  return BOOTLOADER_OK;
+}
+
+void bootloader_rebootAndInstall(void)
+{
+}
+
+int32_t bootloader_getStorageSlotInfo(uint32_t slotId, BootloaderStorageSlot_t *slot)
+{
+  (void)slotId;
+  slot->address = LAYOUT_SLOT_BASE;
+  slot->length = LAYOUT_SLOT_SIZE;
+  return BOOTLOADER_OK;
+}
+
+int32_t bootloader_readStorage(uint32_t slotId, uint32_t offset, uint8_t *buffer, size_t length)
+{
+  (void)slotId;
+  memcpy(buffer, SLOT + offset, length);
+  return BOOTLOADER_OK;
+}
+
+// Every page a download erases or writes, for the cases to hold to the area.
+static uint8_t s_dl_touched[P];
+
+int32_t bootloader_writeStorage(uint32_t slotId, uint32_t offset, uint8_t *buffer, size_t length)
+{
+  (void)slotId;
+  CHECK(offset + length <= LAYOUT_SLOT_SIZE);
+  for (size_t i = 0; i < length; i++) {
+    CHECK(SLOT[offset + i] == 0xFF);
+    s_dl_touched[(offset + i) / PAGE] = 1;
+  }
+  memcpy(SLOT + offset, buffer, length);
+  return BOOTLOADER_OK;
+}
+
+int32_t bootloader_eraseRawStorage(uint32_t address, size_t length)
+{
+  CHECK(address >= LAYOUT_SLOT_BASE && address + length <= TOP && length == PAGE);
+  s_dl_touched[(address - LAYOUT_SLOT_BASE) / PAGE] = 1;
+  memset((void *)(uintptr_t)address, 0xFF, length);
+  return BOOTLOADER_OK;
+}
+
+int32_t bootloader_initVerifyImage(uint32_t slotId, void *context, size_t contextSize)
+{
+  (void)slotId;
+  (void)context;
+  (void)contextSize;
+  return BOOTLOADER_OK;
+}
+
+int32_t bootloader_continueVerifyImage(void *context, void *metadataCallback)
+{
+  (void)context;
+  (void)metadataCallback;
+  return BOOTLOADER_ERROR_PARSE_SUCCESS;
+}
+
+static int32_t s_set_bootload = BOOTLOADER_OK;
+
+int32_t bootloader_setImageToBootload(int32_t slotId)
+{
+  (void)slotId;
+  return s_set_bootload;
+}
+
+static uint64_t s_ticks;
+uint64_t sl_sleeptimer_get_tick_count64(void)
+{
+  return s_ticks++;
+}
+
+uint32_t sl_sleeptimer_ms_to_tick(uint16_t time_ms)
+{
+  return time_ms;
+}
+
+uint32_t sl_sleeptimer_tick_to_ms(uint32_t tick)
+{
+  return tick;
+}
+
+// One timer (the check's): started, it runs when the test drains it.
+static osTimerFunc_t s_timer_fn;
+static bool s_timer_pending;
+static int s_timer_obj;
+
+osTimerId_t osTimerNew(osTimerFunc_t func, osTimerType_t type, void *argument, const osTimerAttr_t *attr)
+{
+  (void)type;
+  (void)argument;
+  (void)attr;
+  s_timer_fn = func;
+  return &s_timer_obj;
+}
+
+osStatus_t osTimerStart(osTimerId_t timer, uint32_t ticks)
+{
+  (void)timer;
+  (void)ticks;
+  s_timer_pending = true;
+  return osOK;
+}
+
+static void drain_timer(void)
+{
+  while (s_timer_pending) {
+    s_timer_pending = false;
+    s_timer_fn(NULL);
+  }
+}
+
+// AppMain's queue: a post runs at once, or with s_queue_posts waits for
+// run_posts(); a delayed one (the commit's reboot) is only counted.
+static int s_delayed;
+static bool s_queue_posts;
+static struct {
+  AppEventHandler_t func;
+  void *arg;
+} s_posts[8];
+static int s_nposts;
+
+bool post_event_handler(AppEventHandler_t func, void *arg)
+{
+  if (!s_queue_posts) {
+    func(arg);
+    return true;
+  }
+  if (s_nposts == (int)(sizeof s_posts / sizeof s_posts[0])) {
+    return false;
+  }
+  s_posts[s_nposts].func = func;
+  s_posts[s_nposts].arg = arg;
+  s_nposts++;
+  return true;
+}
+
+// Runs what was queued, in order; what those post runs at once.
+static void run_posts(void)
+{
+  int n = s_nposts;
+  s_nposts = 0;
+  s_queue_posts = false;
+  for (int i = 0; i < n; i++) {
+    s_posts[i].func(s_posts[i].arg);
+  }
+}
+
+void post_event_handler_delayed(AppEventHandler_t func, void *arg, uint32_t delay_ms)
+{
+  (void)func;
+  (void)arg;
+  (void)delay_ms;
+  s_delayed++;
+}
+
+uint32_t reset_mark_software(const char *reason)
+{
+  (void)reason;
+  return 0;
+}
+
+bool reset_claim_reason(const char *reason)
+{
+  (void)reason;
+  return false;
+}
+
+void reset_cause_str(char *buf, size_t size)
+{
+  snprintf(buf, size, "test");
+}
+
+void reset_prepare(const char *reason)
+{
+  (void)reason;
+}
+
+// The core's own trial after a commit (fw_trial_port.c); test_fw_trial.c covers it.
+void fw_trial_port_committing(float version)
+{
+  (void)version;
+}
+
+static int s_lost;
+static app_err_t s_lost_err;
+static vm_status_t s_vm;
+static int s_restarts;
+static bool s_trial;
+
+bool bundle_mgr_trial(void)
+{
+  return s_trial;
+}
+
+void bundle_mgr_lost(app_err_t err, const char *why, const char *app, const char *version)
+{
+  (void)why;
+  (void)app;
+  (void)version;
+  s_lost++;
+  s_lost_err = err;
+}
+
+void vm_restart(void)
+{
+  s_restarts++;
+  s_vm.restart_pending = true;
+}
+
+void vm_status(vm_status_t *out)
+{
+  *out = s_vm;
+}
+
+void core_log_emit(uint8_t level, const char *fmt, ...)
+{
+  (void)level;
+  if (getenv("DM_TEST_VERBOSE") != NULL) {
+    va_list ap;
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+  }
+}
+
+// ----------------------------------------------------------- helpers
+
+// A fresh node: erased slot, no record, as at a boot with none.
+static void boot(bool keep_nv)
+{
+  if (!keep_nv) {
+    memset(SLOT, 0xFF, LAYOUT_SLOT_SIZE);
+    s_nv_set = false;
+  }
+  memset(&s_vm, 0, sizeof s_vm);
+  s_flash_fail = false;
+  // fw_slot.c at power-on.
+  s_armed_version = 0.0f;
+  s_committing = s_check_pending = s_leased = s_held = false;
+  memset(&s_staged, 0, sizeof s_staged);
+  memset(s_erased, 0, sizeof s_erased);
+  memset(s_node_obj, 0, sizeof s_node_obj);
+  s_staged_len = 0;
+  s_set_bootload = BOOTLOADER_OK;
+  set_low(0);
+  memset(&s_area, 0, sizeof s_area);
+  s_busy = s_running = s_released = false;
+  s_take_at = s_low = s_reserve = 0;
+  app_area_init();
+}
+
+static bool area_eq(const slot_area_t *a, uint16_t image, uint16_t copy, uint16_t copy_top)
+{
+  return a->image == image && a->copy == copy && a->copy_top == copy_top;
+}
+
+static slot_area_t area(void)
+{
+  slot_area_t a;
+  app_area_get(&a);
+  return a;
+}
+
+// Install an image of @p pages pages whose every word is @p fill.
+static app_area_result_t install(uint32_t pages, bool copy, uint8_t fill)
+{
+  app_area_result_t r = app_area_place(pages * PAGE, copy);
+  if (r != APP_AREA_OK && r != APP_AREA_NO_COPY) {
+    return r;
+  }
+  static uint8_t buf[PAGE];
+  memset(buf, fill, sizeof buf);
+  CHECK(app_area_erase(0, pages * PAGE));
+  for (uint32_t p = 0; p < pages; p++) {
+    CHECK(app_area_prog(p * PAGE, buf, PAGE));
+  }
+  app_area_done();
+  return r;
+}
+
+static bool image_is(uint8_t fill)
+{
+  uint32_t addr;
+  uint32_t len = app_area_segment(0, &addr);
+  const uint8_t *at = (const uint8_t *)(uintptr_t)addr;
+  for (uint32_t i = 0; i < len; i++) {
+    if (at[i] != fill) {
+      return false;
+    }
+  }
+  return len != 0;
+}
+
+static bool copy_is(uint8_t fill)
+{
+  uint32_t addr;
+  uint32_t len = app_area_segment(1, &addr);
+  const uint8_t *at = (const uint8_t *)(uintptr_t)addr;
+  for (uint32_t i = 0; i < len; i++) {
+    if (at[i] != fill) {
+      return false;
+    }
+  }
+  return len != 0;
+}
+
+// --------------------------------------------------------------- the cases
+
+static void first_install_and_reboot(void)
+{
+  boot(false);
+  CHECK(area_eq(&(slot_area_t){ 0 }, area().image, area().copy, area().copy_top));
+  CHECK(install(13, true, 0xA1) == APP_AREA_OK);
+  CHECK(area_eq(&s_nv, 13, 0, 0));
+  CHECK(image_is(0xA1));
+  uint32_t addr;
+  CHECK(app_area_segment(0, &addr) == 13 * PAGE && addr == TOP - 13 * PAGE);
+  // A reboot reads the record back.
+  boot(true);
+  slot_area_t a = area();
+  CHECK(area_eq(&a, 13, 0, 0));
+  // A record that breaks the rules is no application.
+  s_nv = (slot_area_t){ 13, 13, 5 };
+  boot(true);
+  a = area();
+  CHECK(area_eq(&a, 0, 0, 0));
+}
+
+static slot_area_t s_seen;
+
+static void see_nv(uint32_t addr)
+{
+  (void)addr;
+  s_seen = s_nv;
+}
+
+static void copy_then_rollback(void)
+{
+  boot(false);
+  install(13, false, 0xA1);
+  // The copy: the record drops any old copy before its pages are written, and
+  // names the new copy only once it is whole.
+  s_on_prog = see_nv;
+  CHECK(app_area_place(15 * PAGE, true) == APP_AREA_OK);
+  CHECK(area_eq(&s_seen, 13, 0, 0));
+  slot_area_t a = area();
+  CHECK(area_eq(&a, 15, 13, 15));
+  CHECK(copy_is(0xA1));
+  uint32_t addr;
+  CHECK(app_area_segment(1, &addr) == 13 * PAGE && addr == TOP - 28 * PAGE);
+  static uint8_t buf[PAGE];
+  memset(buf, 0xB2, sizeof buf);
+  CHECK(app_area_erase(0, 15 * PAGE));
+  for (uint32_t p = 0; p < 15; p++) {
+    CHECK(app_area_prog(p * PAGE, buf, PAGE));
+  }
+  CHECK(!app_area_prog(15 * PAGE, buf, 4));   // past the image
+  app_area_done();
+  CHECK(!app_area_prog(0, buf, 4));           // not between place and done
+  CHECK(image_is(0xB2) && copy_is(0xA1));
+
+  // The rollback: while the top is written, a reset finds the copy still
+  // named, and restores again.
+  s_on_prog = see_nv;
+  CHECK(app_area_restore() == APP_AREA_OK);
+  CHECK(area_eq(&s_seen, 13, 13, 15));
+  a = area();
+  CHECK(area_eq(&a, 13, 0, 0));
+  CHECK(image_is(0xA1));
+  CHECK(app_area_restore() == APP_AREA_NO_ROOM);   // no copy: nothing to restore
+}
+
+static void running_image_is_never_written(void)
+{
+  boot(false);
+  install(13, false, 0xA1);
+  app_area_running(true);
+  CHECK(app_area_place(13 * PAGE, true) == APP_AREA_BUSY);
+  CHECK(app_area_restore() == APP_AREA_BUSY);
+  CHECK(!app_area_erase(0, PAGE));
+  app_area_drop_image();
+  slot_area_t a = area();
+  CHECK(a.image == 0);
+  CHECK(SLOT[LAYOUT_SLOT_SIZE - 13 * PAGE] == 0xA1);   // its pages are left for the VM
+  app_area_running(false);
+}
+
+static void downloads_below_the_area(void)
+{
+  boot(false);
+  install(13, false, 0xA1);
+  install(13, true, 0xB2);   // copy of 13 below: the area is 26 pages
+  slot_area_t a = area();
+  CHECK(slot_area_pages(&a) == 26);
+
+  // A bundle fits below: never its pages.
+  CHECK(app_area_admit(12, false, false) == SLOT_DL_FITS);
+  CHECK(app_area_download_writable(P - 27));
+  CHECK(!app_area_download_writable(P - 26));
+  CHECK(!app_area_download_writable(P - 1));
+
+  // A release core needs the copy's pages: the copy goes at once, in NV too.
+  CHECK(app_area_admit(65, true, false) == SLOT_DL_DROPS_COPY);
+  a = area();
+  CHECK(area_eq(&a, 13, 0, 0) && area_eq(&s_nv, 13, 0, 0));
+  CHECK(app_area_download_writable(P - 14));
+  CHECK(!app_area_download_writable(P - 13));
+  CHECK(s_lost == 0 && s_restarts == 0);
+
+  // A coprocessor image or a bundle never takes the application.
+  CHECK(app_area_admit(70, false, false) == SLOT_DL_REFUSED);
+  // An armed core image refuses every writer.
+  CHECK(app_area_admit(1, true, true) == SLOT_DL_REFUSED);
+}
+
+static void a_core_download_takes_the_application(void)
+{
+  boot(false);
+  install(13, false, 0xA1);
+  app_area_running(true);
+  s_lost = s_restarts = 0;
+  CHECK(app_area_admit(69, true, false) == SLOT_DL_TAKES_APP);
+  // The application runs on while the download is far from its pages.
+  for (uint32_t p = 0; p + 2 < P - 13; p++) {
+    CHECK(app_area_download_writable(p));
+  }
+  CHECK(s_restarts == 0 && area().image == 13);
+  // Two pages before them it is given up: dropped from the record, reported,
+  // and the VM restarted without it.
+  CHECK(app_area_download_writable(P - 15));
+  CHECK(s_restarts == 1 && s_lost == 1 && s_lost_err == APP_ERR_SLOT_TAKEN);
+  CHECK(area().image == 0 && s_nv.image == 0);
+  // Its pages are not written until the VM has started again without it.
+  CHECK(app_area_download_writable(P - 14));
+  CHECK(!app_area_download_writable(P - 13));
+  // No other download starts (and ends this one's claim) while it may run.
+  CHECK(app_area_admit(12, false, false) == SLOT_DL_REFUSED);
+  s_vm.restart_pending = false;
+  CHECK(!app_area_download_writable(P - 13));   // _boot.py has not yet said it runs nothing
+  CHECK(app_area_admit(12, false, false) == SLOT_DL_REFUSED);
+  app_area_running(false);
+  CHECK(app_area_download_writable(P - 13) && app_area_download_writable(P - 1));
+  CHECK(s_restarts == 1);
+  // Nothing installs over the download's claim until another download ends it.
+  CHECK(app_area_place(PAGE, false) == APP_AREA_BUSY);
+  CHECK(app_area_admit(12, false, false) == SLOT_DL_FITS);
+  CHECK(install(13, false, 0xC3) == APP_AREA_OK);
+}
+
+// A download that starts while an install writes: admitted only below every
+// page the install spans, the copy and the new image included.
+static void a_download_during_an_install(void)
+{
+  boot(false);
+  install(13, false, 0xA1);
+  set_low(12);   // the bundle being installed
+  CHECK(app_area_place(20 * PAGE, true) == APP_AREA_OK);   // copy at [P-33, P-20)
+  CHECK(app_area_admit(P - 33, false, false) == SLOT_DL_FITS);
+  CHECK(app_area_download_writable(P - 34));
+  CHECK(!app_area_download_writable(P - 33));
+  CHECK(app_area_admit(P - 32, true, false) == SLOT_DL_REFUSED);   // neither part can go now
+  app_area_done();
+  // The staged bundle's pages (low) are never the copy's.
+  boot(false);
+  install(13, false, 0xA1);
+  set_low(60);
+  // No room to keep the running image as the copy: refused, nothing written,
+  // and fits() says so first.
+  CHECK(app_area_fits(13 * PAGE, true) == APP_AREA_NO_COPY_ROOM);
+  CHECK(app_area_place(13 * PAGE, true) == APP_AREA_NO_COPY_ROOM);
+  slot_area_t a = area();
+  CHECK(area_eq(&a, 13, 0, 0));
+  CHECK(app_area_fits(13 * PAGE, false) == APP_AREA_OK);
+  set_low(70);
+  CHECK(app_area_place(13 * PAGE, true) == APP_AREA_NO_ROOM);
+  a = area();
+  CHECK(area_eq(&a, 13, 0, 0));
+}
+
+// Inside the copy's write, the moment a reset or a download on AppMain could
+// cut in: the old copy is out of the record before its pages are reused, and
+// a download is let write none of the pages the install will hold.
+static int s_probe_writable;
+static slot_dl_t s_probe_admit;
+
+static void probe(uint32_t addr)
+{
+  (void)addr;
+  s_seen = s_nv;
+  s_probe_writable = 0;
+  for (uint32_t pg = P - 33; pg < P; pg++) {
+    s_probe_writable += app_area_download_writable(pg);
+  }
+  s_probe_admit = app_area_admit(P - 32, false, false);
+}
+
+static void inside_the_copy(void)
+{
+  boot(false);
+  install(13, false, 0xA1);
+  install(13, true, 0xB2);   // A copied: {13, 13, 13}, the copy at [P-26, P-13)
+  s_on_prog = probe;
+  CHECK(app_area_place(20 * PAGE, true) == APP_AREA_OK);   // B copied to [P-33, P-20)
+  CHECK(s_seen.copy == 0);                    // A's copy left the record first
+  CHECK(s_probe_writable == 0);
+  CHECK(s_probe_admit == SLOT_DL_REFUSED);
+  slot_area_t a = area();
+  CHECK(area_eq(&a, 20, 13, 20) && copy_is(0xB2));
+  app_area_done();
+  // A rollback copies B back to the top: a download stays below the copy too.
+  s_on_prog = probe;
+  CHECK(app_area_restore() == APP_AREA_OK);
+  CHECK(area_eq(&s_seen, 13, 13, 20));        // the copy in the record until it lands
+  CHECK(s_probe_writable == 0);
+  CHECK(s_probe_admit == SLOT_DL_REFUSED);
+  CHECK(image_is(0xB2));
+  app_area_done();
+}
+
+static void a_flash_error_names_no_copy(void)
+{
+  boot(false);
+  install(13, false, 0xA1);
+  s_flash_fail = true;
+  CHECK(app_area_place(13 * PAGE, true) == APP_AREA_FAILED);
+  s_flash_fail = false;
+  slot_area_t a = area();
+  CHECK(a.copy == 0 && s_nv.copy == 0);
+  CHECK(app_area_place(13 * PAGE, true) == APP_AREA_OK);   // not left busy
+  app_area_done();
+}
+
+// ---------------------------------------------- fw_slot.c, every download
+
+// A download through fw_slot.c of @p pages pages for @p target: begin, then
+// every byte written in order, as a unicast fetch writes. Returns the pages
+// written, stopping at the first refusal. A core image starts with a GBL
+// header and an application tag carrying this board's product ID.
+static uint32_t download(fw_image_target_t target, uint32_t pages, bool held)
+{
+  uint32_t size = pages * PAGE;
+  if (!(held ? fw_slot_begin_held(target, size) : fw_slot_begin(target, size))) {
+    return 0;
+  }
+  static uint8_t page[PAGE];
+  for (uint32_t pg = 0; pg < pages; pg++) {
+    memset(page, (int)(0x10 + pg), sizeof page);
+    if (pg == 0) {
+      const uint32_t head[] = { GBL_TAG_HEADER, 8, 0, 0, GBL_TAG_APPLICATION, sizeof(ApplicationData_t) };
+      memcpy(page, head, sizeof head);
+      ApplicationData_t app = { 0 };
+      memcpy(app.productId, sl_app_properties.app.productId, sizeof app.productId);
+      memcpy(page + sizeof head, &app, sizeof app);
+    }
+    if (!fw_slot_write_at(pg * PAGE, page, PAGE)) {
+      return pg;
+    }
+  }
+  return pages;
+}
+
+// Check what is in the slot and, for a core image, arm it.
+static fw_slot_check_result_t s_checked;
+
+static void on_checked(fw_slot_check_result_t r)
+{
+  s_checked = r;
+}
+
+static bool check(fw_image_target_t target, float version, uint32_t pages)
+{
+  uint32_t size = pages * PAGE;
+  s_checked = FW_SLOT_CHECK_CRC_MISMATCH;
+  if (!fw_slot_check_start(target, version, size, crc32_update(0, SLOT, size), on_checked)) {
+    return false;
+  }
+  drain_timer();
+  return s_checked == FW_SLOT_CHECK_ARMED;
+}
+
+// ------------------------------------------------- data_fetch.c's fetch
+//
+// fw_fetch.c stood in for: what it does with the slot (begin, write, the
+// CRC check), at once, with a file the test sets; or a transfer that fails.
+
+static uint8_t s_file[60 * PAGE];
+static uint32_t s_file_len;
+static bool s_net_fails;
+static bool s_fetching;
+static int s_fetches;
+static uint32_t s_fetch_size, s_fetch_crc;
+static bool s_ota_busy, s_goal_pending, s_no_gateway;
+
+static void fetched(fw_slot_check_result_t result)
+{
+  s_checked = result;
+}
+
+static void do_fetch(fw_image_target_t target, float version, fw_fetch_done_fn done);
+
+// With s_fetch_hold the fetch stays under way until finish_fetch() or
+// fw_fetch_abort().
+static bool s_fetch_hold;
+static int s_aborts;
+static fw_image_target_t s_held_target;
+static fw_fetch_done_fn s_held_done;
+
+bool fw_fetch_start_file(fw_image_target_t target, const char *name, float version, const net_addr_t *gateway,
+                         fw_fetch_done_fn done)
+{
+  (void)name;
+  (void)gateway;
+  if (s_fetching) {
+    return false;
+  }
+  s_fetches++;
+  if (s_fetch_hold) {
+    s_fetching = true;
+    s_held_target = target;
+    s_held_done = done;
+    return true;
+  }
+  do_fetch(target, version, done);
+  return true;
+}
+
+static void finish_fetch(void)
+{
+  s_fetching = s_fetch_hold = false;
+  do_fetch(s_held_target, 0.0f, s_held_done);
+}
+
+static void do_fetch(fw_image_target_t target, float version, fw_fetch_done_fn done)
+{
+  fw_fetch_result_t r = FW_FETCH_OK;
+  uint32_t crc = crc32_update(0, s_file, s_file_len);
+  if (s_net_fails) {
+    r = FW_FETCH_NET;
+  } else if (!fw_slot_begin(target, s_file_len)) {
+    r = FW_FETCH_SLOT;
+  } else {
+    for (uint32_t at = 0; at < s_file_len && r == FW_FETCH_OK; at += 1024) {
+      uint8_t buf[1024];
+      uint32_t n = s_file_len - at < 1024 ? s_file_len - at : 1024;
+      memcpy(buf, s_file + at, n);
+      uint32_t w = (n + 3u) & ~3u;
+      memset(buf + n, 0xFF, w - n);
+      if (!fw_slot_write_at(at, buf, w)) {
+        r = FW_FETCH_SLOT;
+      }
+    }
+    if (r == FW_FETCH_OK) {
+      s_checked = FW_SLOT_CHECK_CRC_MISMATCH;
+      if (!fw_slot_check_start(target, version, s_file_len, crc, fetched)) {
+        r = FW_FETCH_SLOT;
+      } else {
+        drain_timer();
+        r = s_checked == FW_SLOT_CHECK_ARMED ? FW_FETCH_OK : FW_FETCH_CRC;
+      }
+    }
+  }
+  s_fetch_size = s_file_len;
+  s_fetch_crc = crc;
+  done(r);
+}
+
+bool fw_fetch_active(void) { return s_fetching; }
+fw_image_target_t fw_fetch_target(void) { return FW_IMAGE_DATA; }
+
+void fw_fetch_abort(void)
+{
+  if (s_fetching) {
+    s_fetching = s_fetch_hold = false;
+    s_aborts++;
+    s_held_done(FW_FETCH_NET);
+  }
+}
+uint32_t fw_fetch_size(void) { return s_fetch_size; }
+uint32_t fw_fetch_crc(void) { return s_fetch_crc; }
+int32_t fw_fetch_data_pct(void) { return 50; }
+
+const char *fw_fetch_result_name(fw_fetch_result_t result)
+{
+  return result == FW_FETCH_NET ? "transfer" : result == FW_FETCH_CRC ? "CRC" : "other";
+}
+
+bool ota_mgr_busy(void) { return s_ota_busy; }
+bool bundle_mgr_goal_pending(void) { return s_goal_pending; }
+
+// With s_reenter, the VM task releases and asks for another file while
+// AppMain looks for the gateway (and finds none).
+static bool s_reenter;
+
+bool net_core_gateway(net_addr_t *out)
+{
+  memset(out, 0, sizeof *out);
+  if (s_reenter) {
+    s_reenter = false;
+    s_queue_posts = true;
+    data_fetch_release();
+    CHECK(data_fetch_start("b.bin"));
+    return false;
+  }
+  return !s_no_gateway;
+}
+
+static void a_file_of(uint32_t len, uint8_t seed)
+{
+  s_file_len = len;
+  for (uint32_t i = 0; i < len; i++) {
+    s_file[i] = (uint8_t)(seed + i * 7u);
+  }
+}
+
+static data_fetch_state_t fetch_state(const char *why)
+{
+  data_fetch_status_t st;
+  data_fetch_status(&st);
+  if (why != NULL && strstr(st.why, why) == NULL) {
+    printf("  why: \"%s\", wanted \"%s\"\n", st.why, why);
+    return (data_fetch_state_t)-1;
+  }
+  return st.state;
+}
+
+static void fetch_reset(void)
+{
+  data_fetch_release();
+  s_net_fails = s_ota_busy = s_goal_pending = s_no_gateway = false;
+  s_reenter = s_fetch_hold = s_queue_posts = false;
+  s_fetches = s_aborts = s_nposts = 0;
+}
+
+// Another chip's firmware image, 55 KB, into the slot and read back whole.
+static void a_data_file_is_fetched_and_read(void)
+{
+  boot(false);
+  fetch_reset();
+  install(13, false, 0xA1);
+  a_file_of(55 * 1024 + 2, 3);    // not a whole word
+  CHECK(data_fetch_start("board-v1_2.bin"));
+  CHECK(fetch_state(NULL) == DATA_FETCH_READY);
+  data_fetch_status_t st;
+  data_fetch_status(&st);
+  CHECK(st.size == s_file_len && st.crc == crc32_update(0, s_file, s_file_len));
+  static uint8_t back[60 * PAGE];
+  for (uint32_t at = 0; at < s_file_len; at += 960) {
+    uint32_t n = s_file_len - at < 960 ? s_file_len - at : 960;
+    CHECK(data_fetch_read(at, back + at, n));
+  }
+  CHECK(memcmp(back, s_file, s_file_len) == 0);
+  CHECK(!data_fetch_read(s_file_len - 1, back, 2));   // past its end
+  // Never staged, so nothing holds the slot against what outranks it.
+  CHECK(s_staged.image_id == 0 && fw_slot_low_pages() == 0);
+  // Bad names never start.
+  CHECK(!data_fetch_start("") && !data_fetch_start("a/b.bin"));
+  data_fetch_release();
+  CHECK(fetch_state(NULL) == DATA_FETCH_IDLE && !data_fetch_read(0, back, 1));
+}
+
+// The lowest writer: not while a firmware or bundle goal is under way or
+// waiting, nor over anything staged or armed; and the slot itself refuses it
+// over a staged image, and where it would need the rollback copy's pages.
+static void a_data_file_waits_for_everything_else(void)
+{
+  boot(false);
+  fetch_reset();
+  a_file_of(7 * PAGE, 9);
+  s_ota_busy = true;
+  CHECK(data_fetch_start("board-v1_2.bin") && fetch_state("firmware") == DATA_FETCH_FAILED && s_fetches == 0);
+  s_ota_busy = false;
+  s_goal_pending = true;
+  CHECK(data_fetch_start("board-v1_2.bin") && fetch_state("bundle") == DATA_FETCH_FAILED && s_fetches == 0);
+  s_goal_pending = false;
+  s_no_gateway = true;
+  CHECK(data_fetch_start("board-v1_2.bin") && fetch_state("gateway") == DATA_FETCH_FAILED && s_fetches == 0);
+  s_no_gateway = false;
+
+  // A bundle staged by a campaign, a coprocessor image staged, a core image
+  // armed.
+  CHECK(download(FW_IMAGE_APP, 3, false) == 3);
+  CHECK(check(FW_IMAGE_APP, 0.0f, 3));
+  fw_slot_stage_record(FW_IMAGE_APP, 0.0f, 7, 3 * PAGE);
+  CHECK(!fw_slot_begin(FW_IMAGE_DATA, PAGE));
+  CHECK(data_fetch_start("board-v1_2.bin") && fetch_state("staged") == DATA_FETCH_FAILED);
+  CHECK(s_staged.image_id == 7);
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  CHECK(!fw_slot_begin(FW_IMAGE_DATA, PAGE));
+  CHECK(data_fetch_start("board-v1_2.bin") && fetch_state("staged") == DATA_FETCH_FAILED);
+  CHECK(fw_slot_armed_version() == 2.5f);
+
+  // An application and its copy: a file that would need the copy's pages
+  // is refused, and the area stays as it was.
+  boot(false);
+  fetch_reset();
+  install(13, false, 0xA1);
+  CHECK(install(13, true, 0xB2) == APP_AREA_OK);
+  a_file_of((P - 26 + 1) * PAGE, 5);
+  CHECK(data_fetch_start("big.bin") && fetch_state("slot is busy") == DATA_FETCH_FAILED);
+  slot_area_t a = area();
+  CHECK(area_eq(&a, 13, 13, 13));
+  a_file_of((P - 26) * PAGE, 5);
+  CHECK(data_fetch_start("big.bin") && fetch_state(NULL) == DATA_FETCH_READY);
+  a = area();
+  CHECK(area_eq(&a, 13, 13, 13));
+  fetch_reset();
+}
+
+// Any other download displaces it: a read then fails, and says why. A
+// failed fetch is tried again by asking again.
+static void a_data_file_gives_way_and_is_fetched_again(void)
+{
+  boot(false);
+  fetch_reset();
+  a_file_of(7 * PAGE, 1);
+  CHECK(data_fetch_start("board-v1_2.bin") && fetch_state(NULL) == DATA_FETCH_READY);
+  uint8_t b[16];
+  CHECK(data_fetch_read(0, b, sizeof b));
+  CHECK(download(FW_IMAGE_APP, 2, false) == 2);      // a bundle's download begins
+  CHECK(!data_fetch_read(0, b, sizeof b));
+  CHECK(fetch_state("taken") == DATA_FETCH_FAILED);
+
+  boot(false);
+  fetch_reset();
+  s_net_fails = true;
+  CHECK(data_fetch_start("board-v1_2.bin") && fetch_state("transfer") == DATA_FETCH_FAILED);
+  s_net_fails = false;
+  CHECK(data_fetch_start("board-v1_2.bin") && fetch_state(NULL) == DATA_FETCH_READY && s_fetches == 2);
+  CHECK(data_fetch_read(0, b, sizeof b) && memcmp(b, s_file, sizeof b) == 0);
+  fetch_reset();
+}
+
+// A release() and a new start() land between AppMain's steps: the old
+// request's outcome never lands on the new one, and the release's abort never
+// stops the new one's fetch.
+static void a_new_request_never_takes_an_old_outcome(void)
+{
+  boot(false);
+  fetch_reset();
+  a_file_of(7 * PAGE, 4);
+  // AppMain refuses A (no gateway) after B was asked for: B is fetched.
+  s_reenter = true;
+  CHECK(data_fetch_start("a.bin"));
+  CHECK(fetch_state(NULL) == DATA_FETCH_FETCHING);
+  run_posts();
+  CHECK(fetch_state(NULL) == DATA_FETCH_READY && s_fetches == 1);
+
+  // start(A), release(), start(B) all queued: A's handler fetches B, and the
+  // abort queued behind it leaves B's fetch running.
+  fetch_reset();
+  s_queue_posts = s_fetch_hold = true;
+  CHECK(data_fetch_start("a.bin"));
+  data_fetch_release();
+  CHECK(data_fetch_start("b.bin"));
+  run_posts();
+  CHECK(s_fetches == 1 && s_aborts == 0 && fw_fetch_active());
+  finish_fetch();
+  CHECK(fetch_state(NULL) == DATA_FETCH_READY);
+
+  // A fetch released while it runs is stopped.
+  fetch_reset();
+  s_fetch_hold = true;
+  CHECK(data_fetch_start("a.bin") && fw_fetch_active());
+  data_fetch_release();
+  CHECK(s_aborts == 1 && !fw_fetch_active() && fetch_state(NULL) == DATA_FETCH_IDLE);
+  fetch_reset();
+}
+
+// Before the boot restore has checked the staged record, the record alone
+// keeps a data file off the slot, and the record stays.
+static void a_staged_record_not_yet_restored_refuses_a_data_file(void)
+{
+  boot(false);
+  fetch_reset();
+  a_file_of(PAGE, 2);
+  CHECK(download(FW_IMAGE_APP, 3, false) == 3);
+  CHECK(check(FW_IMAGE_APP, 0.0f, 3));
+  fw_slot_stage_record(FW_IMAGE_APP, 0.0f, 7, 3 * PAGE);
+  memset(&s_staged, 0, sizeof s_staged);   // as at power-on, the record unread
+  CHECK(s_staged_len != 0);
+  CHECK(!fw_slot_begin(FW_IMAGE_DATA, PAGE));
+  CHECK(data_fetch_start("board-v1_2.bin") && fetch_state("staged") == DATA_FETCH_FAILED);
+  CHECK(s_staged_len != 0);
+  fetch_reset();
+}
+
+// During a bundle's trial, a download may neither drop the copy it may
+// return to nor take the image: only one that fits below both starts.
+static void a_trial_keeps_the_copy(void)
+{
+  boot(false);
+  install(13, false, 0xA1);
+  CHECK(install(13, true, 0xB2) == APP_AREA_OK);   // the copy below the image
+  s_trial = true;
+  CHECK(app_area_admit(P - 26, false, false) == SLOT_DL_FITS);
+  CHECK(app_area_admit(P - 25, false, false) == SLOT_DL_REFUSED);
+  CHECK(app_area_admit(P - 13, true, false) == SLOT_DL_REFUSED);
+  slot_area_t a = area();
+  CHECK(area_eq(&a, 13, 13, 13));
+  s_trial = false;
+  CHECK(app_area_admit(P - 25, false, false) == SLOT_DL_DROPS_COPY);
+}
+
+static void armed_refuses_every_writer(void)
+{
+  boot(false);
+  CHECK(download(FW_IMAGE_MAIN, 65, false) == 65);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  CHECK(fw_slot_armed_version() == 2.5f);
+  CHECK(fw_slot_low_pages() == 65);
+  // Every writer, the main SoC's own next image included, and the USB session.
+  CHECK(!fw_slot_begin(FW_IMAGE_MAIN, PAGE));
+  CHECK(!fw_slot_begin(FW_IMAGE_COPROC, PAGE));
+  CHECK(!fw_slot_begin(FW_IMAGE_APP, PAGE));
+  fw_slot_hold(true);
+  CHECK(!fw_slot_begin_held(FW_IMAGE_MAIN, PAGE));
+  fw_slot_hold(false);
+  CHECK(fw_slot_armed_version() == 2.5f);
+  // A goal that still names it, or none, keeps it armed.
+  fw_slot_disarm_for(2.5f);
+  fw_slot_disarm_for(0.0f);
+  CHECK(fw_slot_armed_version() == 2.5f);
+  // A new goal disarms it, and the slot takes writers again.
+  fw_slot_stage_record(FW_IMAGE_MAIN, 2.5f, 1, 65 * PAGE);
+  fw_slot_disarm_for(2.6f);
+  CHECK(fw_slot_armed_version() == 0.0f && s_staged_len == 0);
+  CHECK(download(FW_IMAGE_APP, 2, false) == 2);
+  // A multicast enrollment (a negative goal) names its version the same way.
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  fw_slot_disarm_for(-2.5f);
+  CHECK(fw_slot_armed_version() == 2.5f);
+  fw_slot_disarm_for(-2.6f);
+  CHECK(fw_slot_armed_version() == 0.0f);
+}
+
+static void committing_refuses_every_writer(void)
+{
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  s_delayed = 0;
+  CHECK(fw_slot_commit_if_armed(2.5f));
+  CHECK(s_delayed == 1);   // the reboot into the bootloader
+  // Until the reboot the bootloader's install reads the slot: nothing writes it.
+  CHECK(!fw_slot_begin(FW_IMAGE_MAIN, PAGE) && !fw_slot_begin(FW_IMAGE_APP, PAGE));
+  fw_slot_disarm_for(2.6f);
+  CHECK(!fw_slot_begin(FW_IMAGE_COPROC, PAGE));
+  CHECK(fw_slot_low_pages() == 65);
+  // A commit the bootloader refuses holds nothing.
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  s_set_bootload = -1;
+  CHECK(fw_slot_commit_if_armed(2.5f));
+  CHECK(fw_slot_begin(FW_IMAGE_APP, PAGE));
+}
+
+static void downloads_never_write_the_area(void)
+{
+  // A large application at the top, a copy below it: 26 pages.
+  boot(false);
+  install(13, false, 0xA1);
+  install(13, true, 0xB2);
+  memset(s_dl_touched, 0, sizeof s_dl_touched);
+  // A bundle and a coprocessor image fit below.
+  CHECK(download(FW_IMAGE_APP, 12, false) == 12);
+  CHECK(download(FW_IMAGE_COPROC, 21, false) == 21);
+  for (uint32_t pg = P - 26; pg < P; pg++) {
+    CHECK(!s_dl_touched[pg]);
+  }
+  // Only a core image takes the application's pages: anything else that
+  // would reach them is refused at its start.
+  CHECK(download(FW_IMAGE_APP, P - 12, false) == 0);
+  CHECK(download(FW_IMAGE_COPROC, P - 12, false) == 0);
+  CHECK(image_is(0xB2) && copy_is(0xA1));
+  // A write past the size declared is refused.
+  CHECK(fw_slot_begin(FW_IMAGE_APP, PAGE));
+  static uint8_t buf[PAGE];
+  CHECK(!fw_slot_write_at(PAGE, buf, 4));
+
+  // A release core takes the copy's pages (a bundle that needs them would
+  // too), never the image's.
+  CHECK(download(FW_IMAGE_MAIN, 65, false) == 65);
+  slot_area_t a = area();
+  CHECK(area_eq(&a, 13, 0, 0));
+  for (uint32_t pg = P - 13; pg < P; pg++) {
+    CHECK(!s_dl_touched[pg]);
+  }
+  CHECK(image_is(0xB2));
+
+  // A debug core takes the application: written up to two pages before it,
+  // then the application stops; its pages wait for the VM to start again.
+  boot(true);
+  memset(s_dl_touched, 0, sizeof s_dl_touched);
+  app_area_running(true);
+  s_lost = s_restarts = 0;
+  CHECK(download(FW_IMAGE_MAIN, 69, false) == P - 13);
+  CHECK(s_restarts == 1 && s_lost == 1 && area().image == 0);
+  for (uint32_t pg = P - 13; pg < P; pg++) {
+    CHECK(!s_dl_touched[pg]);
+  }
+  CHECK(image_is(0xB2) == false);   // the record names no image now
+  CHECK(SLOT[LAYOUT_SLOT_SIZE - 13 * PAGE + 100] == 0xB2);   // but its pages are whole
+  // The VM starts again without it; a fetch's retry writes the rest.
+  s_vm.restart_pending = false;
+  app_area_running(false);
+  static uint8_t page[PAGE];
+  for (uint32_t pg = P - 13; pg < 69; pg++) {
+    memset(page, (int)(0x10 + pg), sizeof page);
+    CHECK(fw_slot_write_at(pg * PAGE, page, PAGE));
+  }
+  CHECK(check(FW_IMAGE_MAIN, 2.6f, 69));
+}
+
+// A writer that holds the slot for the USB session begins only held.
+static void the_usb_session_holds_the_slot(void)
+{
+  boot(false);
+  fw_slot_hold(true);
+  CHECK(!fw_slot_begin(FW_IMAGE_APP, PAGE));
+  CHECK(download(FW_IMAGE_APP, 2, true) == 2);
+  fw_slot_hold(false);
+  CHECK(fw_slot_begin(FW_IMAGE_APP, PAGE) && !fw_slot_begin_held(FW_IMAGE_APP, PAGE));
+}
+
+// Every writer at random: a download is never let write a page the area
+// holds or an install in progress spans, and the record keeps the rules.
+static uint32_t s_rng = 12345;
+
+static uint32_t rnd(uint32_t n)
+{
+  s_rng = s_rng * 1103515245u + 12345u;
+  return (s_rng >> 8) % n;
+}
+
+static void random_writers(void)
+{
+  for (int run = 0; run < 400; run++) {
+    boot(false);
+    bool placing = false;
+    slot_area_t spans = { 0 };
+    for (int step = 0; step < 60; step++) {
+      slot_area_t a = area();
+      CHECK(slot_area_ok(&a, P));
+      switch (rnd(7)) {
+        case 0:
+        case 1:
+          if (!placing) {
+            set_low(rnd(P / 2));
+            slot_area_t before = area();
+            app_area_result_t r = app_area_place((1 + rnd(20)) * PAGE, rnd(2));
+            placing = r == APP_AREA_OK || r == APP_AREA_NO_COPY;
+            if (placing) {
+              slot_area_t after = area();
+              uint32_t x = slot_area_pages(&before), y = slot_area_pages(&after);
+              spans = (slot_area_t){ (uint16_t)(x > y ? x : y), 0, 0 };
+              CHECK(P - slot_area_pages(&after) >= s_low_pages || after.copy == 0);
+              CHECK(P - after.image >= s_low_pages);
+            }
+          }
+          break;
+        case 2:
+          if (placing) {
+            app_area_done();
+            placing = false;
+          }
+          break;
+        case 3:
+          if (!placing) {
+            (void)app_area_restore();
+          }
+          break;
+        case 4: {
+          uint32_t pages = 1 + rnd(P);
+          slot_dl_t d = app_area_admit(pages, rnd(2), false);
+          if (d != SLOT_DL_REFUSED) {
+            for (uint32_t pg = 0; pg < pages; pg++) {
+              slot_area_t now = area();
+              bool ok = app_area_download_writable(pg);
+              now = area();
+              if (ok) {
+                CHECK(pg < P - slot_area_pages(&now));
+                CHECK(!placing || pg < P - spans.image);
+              }
+              if (!ok && s_vm.restart_pending && rnd(2)) {
+                s_vm.restart_pending = false;   // the VM starts again
+                app_area_running(false);
+              }
+            }
+          }
+          break;
+        }
+        case 5:
+          if (!placing) {
+            app_area_running(false);
+            if (rnd(2)) {
+              app_area_drop_copy();
+            } else {
+              app_area_drop_image();
+            }
+          }
+          break;
+        case 6:
+          if (!placing) {
+            app_area_running(rnd(2));
+          }
+          break;
+      }
+      // NV holds what RAM does whenever nothing is mid-write.
+      a = area();
+      if (!placing) {
+        CHECK(!s_nv_set || area_eq(&s_nv, a.image, a.copy, a.copy_top));
+      }
+    }
+    if (placing) {
+      app_area_done();
+    }
+  }
+}
+
+int main(void)
+{
+  void *at = mmap(SLOT, LAYOUT_SLOT_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1,
+                  0);
+  if (at != SLOT) {
+    printf("test_app_area: the slot could not be mapped at 0x%08x; skipped\n", (unsigned)LAYOUT_SLOT_BASE);
+    return 0;
+  }
+  first_install_and_reboot();
+  copy_then_rollback();
+  running_image_is_never_written();
+  downloads_below_the_area();
+  a_core_download_takes_the_application();
+  a_download_during_an_install();
+  inside_the_copy();
+  a_flash_error_names_no_copy();
+  a_trial_keeps_the_copy();
+  armed_refuses_every_writer();
+  committing_refuses_every_writer();
+  downloads_never_write_the_area();
+  the_usb_session_holds_the_slot();
+  random_writers();
+  a_data_file_is_fetched_and_read();
+  a_data_file_waits_for_everything_else();
+  a_data_file_gives_way_and_is_fetched_again();
+  a_new_request_never_takes_an_old_outcome();
+  a_staged_record_not_yet_restored_refuses_a_data_file();
+  printf("test_app_area: %d checks, %d failed\n", s_checks, s_failures);
+  return s_failures != 0;
+}
