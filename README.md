@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="Licence: Apache-2.0, no CLA" src="https://img.shields.io/badge/Apache--2.0-no%20CLA-007ec6"></a>
-  <a href="#status"><img alt="Status: in development" src="https://img.shields.io/badge/status-in%20development-e36209"></a>
+  <a href="#status"><img alt="Status: active" src="https://img.shields.io/badge/status-active-2ea44f"></a>
   <a href="#ports-today"><img alt="First ports: Wi-SUN, Thread" src="https://img.shields.io/badge/first%20ports-Wi--SUN%20%C2%B7%20Thread-555"></a>
   <a href="docs/agents/tools.md"><img alt="MCP: 8 tools" src="https://img.shields.io/badge/MCP-8%20tools-d97757"></a>
 </p>
@@ -273,7 +273,7 @@ no hosted service in between (experimental): [`docs/connector/`](docs/connector/
 
 ## Status
 
-NodeScale is in development, and its interfaces may still change (the version is in
+NodeScale is ready to use, and its interfaces may still change before 1.0 (the version is in
 [`VERSION`](VERSION)). The pack contract labels each field stable or experimental
 ([`pack-contract.md`](firmware/python/sdk/src/nodescale_sdk/pack-contract.md)), and
 [`contract_snapshot.json`](gateway/gateway-server/src/composition/contract_snapshot.json) holds
