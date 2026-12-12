@@ -44,7 +44,7 @@ it on real radios, see [Firia's evaluation kit](https://firia.com/hardware/evalu
 
 No hardware needed. The reference application is a temperature and humidity sensor, on ten
 simulated nodes that speak the same protocol a real node does. Want it on real hardware? [Firia's
-evaluation kit](https://firia.com/hardware#evaluation-kit), a gateway and a node with this sensor,
+evaluation kit](https://firia.com/hardware/evaluation-kit), a gateway and a node with this sensor,
 runs the same demo out of the box: the quickest way to try NodeScale on real radios, even if you
 will port it to your own hardware later.
 
