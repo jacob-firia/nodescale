@@ -11,7 +11,7 @@
 <h3 align="center">Secure, multi-protocol, vendor-agnostic IoT framework</h3>
 
 <p align="center">
-  <a href="LICENSE"><img alt="Licence: Apache-2.0, no CLA" src="https://img.shields.io/badge/Apache--2.0-no%20CLA-007ec6"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0, no CLA" src="https://img.shields.io/badge/Apache--2.0-no%20CLA-007ec6"></a>
   <a href="#status"><img alt="Status: active" src="https://img.shields.io/badge/status-active-2ea44f"></a>
   <a href="#ports-today"><img alt="First ports: Wi-SUN, Thread" src="https://img.shields.io/badge/first%20ports-Wi--SUN%20%C2%B7%20Thread-555"></a>
   <a href="docs/agents/tools.md"><img alt="MCP: 8 tools" src="https://img.shields.io/badge/MCP-8%20tools-d97757"></a>
@@ -43,10 +43,10 @@ it on real radios, see [Firia's evaluation kit](https://firia.com/hardware/evalu
 ## Run it in two commands
 
 No hardware needed. The reference application is a temperature and humidity sensor, on ten
-simulated nodes that speak the same protocol a real node does. Want it on real hardware? Firia's
-evaluation kit, a gateway and a node with this sensor, runs the same demo out of
-the box: the quickest way to try NodeScale on real radios, even if you will port it to your own
-hardware later ([firia.com/contact](https://firia.com/contact)).
+simulated nodes that speak the same protocol a real node does. Want it on real hardware? [Firia's
+evaluation kit](https://firia.com/hardware#evaluation-kit), a gateway and a node with this sensor,
+runs the same demo out of the box: the quickest way to try NodeScale on real radios, even if you
+will port it to your own hardware later.
 
 You need Linux or macOS with git, make, a C compiler, the OpenSSL development headers
 (`libssl-dev` on Debian and Ubuntu, `openssl@3` from Homebrew on macOS; the firmware's host tests
@@ -86,13 +86,13 @@ sensor to the console.
   C tables and the modules an app imports, and is the gateway software's decoder. An app bundle carries
   its own feature sets, so a new reading reaches the console with no release of the gateway software.
   The core's `pwr` set reports a battery generically, and a pack brings a device's own charging
-  and power behaviour.
+  and power behavior.
 - **Ports, not assumptions.** The core reaches its chip and its network only through port
   headers, and the gateway software reaches nodes over plain IPv6, UDP and CoAP.
 - **Local first.** The gateway software needs no hosted service, and the console loads no fonts
   or map tiles from off the gateway ([`check-external-assets.mjs`](gateway/scripts/check-external-assets.mjs)).
-- **Open for good.** Apache-2.0 with no contributor licence agreement, so what you contribute
-  stays under the licence you gave it, and a written promise never to relicense
+- **Open for good.** Apache-2.0 with no contributor license agreement, so what you contribute
+  stays under the license you gave it, and a written promise never to relicense
   ([`GOVERNANCE.md`](GOVERNANCE.md)).
 
 ## For AI agents
@@ -105,7 +105,7 @@ There is no hosted instance. Run the demo and point any MCP client that speaks S
   lowest of their role now, the cap chosen when the key was made (viewer or operator) and
   operator. A write the role refuses comes back as the tool's error.
 - **Writes are marked destructive.** `set` and `invoke` carry MCP's `destructiveHint`, so a
-  client that honours it asks the person before each write; the gateway software does not wait
+  client that honors it asks the person before each write; the gateway software does not wait
   for that confirmation itself. One call reaches at most 50 nodes.
 - **Every write is tracked to its node** with `landed`.
 
@@ -144,7 +144,7 @@ and guide topic.
 ```yaml
 nodescale:
   is: an open-source platform for fleets of mesh-connected microcontroller nodes, run from an on-site gateway
-  licence: Apache-2.0
+  license: Apache-2.0
   hosted_instance: none
   run_the_reference_application: [make setup, make demo]   # serves http://localhost:8000
   claim_the_gateway: cd gateway/gateway-server && uv run gw-setup-code new
@@ -315,7 +315,7 @@ who opens a change answers for all of it.
 
 Everything in this repository is free. NodeScale's own code is under the Apache License 2.0, and
 [`GOVERNANCE.md`](GOVERNANCE.md) holds the promise not to relicense it; third-party code keeps its
-own licence ([`THIRD-PARTY.md`](THIRD-PARTY.md)). Firia, which builds NodeScale, offers the
+own license ([`THIRD-PARTY.md`](THIRD-PARTY.md)). Firia, which builds NodeScale, offers the
 services below by arrangement.
 
 | Free, under the Apache License 2.0 | From Firia, by arrangement |
@@ -336,11 +336,11 @@ NodeScale is built and maintained by [Firia, Inc.](https://firia.com), which als
 node board and the ports that ship here. [`GOVERNANCE.md`](GOVERNANCE.md) says who approves
 merges.
 
-## Licence and policies
+## License and policies
 
-- Licensed under the [Apache License 2.0](LICENSE). Third-party code keeps its own licence:
+- Licensed under the [Apache License 2.0](LICENSE). Third-party code keeps its own license:
   [`THIRD-PARTY.md`](THIRD-PARTY.md) lists it, [`REUSE.toml`](REUSE.toml) maps every file to its
-  licence, and [`LICENSES/`](LICENSES) holds the texts.
+  license, and [`LICENSES/`](LICENSES) holds the texts.
 - Export: NodeScale is publicly available under EAR §742.15(b) and §734.3(b)(3), ECCN 5D002. We are not aware of non-standard encryption that is implemented, provided or performed by the project.
 - [`SECURITY.md`](SECURITY.md): how to report a vulnerability privately, and the limits we know of.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): how a change comes in, running the tests.
