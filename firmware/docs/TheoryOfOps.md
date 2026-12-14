@@ -479,6 +479,20 @@ holds Wi-SUN's (the rejoin escalation, `net deny`, `wisun`, `rf`) and
 `ports/thread/node/net_thread_mesh.c` Thread's (thrdnet, `thread`, `ot`). Each board lists the
 meshes it carries in its `net_meshes.c`. The NV records are in `nv_keys.h`.
 
+**Transmit power.** Each radio's transmit power is a setting of the node set, in dBm:
+`node.txPwrMain` for the main SoC's radio, `node.txPwrCoproc` for the coprocessor's 802.15.4
+radio. They default to what the border routers ask for with none set (20 and 10), are kept in NV
+like every RW_NV property, and are written by the gateway (any property write) or at the console
+(`dm node txPwrMain -6`). The gateway refuses a value outside -20 to 20, and the node holds
+whatever NV holds to the same bounds (`node/tx_power.h`); the radio then holds it to what its
+part delivers. Turned down on every radio of a site, they shorten each link, so a small site
+takes several hops. The main SoC's mesh reads its setting when the network starts, since a
+Wi-SUN stack takes a power only before it connects: a new value applies at the node's next
+restart (`node.rebootTmo`), and `wisun` shows the power in use and any stored one waiting. The
+coprocessor forgets its power when it resets, so the main SoC sends `node.txPwrCoproc` at each
+link session's start and within a second of any change (7.2); `coproc` shows what it sent.
+BLE advertising keeps its own power, which the application sets per advertisement (7.3).
+
 - The network is **core configuration in NV**, set over the CLI: `net use wisun|thread|none`,
   plus `wisun name <name>` and `thread name <name>` (section 12, Thread credentials; until one is stored, `WISUN_DEFAULT_NAME`
   and `THREAD_DEFAULT_NAME` in `net/net_mesh.h`: `NodeScale`, which
@@ -1340,6 +1354,8 @@ that part's.
   the U.FL J6 (port 1) on `coproc antenna 1`. The main SoC stores the choice (`NV_KEY_ANTENNA`) and
   replays it each link session, so a coprocessor reset never changes antennas; `coproc` shows the port in
   use.
+- Thread's transmit power: the image's default until the main SoC's `tx_power` request, which
+  it sends each link session (`node.txPwrCoproc`, 5.6).
 
 **RTOS.** FreeRTOS (the SDK's OpenThread layer requires only `cmsis_rtos2` and recommends
 FreeRTOS); the runtime uses CMSIS-OS2, as on the main SoC. OpenThread FTD and BLE run
@@ -1402,7 +1418,7 @@ time, from AppMain only, since `uart_sender`'s frame buffer is a single static.
 | Service | Requests (main SoC to coprocessor) | Events (coprocessor to main SoC) |
 |---|---|---|
 | `ctl` | `hello`, `ping`, `reboot`, `bootloader` | `boot(version, eui64, reset_cause)` |
-| `net` | `ot_start(name, dataset)`, `ot_stop`, `ot_cli(line)` returning the CLI's output, `state(gateway)`, `udp_open(handle, port, hop_limit)`, `udp_reopen(handle)`, `udp_close(handle)`, `udp_send(handle, dst, port, data)` | `link(state, rejoined)`, `udp_rx(handle, src, port, hop_limit, data)` |
+| `net` | `ot_start(name, dataset)`, `ot_stop`, `ot_cli(line)` returning the CLI's output, `state(gateway)`, `udp_open(handle, port, hop_limit)`, `udp_reopen(handle)`, `udp_close(handle)`, `udp_send(handle, dst, port, data)`, `tx_power(dbm)` | `link(state, rejoined)`, `udp_rx(handle, src, port, hop_limit, data)` |
 | `ble` | `ble_scan(enable, window_ms, mfg_id, id_prefix, duty_pct)`, `ble_adv(beacon_id, ref_rssi, mfg_rsvd, mfg_id, interval_ms, tx_dbm)`, `ble_adv_stop`, `ble_state` | `beacons(overflow, [...])` (7.3) |
 | `img` | used by the coprocessor's serial bootloader after `bootloader` | |
 

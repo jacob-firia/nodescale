@@ -1,0 +1,1 @@
+A node's radios take a transmit power setting each, `node.txPwrMain` and `node.txPwrCoproc` in dBm, kept across restarts and written through the gateway's property API or with `dm` at the node's console; the defaults are unchanged.

@@ -216,6 +216,8 @@ class Constant:
             val_str = f"{self.value}f"
         elif isinstance(self.value, str):
             val_str = self.value  # Assumes already formatted (e.g., macro reference)
+        elif self.value < 0:
+            val_str = f"({self.value})"  # so `x-NAME` never reads as `x--20`
         else:
             val_str = str(self.value)
         

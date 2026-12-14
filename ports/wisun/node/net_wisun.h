@@ -37,6 +37,7 @@ typedef struct {
   const char *default_network_name;  /* used until one is stored in NVM3 */
   uint8_t network_size;              /* net_wisun_size_t */
   uint32_t nv_key_network_name;      /* NVM3 key holding the stored name */
+  int8_t tx_power_dbm;               /* the most the radio transmits, dBm */
   /**
    * ms since the gateway's last request reached the node (since boot if
    * none). The join watchdog holds its kick while this is inside the

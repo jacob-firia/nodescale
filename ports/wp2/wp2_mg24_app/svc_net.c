@@ -1018,6 +1018,32 @@ void svc_net_reset_client(void)
   post_link_check();
 }
 
+// tx_power: Thread's transmit power from now on, until the coprocessor
+// resets and boots on OPENTHREAD_CONFIG_DEFAULT_TRANSMIT_POWER again.
+static void handle_tx_power(QCBORDecodeContext *args)
+{
+  coproc_link_args_enter(args);
+  int64_t id = coproc_link_get_int(args);
+  int64_t dbm = coproc_link_get_int(args);
+  if (!coproc_link_args_exit(args)) {
+    return;
+  }
+  if (dbm < INT8_MIN || dbm > INT8_MAX) {
+    link_reply(id, COPROC_LINK_E_ARGS);
+    return;
+  }
+  lock();
+  otError err = otPlatRadioSetTransmitPower(s_instance, (int8_t)dbm);
+  unlock();
+  if (err != OT_ERROR_NONE) {
+    app_log_level(APP_LOG_LEVEL_ERROR, "ERROR: transmit power %d dBm refused (%d)\n", (int)dbm, (int)err);
+    link_reply(id, COPROC_LINK_E_STACK);
+    return;
+  }
+  app_log_info("Thread transmit power: %d dBm\n", (int)dbm);
+  link_reply(id, COPROC_LINK_OK);
+}
+
 bool svc_net_handle(const char *cmd, QCBORDecodeContext *args)
 {
   if (strcmp(cmd, COPROC_LINK_UDP_SEND) == 0) {
@@ -1041,6 +1067,8 @@ bool svc_net_handle(const char *cmd, QCBORDecodeContext *args)
     }
   } else if (strcmp(cmd, COPROC_LINK_OT_CLI) == 0) {
     handle_ot_cli(args);
+  } else if (strcmp(cmd, COPROC_LINK_TX_POWER) == 0) {
+    handle_tx_power(args);
   } else {
     return false;
   }

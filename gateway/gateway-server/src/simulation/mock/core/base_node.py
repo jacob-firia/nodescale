@@ -608,6 +608,10 @@ class MockNode(ABC):  # noqa: B024
         # Coprocessor BLE antenna selection (RW_NV): 0=external (firmware default), 1=internal
         self.coproc_ant = 0
 
+        # Each radio's transmit power, dBm (RW_NV), from their boot values.
+        self.tx_pwr_main = int(_prop_boot_value(NODE_SET, "txPwrMain"))
+        self.tx_pwr_coproc = int(_prop_boot_value(NODE_SET, "txPwrCoproc"))
+
         # In-service flag (RW_NV). False is the firmware boot value: a device
         # nobody has commissioned reports not-commissioned, and because this is
         # NV it survives a power cycle rather than reverting — which is the
@@ -933,7 +937,7 @@ class MockNode(ABC):  # noqa: B024
 
     # Non-NV writable props the base mock models, mapped to the attribute
     # holding their firmware-RAM copy. ``reboot()`` restores each to its
-    # features_desc boot value. NV props (lat/lon/elevation, coprocAnt, fw*set,
+    # features_desc boot value. NV props (lat/lon/elevation, coprocAnt, txPwr*, fw*set,
     # a node kind's own power settings) model NVRAM and survive a power cycle, so they are
     # deliberately absent. The table-driven test in
     # tests/unit/simulation/mock/core/test_power_cycle_reboot.py checks every
@@ -953,7 +957,7 @@ class MockNode(ABC):  # noqa: B024
         features_desc boot values, a latched ``rebootTmo`` countdown dies
         with the old boot, the pending ``batSocSet`` one-shot is dropped,
         and ``node.uptime`` restarts from zero. Modeled NVRAM survives:
-        lat/lon/elevation, coprocAnt and fw*set keep their
+        lat/lon/elevation, coprocAnt, txPwr* and fw*set keep their
         written values. Test-injected property overrides also survive —
         they model physical conditions (temperatures, faults), not
         firmware memory. Connectivity is untouched; callers wanting a
@@ -1246,6 +1250,8 @@ class MockNode(ABC):  # noqa: B024
         data["lon"] = self.lon
         data["elevation"] = self.elevation
         data["coprocAnt"] = self.coproc_ant
+        data["txPwrMain"] = self.tx_pwr_main
+        data["txPwrCoproc"] = self.tx_pwr_coproc
         data["commissioned"] = self.commissioned
 
         # Node-level alarms (NODE_ALM_LOWBATT at bit 0 when SoC < 20%)
@@ -1640,6 +1646,12 @@ class MockNode(ABC):  # noqa: B024
             if "coprocAnt" in node_props:
                 self.coproc_ant = int(node_props["coprocAnt"])
                 log.info(f"[{self.device_id}] coprocAnt set to: {self.coproc_ant}")
+
+            # Transmit powers (RW_NV): stored and reported back, as the node does.
+            if "txPwrMain" in node_props:
+                self.tx_pwr_main = int(node_props["txPwrMain"])
+            if "txPwrCoproc" in node_props:
+                self.tx_pwr_coproc = int(node_props["txPwrCoproc"])
 
             if "commissioned" in node_props:
                 self.commissioned = bool(node_props["commissioned"])

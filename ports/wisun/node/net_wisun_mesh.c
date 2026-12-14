@@ -21,6 +21,7 @@
 #include "nv_keys.h"
 #include "nvm3_default.h"
 #include "reset.h"
+#include "tx_power.h"
 #if NET_WISUN_RF_TEST
 #include "net_wisun_rf.h"
 #endif
@@ -33,6 +34,8 @@
 
 // Whether Wi-SUN is the network this boot runs (wisun_start()).
 static bool s_chosen;
+// The transmit power this boot's network started with (node.txPwrMain then).
+static int8_t s_tx_power_dbm;
 
 // The rejoin escalation: this node's threshold (0 until the MAC is readable),
 // and the advertisement age the last tick read (a younger one means the
@@ -152,10 +155,12 @@ static void wisun_tick(void *arg)
 static void wisun_start(void)
 {
   s_chosen = true;
+  s_tx_power_dbm = tx_power_dbm(features_get_node()->txPwrMain);
   const net_wisun_config_t cfg = {
     .default_network_name = WISUN_DEFAULT_NAME,
     .network_size = (uint8_t)WISUN_NETWORK_SIZE,
     .nv_key_network_name = NV_KEY_WISUN_NAME,
+    .tx_power_dbm = s_tx_power_dbm,
     .gateway_request_age_ms = gateway_request_age_ms,
   };
   net_wisun_configure(&cfg);
@@ -310,6 +315,11 @@ static void cmd_wisun(int argc, char *argv[])
   print_ipv6("Link-Local:", info.have_link_local, info.link_local);
   print_ipv6("Border Rtr:", info.have_border_router, info.border_router);
   printf("\r\n  Network:    %s", name);
+  int8_t stored = tx_power_dbm(features_get_node()->txPwrMain);
+  printf("\r\n  TX Power:   %d dBm", (int)s_tx_power_dbm);
+  if (stored != s_tx_power_dbm) {
+    printf(" (%d dBm stored, applied at the next restart)", (int)stored);
+  }
   if (info.have_network) {
     printf("\r\n  PAN ID:     0x%04x", info.pan_id);
     printf("\r\n  Hop Count:  %d", info.hop_count);

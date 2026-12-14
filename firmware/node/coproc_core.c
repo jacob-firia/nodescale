@@ -12,13 +12,19 @@
 #include "app.h"
 #include "app_log.h"
 #include "cli.h"
+#include "core_port.h"
 #include "data_model.h"
 #include "features.h"
 #include "coproc_link_client.h"
 #include "nv_keys.h"
 #include "nvm3_default.h"
+#include "tx_power.h"
+
+// How often a change to node.txPwrCoproc is looked for.
+#define TX_POWER_TICK_MS 1000
 
 static uint8_t s_antenna;   // the stored choice, replayed each session
+static tx_power_replay_t s_tx_power;
 
 // node.fwCoprocCur: the coprocessor's version, from each session's hello. Retried
 // while the application holds the data model.
@@ -43,6 +49,33 @@ static bool send_antenna(void)
   return coproc_link_client_send() == 0;
 }
 
+static void tx_power_reply(int64_t status, QCBORDecodeContext *results, void *ctx)
+{
+  (void)results;
+  if (status != COPROC_LINK_OK) {
+    core_log(APP_LOG_LEVEL_WARNING, "Coprocessor transmit power %d dBm refused (%ld)\n",
+             (int)(intptr_t)ctx, (long)status);
+  }
+}
+
+// node.txPwrCoproc to the coprocessor, when this session has not had it yet.
+static void tx_power_tick(void *arg)
+{
+  (void)arg;
+  int8_t dbm;
+  if (!coproc_link_client_up() || !tx_power_due(&s_tx_power, features_get_node()->txPwrCoproc, &dbm)) {
+    return;
+  }
+  QCBOREncodeContext *e = coproc_link_client_request(COPROC_LINK_TX_POWER, tx_power_reply, (void *)(intptr_t)dbm, 0);
+  if (e == NULL) {
+    return;   // the link is busy: the next tick tries again
+  }
+  QCBOREncode_AddInt64(e, dbm);
+  if (coproc_link_client_send() == 0) {
+    tx_power_sent(&s_tx_power, dbm);
+  }
+}
+
 static void coproc_session(bool up)
 {
   if (up) {
@@ -50,6 +83,8 @@ static void coproc_session(bool up)
     if (s_antenna != 0) {   // the coprocessor boots on port 0
       (void)send_antenna();
     }
+    tx_power_session(&s_tx_power);
+    tx_power_tick(NULL);
   }
 }
 
@@ -112,6 +147,9 @@ static void cmd_coproc(int argc, char *argv[])
              (unsigned long)peer->heap_size, (unsigned long)peer->heap_used, (unsigned long)peer->heap_peak);
       printf("\r\nAntenna: port %u", (unsigned)peer->antenna);
     }
+    if (s_tx_power.sent) {
+      printf("\r\nTX power: %d dBm sent this session (node.txPwrCoproc)", (int)s_tx_power.dbm);
+    }
   }
   printf("\r\nLink:    %lu sessions, %lu coprocessor starts seen, %lu timeouts, %lu events, %lu messages too large",
          (unsigned long)st.sessions, (unsigned long)st.coproc_boots, (unsigned long)st.timeouts,
@@ -125,5 +163,8 @@ void coproc_core_init(void)
     s_antenna = port;
   }
   coproc_link_client_on_session(coproc_session);
+  if (register_periodic_event(tx_power_tick, TX_POWER_TICK_MS) == NULL) {
+    core_log(APP_LOG_LEVEL_ERROR, "ERROR: the transmit power tick did not start\n");
+  }
   cli_register("coproc", cmd_coproc, "coproc [reboot|bootloader|antenna]");
 }

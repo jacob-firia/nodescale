@@ -149,6 +149,11 @@ NODE_FEATURE = FeatureSet(
         # never a valid feature set).
         Constant("NODE_MAX_FEATURE_SETS", 16,
                  "Max simultaneously-enabled feature sets (featSets array bound)"),
+        # The transmit powers txPwrMain and txPwrCoproc take, dBm. The node
+        # holds a stored value to these, and the radio holds it to what its
+        # part delivers.
+        Constant("NODE_TX_POWER_LEAST", -20, "Lowest transmit power a node takes, dBm"),
+        Constant("NODE_TX_POWER_MOST", 20, "Highest transmit power a node takes, dBm"),
     ],
     properties=[
         # LED control
@@ -337,6 +342,19 @@ NODE_FEATURE = FeatureSet(
         PropDescriptor("logSeq", 37, PropType.UINT32, PropAccess.READ_VOL,
                       description="Records written to the node's log ring (the next record's sequence number); targeted reads only",
                       init_value=0),
+        # Transmit power of each radio, dBm, kept across restarts. Turning
+        # them down shortens every link, so a small site can be made to
+        # take several hops. The defaults match what each mesh's border
+        # router asks for with none set. The main SoC's radio runs the mesh
+        # its image joins (Wi-SUN on the reference port) and takes a new
+        # value when the node next restarts; the coprocessor's runs
+        # 802.15.4 (Thread) and takes one at once.
+        PropDescriptor("txPwrMain", 38, PropType.INT32, PropAccess.RW_NV,
+                      description="Main SoC radio transmit power, dBm (applied at the next restart)",
+                      init_value=20),
+        PropDescriptor("txPwrCoproc", 39, PropType.INT32, PropAccess.RW_NV,
+                      description="Coprocessor radio (802.15.4) transmit power, dBm",
+                      init_value=10),
     ],
 )
 
