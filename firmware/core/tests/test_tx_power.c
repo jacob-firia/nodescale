@@ -12,17 +12,31 @@
 
 #include "tx_power.h"
 
+static void test_each_radio_tops_out_at_its_default(void)
+{
+  // The setting turns a radio down: its ceiling is the power it runs with
+  // none written, never more, so a part that delivers more is not run above
+  // what the device is certified at.
+  assert(NODE_TX_POWER_MAIN_MOST == 20 && NODE_TX_POWER_MAIN_MOST == NODE_TX_POWER_MAIN_DEFAULT);
+  assert(NODE_TX_POWER_COPROC_MOST == 10 && NODE_TX_POWER_COPROC_MOST == NODE_TX_POWER_COPROC_DEFAULT);
+  assert(tx_power_dbm(20, NODE_TX_POWER_COPROC_MOST) == 10);   // Thread: 20 runs at 10
+  assert(tx_power_dbm(11, NODE_TX_POWER_COPROC_MOST) == 10);
+  assert(tx_power_dbm(20, NODE_TX_POWER_MAIN_MOST) == 20);     // Wi-SUN: 20 is its default
+  assert(tx_power_dbm(21, NODE_TX_POWER_MAIN_MOST) == 20);
+}
+
 static void test_held_to_the_bounds(void)
 {
-  assert(tx_power_dbm(0) == 0);
-  assert(tx_power_dbm(-6) == -6);
-  assert(tx_power_dbm(NODE_TX_POWER_LEAST) == NODE_TX_POWER_LEAST);
-  assert(tx_power_dbm(NODE_TX_POWER_MOST) == NODE_TX_POWER_MOST);
-  assert(tx_power_dbm(NODE_TX_POWER_LEAST - 1) == NODE_TX_POWER_LEAST);
-  assert(tx_power_dbm(NODE_TX_POWER_MOST + 1) == NODE_TX_POWER_MOST);
+  const int8_t most = NODE_TX_POWER_COPROC_MOST;
+  assert(tx_power_dbm(0, most) == 0);
+  assert(tx_power_dbm(-6, most) == -6);
+  assert(tx_power_dbm(NODE_TX_POWER_LEAST, most) == NODE_TX_POWER_LEAST);
+  assert(tx_power_dbm(most, most) == most);
+  assert(tx_power_dbm(NODE_TX_POWER_LEAST - 1, most) == NODE_TX_POWER_LEAST);
+  assert(tx_power_dbm(most + 1, most) == most);
   // A value no int8_t holds, as a bad `dm` write could store.
-  assert(tx_power_dbm(1000) == NODE_TX_POWER_MOST);
-  assert(tx_power_dbm(-1000) == NODE_TX_POWER_LEAST);
+  assert(tx_power_dbm(1000, most) == most);
+  assert(tx_power_dbm(-1000, most) == NODE_TX_POWER_LEAST);
 }
 
 static void test_sent_once_a_session(void)
@@ -46,8 +60,8 @@ static void test_a_change_is_sent(void)
   assert(tx_power_due(&r, -3, &dbm) && dbm == -3);
   tx_power_sent(&r, dbm);
   assert(!tx_power_due(&r, -3, &dbm));
-  // Out of bounds, the bound is what goes, and only once.
-  assert(tx_power_due(&r, 50, &dbm) && dbm == NODE_TX_POWER_MOST);
+  // Out of bounds, the coprocessor's bound is what goes, and only once.
+  assert(tx_power_due(&r, 50, &dbm) && dbm == NODE_TX_POWER_COPROC_MOST);
   tx_power_sent(&r, dbm);
   assert(!tx_power_due(&r, 51, &dbm));
 }
@@ -118,7 +132,7 @@ static void test_a_fallback_boot_lowers_nothing(void)
 
 static void test_a_send_not_answered_is_sent_again(void)
 {
-  tx_power_replay_t r;
+  tx_power_replay_t r = { 0 };
   int8_t dbm;
   tx_power_session(&r);
   assert(tx_power_due(&r, -20, &dbm));
@@ -136,7 +150,7 @@ static void test_a_send_not_answered_is_sent_again(void)
 
 static void test_the_radio_says_what_it_runs(void)
 {
-  tx_power_replay_t r;
+  tx_power_replay_t r = { 0 };
   tx_power_session(&r);
   tx_power_sent(&r, 20);
   tx_power_radio(&r, 20, 10);             // before the answer: nothing to attach it to
@@ -168,9 +182,8 @@ static void test_the_fallback_is_due(void)
   // At the default there is nothing to fall back to.
   assert(!tx_power_fallback_due(main_default, main_default, false, after * 4, after));
   assert(!tx_power_fallback_due(coproc_default, coproc_default, false, after * 4, after));
-  // Turned up reaches at least as far as the default: it never falls back,
+  // Above the default (a radio whose ceiling were higher) never falls back,
   // so a far node that needs the range is not cut off.
-  assert(!tx_power_fallback_due(NODE_TX_POWER_MOST, coproc_default, false, after * 4, after));
   assert(!tx_power_fallback_due(coproc_default + 1, coproc_default, false, after * 4, after));
   assert(tx_power_fallback_due(coproc_default - 1, coproc_default, false, after, after));
   // A link that is up reaches a neighbour: a silent gateway is not the power's doing.
@@ -179,6 +192,7 @@ static void test_the_fallback_is_due(void)
 
 int main(void)
 {
+  test_each_radio_tops_out_at_its_default();
   test_held_to_the_bounds();
   test_the_radio_says_what_it_runs();
   test_sent_once_a_session();

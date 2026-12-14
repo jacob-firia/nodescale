@@ -171,7 +171,7 @@ static void wisun_start(void)
   s_chosen = true;
   char cause[RESET_REASON_LEN + 32];
   reset_cause_str(cause, sizeof cause);
-  int8_t stored = tx_power_dbm(features_get_node()->txPwrMain);
+  int8_t stored = tx_power_dbm(features_get_node()->txPwrMain, (int8_t)NODE_TX_POWER_MAIN_MOST);
   s_tx_power_fallback = tx_power_boot_falls_back(cause, stored, NODE_TX_POWER_MAIN_DEFAULT);
   s_tx_power_dbm = s_tx_power_fallback ? (int8_t)NODE_TX_POWER_MAIN_DEFAULT : stored;
   if (s_tx_power_fallback) {
@@ -336,7 +336,7 @@ static void cmd_wisun(int argc, char *argv[])
   print_ipv6("Link-Local:", info.have_link_local, info.link_local);
   print_ipv6("Border Rtr:", info.have_border_router, info.border_router);
   printf("\r\n  Network:    %s", name);
-  int8_t stored = tx_power_dbm(features_get_node()->txPwrMain);
+  int8_t stored = tx_power_dbm(features_get_node()->txPwrMain, (int8_t)NODE_TX_POWER_MAIN_MOST);
   printf("\r\n  TX Power:   %d dBm", (int)s_tx_power_dbm);
   if (s_tx_power_fallback) {
     printf(" (fallback: the default until the next restart, %d dBm stored)", (int)stored);

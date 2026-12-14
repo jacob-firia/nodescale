@@ -99,7 +99,7 @@ static void tx_power_fallback_check(int8_t in_use)
 static void tx_power_tick(void *arg)
 {
   (void)arg;
-  int8_t stored = tx_power_dbm(features_get_node()->txPwrCoproc);
+  int8_t stored = tx_power_dbm(features_get_node()->txPwrCoproc, (int8_t)NODE_TX_POWER_COPROC_MOST);
   if (s_tx_power_boot_cause != NULL) {
     // Decided once, at the first tick, so a setting written later this boot
     // is run as written.
@@ -214,7 +214,7 @@ static void cmd_coproc(int argc, char *argv[])
   }
   if (s_tx_power_fallback) {
     printf("\r\nTX power fallback: the default until the next restart, %d dBm stored",
-           (int)tx_power_dbm(features_get_node()->txPwrCoproc));
+           (int)tx_power_dbm(features_get_node()->txPwrCoproc, (int8_t)NODE_TX_POWER_COPROC_MOST));
   }
   printf("\r\nLink:    %lu sessions, %lu coprocessor starts seen, %lu timeouts, %lu events, %lu messages too large",
          (unsigned long)st.sessions, (unsigned long)st.coproc_boots, (unsigned long)st.timeouts,

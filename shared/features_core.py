@@ -40,7 +40,9 @@ FEATURE_KEY_APP = 13     # The application bundle a node runs (opt-in)
 NODE_SET = "node"
 
 # Each radio's transmit power with none written, dBm: what each mesh's border
-# router asks for with none set.
+# router asks for with none set. It is also the radio's ceiling: the setting
+# exists to turn a radio down, and a radio run above the power a device is
+# certified at could break its certification on a part that delivers more.
 NODE_TX_POWER_MAIN_DEFAULT = 20
 NODE_TX_POWER_COPROC_DEFAULT = 10
 
@@ -154,11 +156,14 @@ NODE_FEATURE = FeatureSet(
         # never a valid feature set).
         Constant("NODE_MAX_FEATURE_SETS", 16,
                  "Max simultaneously-enabled feature sets (featSets array bound)"),
-        # The transmit powers txPwrMain and txPwrCoproc take, dBm. The node
-        # holds a stored value to these, and the radio holds it to what its
-        # part delivers.
+        # The transmit powers txPwrMain and txPwrCoproc take, dBm: from the
+        # least up to each radio's default. The node holds a stored value to
+        # these, and the radio holds it to what its part delivers.
         Constant("NODE_TX_POWER_LEAST", -20, "Lowest transmit power a node takes, dBm"),
-        Constant("NODE_TX_POWER_MOST", 20, "Highest transmit power a node takes, dBm"),
+        Constant("NODE_TX_POWER_MAIN_MOST", NODE_TX_POWER_MAIN_DEFAULT,
+                 "Highest transmit power txPwrMain takes, its default, dBm"),
+        Constant("NODE_TX_POWER_COPROC_MOST", NODE_TX_POWER_COPROC_DEFAULT,
+                 "Highest transmit power txPwrCoproc takes, its default, dBm"),
         Constant("NODE_TX_POWER_MAIN_DEFAULT", NODE_TX_POWER_MAIN_DEFAULT,
                  "txPwrMain with none written, and in a transmit power fallback, dBm"),
         Constant("NODE_TX_POWER_COPROC_DEFAULT", NODE_TX_POWER_COPROC_DEFAULT,

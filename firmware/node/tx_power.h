@@ -6,9 +6,11 @@
  * node.txPwrMain and node.txPwrCoproc are settings in dBm, kept in NV like
  * every RW_NV property and written by the gateway or by `dm node <prop>
  * <value>` at the console. A radio takes a setting held to
- * NODE_TX_POWER_LEAST..NODE_TX_POWER_MOST: the gateway refuses a write
- * outside them, and tx_power_dbm() holds whatever NV holds. The radio then
- * holds the request to what its part delivers.
+ * NODE_TX_POWER_LEAST up to its own ceiling, which is its default
+ * (NODE_TX_POWER_MAIN_MOST, NODE_TX_POWER_COPROC_MOST): the setting turns a
+ * radio down, never above the power the device is certified at. The gateway
+ * refuses a write outside them, and tx_power_dbm() holds whatever NV holds.
+ * The radio then holds the request to what its part delivers.
  *
  * The main SoC's mesh radio reads its setting when the network starts. The
  * coprocessor forgets its power when it resets, so the core sends the
@@ -26,8 +28,8 @@
  * reason TX_POWER_FALLBACK_REASON, after a per-node offset so a site does not
  * restart together. A boot after that reset, or after the rejoin
  * escalation's (TX_POWER_ESCALATION_REASON), runs each radio stored below
- * its default at the default. A radio at or above its default never falls
- * back: it already reaches at least as far as the default would. NV is
+ * its default at the default. A radio at its default, which is also its
+ * ceiling, never falls back. NV is
  * never written: the settings stay as stored, the `wisun`
  * and `coproc` commands say a fallback is in force, and the next ordinary
  * restart (node.rebootTmo, an update) runs the stored settings again.
@@ -74,23 +76,23 @@ static inline bool tx_power_boot_falls_back(const char *cause, int8_t stored, in
  *  gateway contact for @p after_s (@p contact_age_s, the younger of the two
  *  clocks) while the mesh link is down. A link that is up means the power
  *  reaches a neighbour, so a silent gateway is not the power's doing. Only a
- *  power below the default falls back: one above it already reaches at least
- *  as far, and turning it down could cut off a node that needs the range, with
- *  no restart (on Thread) to bring it back. */
+ *  power below the default falls back: one above it, were a radio's ceiling
+ *  higher, would already reach at least as far. */
 static inline bool tx_power_fallback_due(int8_t in_use, int8_t deflt, bool link_up,
                                          uint32_t contact_age_s, uint32_t after_s)
 {
   return in_use < deflt && !link_up && contact_age_s >= after_s;
 }
 
-/** A setting as a radio takes it: held to the node's bounds. */
-static inline int8_t tx_power_dbm(int32_t setting)
+/** A setting as a radio takes it: held to NODE_TX_POWER_LEAST and the
+ *  radio's ceiling @p most. */
+static inline int8_t tx_power_dbm(int32_t setting, int8_t most)
 {
   if (setting < NODE_TX_POWER_LEAST) {
     return (int8_t)NODE_TX_POWER_LEAST;
   }
-  if (setting > NODE_TX_POWER_MOST) {
-    return (int8_t)NODE_TX_POWER_MOST;
+  if (setting > most) {
+    return most;
   }
   return (int8_t)setting;
 }
@@ -118,11 +120,12 @@ static inline void tx_power_session(tx_power_replay_t *r)
   r->radio_known = false;
 }
 
-/** @return true when @p setting is to be sent now, as @p *dbm: nothing sent
- *  this session yet, or a power other than the one sent. */
+/** @return true when @p setting (txPwrCoproc's) is to be sent now, as
+ *  @p *dbm held to the coprocessor's bounds: nothing sent this session yet,
+ *  or a power other than the one sent. */
 static inline bool tx_power_due(const tx_power_replay_t *r, int32_t setting, int8_t *dbm)
 {
-  int8_t want = tx_power_dbm(setting);
+  int8_t want = tx_power_dbm(setting, (int8_t)NODE_TX_POWER_COPROC_MOST);
   if (r->sent && r->dbm == want) {
     return false;
   }

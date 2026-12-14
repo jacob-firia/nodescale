@@ -50,7 +50,8 @@ TX_PWR_COPROC = const(39)                # Thread transmit power (the coprocesso
 # Constants
 NODE_MAX_FEATURE_SETS = const(16)        # Max simultaneously-enabled feature sets (featSets array bound)
 NODE_TX_POWER_LEAST = const(-20)         # Lowest transmit power a node takes, dBm
-NODE_TX_POWER_MOST = const(20)           # Highest transmit power a node takes, dBm
+NODE_TX_POWER_MAIN_MOST = const(20)      # Highest transmit power txPwrMain takes, its default, dBm
+NODE_TX_POWER_COPROC_MOST = const(10)    # Highest transmit power txPwrCoproc takes, its default, dBm
 NODE_TX_POWER_MAIN_DEFAULT = const(20)   # txPwrMain with none written, and in a transmit power fallback, dBm
 NODE_TX_POWER_COPROC_DEFAULT = const(10) # txPwrCoproc with none written, and in a transmit power fallback, dBm
 

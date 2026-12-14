@@ -194,11 +194,12 @@ data-model writes: a write is gated only by the mesh's own link security. That i
 
 Either of them, and an operator on the gateway's API, can turn a node's radios down remotely:
 `txPwrMain` (Wi-SUN, from the node's next restart) and `txPwrCoproc` (Thread, at once) take any
-power from -20 to 20 dBm, low enough to take a node off the mesh. The node finds its way back with
+power from -20 dBm up to the radio's default (20 and 10 dBm), low enough to take a node off the
+mesh. Neither can be turned above its default, so no write runs a radio above the power the
+device is certified at. The node finds its way back with
 no cable: out of gateway contact for 30 minutes with its mesh link down, it runs each radio turned
 below its default at the default until it next restarts (Wi-SUN by restarting into it, after up to 30
 minutes more of a per-node offset), and so does every boot after the rejoin escalation's restart.
-A radio set at or above its default never falls back.
 It never writes the stored settings, so the same writer can turn it down again once it is back;
 the fallback bounds how long one write keeps a node off the mesh, it does not stop the write.
 
@@ -297,8 +298,8 @@ must settle:
   makes `coproc` show "-6 dBm in use" within a second, with `ot txpower` reading -6, and no
   restart; after `coproc reboot` the new session sends it again and `ot txpower` reads -6 again;
   it survives a power cycle.
-- `board:tx-power-clamp`: the radio holds a request to what its part delivers. On the WP2's
-  10 dBm coprocessor part, `dm node txPwrCoproc 20` reads back 20 but `ot txpower` reads what the
-  part can do (10 at most), and `coproc` shows what the radio runs ("10 dBm in use (20 dBm sent,
-  more than this radio delivers)"); -20 on either radio reads back the least power the part
-  transmits. A gateway write of 25 is refused, naming the range.
+- `board:tx-power-clamp`: each radio holds a setting to its ceiling and to what its part
+  delivers. `dm node txPwrCoproc 20` (stored past the gateway's check) reads back 20, but the
+  coprocessor is sent 10 and `ot txpower` reads 10 at most; -20 on either radio reads back the
+  least power the part transmits, and `coproc` shows it. A gateway write of 11 to `txPwrCoproc`, or
+  21 to `txPwrMain`, is refused, naming the range.

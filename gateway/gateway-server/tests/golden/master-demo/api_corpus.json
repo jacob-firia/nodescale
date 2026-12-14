@@ -20541,7 +20541,7 @@
                   "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
                   "kind": "setting",
                   "label": "Thread transmit power",
-                  "max": 20.0,
+                  "max": 10.0,
                   "min": -20.0,
                   "unit": "dBm",
                   "writable": null
@@ -23865,7 +23865,7 @@
                   "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
                   "kind": "setting",
                   "label": "Thread transmit power",
-                  "max": 20.0,
+                  "max": 10.0,
                   "min": -20.0,
                   "unit": "dBm",
                   "writable": null
@@ -27189,7 +27189,7 @@
                   "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
                   "kind": "setting",
                   "label": "Thread transmit power",
-                  "max": 20.0,
+                  "max": 10.0,
                   "min": -20.0,
                   "unit": "dBm",
                   "writable": null
@@ -30513,7 +30513,7 @@
                   "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
                   "kind": "setting",
                   "label": "Thread transmit power",
-                  "max": 20.0,
+                  "max": 10.0,
                   "min": -20.0,
                   "unit": "dBm",
                   "writable": null
@@ -33837,7 +33837,7 @@
                   "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
                   "kind": "setting",
                   "label": "Thread transmit power",
-                  "max": 20.0,
+                  "max": 10.0,
                   "min": -20.0,
                   "unit": "dBm",
                   "writable": null
@@ -37526,7 +37526,7 @@
                   "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
                   "kind": "setting",
                   "label": "Thread transmit power",
-                  "max": 20.0,
+                  "max": 10.0,
                   "min": -20.0,
                   "unit": "dBm",
                   "writable": null
@@ -42185,7 +42185,7 @@
                   "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
                   "kind": "setting",
                   "label": "Thread transmit power",
-                  "max": 20.0,
+                  "max": 10.0,
                   "min": -20.0,
                   "unit": "dBm",
                   "writable": null
