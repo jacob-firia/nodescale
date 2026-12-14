@@ -1,0 +1,1 @@
+A pack can run its own step on every poll after the gateway's alarm handlers (`PackServices.poll_handlers`, handed the alarm and node registries), and can name the alarms it raises itself with no bit on the node (`PackRegistration.gateway_derived_alarms`): acknowledging one writes nothing to the node, and the node's alarm masks never clear it. Both are experimental.
