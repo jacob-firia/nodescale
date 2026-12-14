@@ -194,6 +194,105 @@ a file the way the bootloader does. A test board's bootloader learns the key fro
 `sign.py genkey` writes, flashed to its top page; a production board holds it in the chip's
 secure key storage.
 
+### 2.5 As a delta from the running core
+
+A core update reaches the node as a delta when one serves: `<prefix>-v<goal>.v<cur>.gbd`, the new
+core as a patch from the one the node runs (`core/ota/core_delta.h`). The node rebuilds the new
+core's program bytes from its running core, read in place, compresses them again with its own
+LZMA encoder (`core/ota/lzma_enc.c`: the bootloader's 8 KB dictionary, `lc1 lp1 pb2`, an end
+mark), and writes an ordinary LZMA GBL into the slot: the target GBL's header and application
+tags, which the delta carries verbatim, one LZMA program tag and the end tag. The bootloader
+installs it as any GBL, through the same checks and the same commit (§2.2).
+
+**The fetch.** `ota_mgr.c` asks for the delta first while the core's own target's `cur` property
+(`fwMainCur` on the reference node) names a version, the
+bootloader enforces neither signed nor encrypted upgrades (the node writes no signature), and the
+goal is not refused as a delta. Any failure of the delta but the network's (no such file, a header
+refused at its first block, a check that fails) refuses it, in NV (`NV_KEY_CORE_DELTA`), and the goal
+fetches the GBL with the GBL's own attempts. The refusal is kept until the goal changes or is met.
+
+**The gateway** keeps each GBL of a self-applied target (the pack's `ImageApply.SELF`) in `bases/`
+by version, so the version a node reports names its base, and before it writes the goal writes the
+delta from that base (`gateway/gateway-server/src/core/firmware/rules/core_delta.py`). It sends
+none, and the node fetches the GBL, when it has no copy of the node's core, when the delta comes to
+more than half the GBL, when the delta's pages and the rebuilt GBL's (the GBL's size and 5%) would
+not fit the slot's pages together (80 on the reference node), or when the GBL holds a tag the node does not write (a signature,
+encryption, metadata, a bootloader or SE upgrade).
+
+**The check** (`fw_slot.c`, `firmware/node/core_z.c`) runs in the slot's 20 ms slices, as any
+image's. The delta lies where a bundle in transit lies, at the top of the pages below the
+application's area. After its CRC-32:
+
+1. the first bytes of the running core hash to the delta's base (the first 8 bytes of a
+   SHA-256), or the delta is for another core;
+2. the refusal is written to NV, so a fault or a watchdog reset in what follows leaves the goal
+   fetching the GBL (a staged delta record is not restored while its version is refused); if NV
+   does not take it, the delta is not used;
+3. the dry run: the whole rebuild, nothing written. A second decoder with the bootloader's own
+   limits (10 KB of probabilities, an 8 KB dictionary) expands the encoder's stream as it comes,
+   and both the image and its expansion must hash to the delta's SHA-256. It yields the stream's
+   length and CRC-32, and the GBL and the delta must fit the slot together.
+
+Then the refusal is deleted and the delta is armed like the core's own image: its `arm` property,
+ARMED, and a
+staged record that names it and where it lies, so a reboot checks it again.
+
+**The commit.** The commit property first runs a preflight that changes nothing: the rebuild's
+memory from the C heap, and, when the GBL and the delta do not fit together below the application's
+area, an application area with
+no install, trial or restart in progress (a running application is released by the take). A refusal leaves the image armed, and the gateway's
+next commit tries again. Then, in the same slices, with the core's state COMMITTING and the goals
+waiting:
+
+1. the refusal is written to NV again (if NV does not take it, the delta is disarmed and the
+   goal fetches the GBL);
+2. the application's place is taken, as a core download takes it (§4.5), when the GBL and the
+   delta do not fit together below the application's area: the application is released, and the commit waits for the VM to start again without
+   it;
+3. the delta moves to the slot's top, page by page from the top down, and its CRC-32 is read
+   back;
+4. the GBL's pages are erased, one a slice;
+5. the rebuild writes the GBL from the slot's start, all but its end tag;
+6. the GBL is read back from flash and expanded by the bootloader-limited decoder, which must end
+   on its end mark and hash to the image;
+7. the end tag is written: only now does the slot hold a GBL the bootloader would take;
+8. the GBL's CRC-32 is learned, then its product ID and the bootloader's verify, as for any GBL.
+
+It installs as §2.2 from an ordinary staged record of the core's own image, unless the goal moved
+meanwhile: then the rebuilt GBL stays armed as any such image, which the changed goal disarms.
+
+**A failure installs nothing.** Any step that fails erases the slot's first page once writing has
+begun, so no GBL header is left, ends the take of the application's place, clears the `arm` and
+commit properties and reports DOWNLOADING; the refusal in NV fetches the GBL. A reset in the middle (a
+fault, the watchdog, a power cut) leaves no staged record, and an end tag only after the read-back
+passed; the bootloader installs only on a commit's reset. The core region is never written by the
+node. If the application's place was taken, the application is restored as after any core
+download (§4.5).
+
+**The bootloader's checks are its own.** The GBL is checked exactly as a downloaded one: the
+structure and CRC-32 of its tags, the product ID, `bootloader_verifyImage()`, and at the install
+the bootloader's own parse. A bootloader that enforces signed upgrades is never sent a delta.
+
+**The cost.** The rebuild's memory, about 108 KB, comes from the C heap only while a delta is
+checked or committed; none of it is the VM's. The node's own LZMA makes the rebuilt GBL a few
+percent larger than the uploaded one, which the gateway's fit allows for. A debug GBL is larger
+than a release one, so a debug core takes only a smaller delta beside it in the slot.
+
+**On a board.** The host tests run the rebuild against the SDK's decoder, not the bootloader, so
+what only the bootloader and the flash decide is a board test, run on a node with the release
+core:
+
+1. a core delta from the running release core to the next is fetched, checked, committed, and
+   the bootloader installs the rebuilt GBL and the node boots the goal's version;
+2. a reset at each phase of the commit (preflight, refusal written, the application's place
+   taken, the delta moved, the rebuild, the read-back, before and after the end tag) leaves a
+   node that boots its old core or the new one, never neither, and a goal that fetches the GBL
+   after any reset before the end tag;
+3. a slot holding a rebuilt GBL with no end tag is never installed, at a commit or at a reset
+   with a bad application;
+4. every slice of the dry run and the commit ends inside its 20 ms, read from the core's own
+   slice log.
+
 ---
 
 ## 3. The coprocessor: a DFU through the core

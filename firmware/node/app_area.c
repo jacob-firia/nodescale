@@ -393,6 +393,28 @@ static slot_dl_t admit(uint32_t pages, bool core, bool held_image, bool fits_onl
   return d;
 }
 
+bool app_area_core_take_ok(void)
+{
+  vm_status_t vm;
+  vm_status(&vm);
+  bool trial = bundle_mgr_trial();
+  int32_t l = lock();
+  // A running application is no bar: the take releases it and restarts the
+  // VM without it, as a core download's does.
+  bool ok = !s_busy && !s_released && !vm.restart_pending && !trial;
+  unlock(l);
+  return ok;
+}
+
+void app_area_take_end(void)
+{
+  int32_t l = lock();
+  s_take_at = 0;
+  s_released = false;
+  s_low = 0;
+  unlock(l);
+}
+
 bool app_area_download_writable(uint32_t page)
 {
   int32_t l = lock();

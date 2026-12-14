@@ -244,9 +244,14 @@ macro(nodescale_core _nc_target)
             ${_fw}/core/ota/bundle_sig.c
             ${_node}/site_key.c
             ${_fw}/core/ota/sha256.c
-            # A bundle in transit, expanded in the slot (bundle_z.c), through
-            # the LZMA SDK's decoder, which the vendor SDK's bootloader carries
+            # A bundle in transit or as a delta, expanded in the slot
+            # (bundle_z.c), and a core rebuilt from its delta (core_z.c, with
+            # the core's LZMA encoder), through the LZMA SDK's decoder, which
+            # the vendor SDK's bootloader carries
             ${_node}/bundle_z.c
+            ${_node}/core_z.c
+            ${_fw}/core/ota/core_delta.c
+            ${_fw}/core/ota/lzma_enc.c
             ${SISDK_DIR}/bootloader/platform/bootloader/parser/compression/lzma/LzmaDec.c
             # machine.ADC (mp/machine_adc_port.c)
             ${SISDK_DIR}/platform_core/platform/emlib/src/em_iadc.c
@@ -259,7 +264,15 @@ macro(nodescale_core _nc_target)
             ${SISDK_DIR}/bootloader/platform/bootloader/parser/compression/lzma/LzmaDec.c
         )
         set(_nc_lzma_dir ${SISDK_DIR}/bootloader/platform/bootloader/parser/compression/lzma)
-        set_property(SOURCE ${_node}/bundle_z.c APPEND PROPERTY INCLUDE_DIRECTORIES ${_nc_lzma_dir})
+        set_property(SOURCE ${_node}/bundle_z.c ${_node}/core_z.c APPEND PROPERTY INCLUDE_DIRECTORIES ${_nc_lzma_dir})
+        # A debug image has no room for a core rebuilt from its delta (core_z.h):
+        # it fetches each core whole. -DNODESCALE_DEBUG_CORE_DELTA=ON builds the
+        # rebuild into a debug image too, for one that drops something else.
+        option(NODESCALE_DEBUG_CORE_DELTA "Build the core-delta rebuild into a debug image" OFF)
+        if(NOT NODESCALE_DEBUG_CORE_DELTA)
+            set_property(SOURCE ${_node}/core_z.c ${_node}/fw_slot.c APPEND PROPERTY COMPILE_DEFINITIONS
+                "$<$<CONFIG:debug>:NODESCALE_CORE_DELTA=0>")
+        endif()
         # The decoder in its smaller form (rolled loops, a little slower).
         set_property(SOURCE ${_nc_lzma_dir}/LzmaDec.c APPEND PROPERTY COMPILE_DEFINITIONS _LZMA_SIZE_OPT)
         nodescale_core_vm_(${_nc_target})

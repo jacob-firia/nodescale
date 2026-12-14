@@ -76,7 +76,9 @@
 # fw_slot.c): what NV holds at each write a reset could cut, a download
 # admitted only below the area or an install in progress, a core download
 # stopping the application before its pages, no writer while a core image is
-# armed or committing, and random sequences of every writer.
+# armed or committing, random sequences of every writer, and a core rebuilt
+# from its delta (core_z.c): its dry run, its commit, a reset or a failure at
+# each of its phases.
 # test_qstr_pool: the VM's qstr pools double up to the port's cap (our patch to
 # MicroPython's py/qstr.h), against the reference port's mpconfigport.h.
 # test_float_text: the CLI's write of a float property (node/float_text.h)
@@ -183,7 +185,7 @@ TESTS := $(BUILD)/test_log_ring $(BUILD)/test_node_contact $(BUILD)/test_data_mo
          $(BUILD)/test_app_area $(BUILD)/test_bundle_mgr $(BUILD)/test_fw_target \
          $(BUILD)/test_uart_frame $(BUILD)/test_uart_frame_link $(BUILD)/test_uart_frame_boot \
          $(BUILD)/test_hex_decode \
-         $(BUILD)/test_net_mesh $(BUILD)/test_console_busy
+         $(BUILD)/test_net_mesh $(BUILD)/test_console_busy $(BUILD)/test_lzma_enc
 
 # The SDK's NVM3 itself, configured as the image's (host/nvm3_default_config.h
 # holds wp2_fg25_app.slcp's NVM3 settings), with host/nvm3_sdk standing in for
@@ -202,10 +204,12 @@ endif
 .PHONY: all test clean
 all: test
 
-test: $(TESTS) $(BUILD)/envsensor-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz $(BUILD)/bulk-0.0.0-test.fpd
+test: $(TESTS) $(BUILD)/envsensor-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz $(BUILD)/bulk-0.0.0-test.fpd $(BUILD)/core-test.gbd
 	@set -e; for t in $(filter-out $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_bundle_mgr $(BUILD)/test_gbl_verify $(BUILD)/test_utc_sync $(BUILD)/test_app_area,$(TESTS)); do ./$$t; done
 	@./$(BUILD)/test_app_area $(BUILD)/bulk-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz \
-	    $(BUILD)/bulk-0.0.0-test.fpd $(BUILD)/bulk-0.0.0-base.romfs $(BUILD)/bulk-0.0.0-bad.fpds
+	    $(BUILD)/bulk-0.0.0-test.fpd $(BUILD)/bulk-0.0.0-base.romfs $(BUILD)/bulk-0.0.0-bad.fpds \
+	    $(BUILD)/core-base.core $(BUILD)/core-test.core $(BUILD)/core-test.gbd $(BUILD)/core-bad.gbds \
+	    $(BUILD)/core-big.gbds
 	@./$(BUILD)/test_bundle $(BUILD)/envsensor-0.0.0-test.fpk $(SHARED)/bundle/vectors
 	@./$(BUILD)/test_bundle_secure $(BUILD)/envsensor-0.0.0-test.fpk $(SHARED)/bundle/vectors
 	@./$(BUILD)/test_bundle_mgr $(BUILD)/envsensor-0.0.0-test.fpk
@@ -468,9 +472,12 @@ LZMA_DIR := host/lzma
 $(BUILD)/test_app_area: test_app_area.c $(NODE)/app_area.c $(NODE)/app_area.h $(NODE)/slot_plan.h $(NODE)/fw_slot.c \
                         $(BOARD)/fw_slot_owner.h $(BOARD)/fw_targets.c ../ota/fw_target.h $(NODE)/data_fetch.c \
                         $(NODE)/data_fetch.h ../ota/fw_fetch.h $(NODE)/bundle_z.c $(NODE)/bundle_z.h \
-                        ../ota/bundle.c ../ota/bundle.h $(GEN)/features.h $(wildcard host/*.h host/btl/*.h) | $(BUILD)
-	$(CC) $(DM_FLAGS) $(SAN) $(APP_AREA_INC) -iquote $(LZMA_DIR) -iquote ../cbor/inc -o $@ test_app_area.c \
-	    ../ota/crc32.c ../ota/bundle.c $(BOARD)/fw_targets.c $(LZMA_DIR)/LzmaDec.c $(QCBOR_SRC) -lm
+                        ../ota/bundle.c ../ota/bundle.h $(NODE)/core_z.c $(NODE)/core_z.h ../ota/core_delta.c \
+                        ../ota/core_delta.h ../ota/lzma_enc.c ../ota/lzma_enc.h ../ota/sha256.c \
+                        $(GEN)/features.h $(wildcard host/*.h host/btl/*.h) | $(BUILD)
+	$(CC) $(DM_FLAGS) $(SAN) $(APP_AREA_INC) -DCORE_Z_TEST_ALLOC -iquote $(LZMA_DIR) -iquote ../cbor/inc -o $@ test_app_area.c \
+	    ../ota/crc32.c ../ota/bundle.c $(BOARD)/fw_targets.c ../ota/lzma_enc.c ../ota/sha256.c ../ota/core_delta.c \
+	    $(NODE)/core_z.c $(LZMA_DIR)/LzmaDec.c $(QCBOR_SRC) -lm
 
 # A test application's bundle, past the decoder's 64 KB window, and its transit
 # file as the gateway writes it.
@@ -487,6 +494,20 @@ $(BUILD)/bulk-0.0.0-test.fpz: $(BUILD)/bulk-0.0.0-test.fpk host/transit_vector.p
 $(BUILD)/bulk-0.0.0-test.fpd: $(BUILD)/bulk-0.0.0-test.fpk host/delta_vector.py \
                                  ../../../gateway/gateway-server/src/core/firmware/rules/bundle_delta.py
 	python3 host/delta_vector.py $< $@ $(BUILD)/bulk-0.0.0-base.romfs $(BUILD)/bulk-0.0.0-bad.fpds
+
+# A core delta between two synthetic cores, as the gateway writes it
+# (core_delta.py), the cores' program bytes, deltas the node refuses, and a
+# larger pair whose delta spans several pages.
+$(BUILD)/core-test.gbd: host/core_vector.py ../../../gateway/gateway-server/src/core/firmware/rules/core_delta.py \
+                        ../../../gateway/gateway-server/src/core/firmware/rules/bundle_delta.py \
+                        $(BOARD)/flash_layout.h $(BOARD)/fw_slot_owner.h | $(BUILD)
+	python3 host/core_vector.py $(BUILD)/core-base.core $(BUILD)/core-test.core $@ $(BUILD)/core-bad.gbds \
+	    $(BUILD)/core-big.gbds
+
+# The node's LZMA encoder against the LZMA SDK's decoder, at the reference
+# bootloader's limits.
+$(BUILD)/test_lzma_enc: test_lzma_enc.c ../ota/lzma_enc.c ../ota/lzma_enc.h | $(BUILD)
+	$(CC) $(CFLAGS) $(SAN) -iquote .. -iquote $(LZMA_DIR) -o $@ test_lzma_enc.c ../ota/lzma_enc.c $(LZMA_DIR)/LzmaDec.c
 
 # A dev build's signature check (bundle_sig.c) with no site key stored
 # (host/site_key_host.c): every bundle is accepted.

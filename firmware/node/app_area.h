@@ -111,5 +111,16 @@ void app_area_low(uint32_t pages);
  *  restarts without the application; the pages are writable once it has. */
 bool app_area_download_writable(uint32_t page);
 
+/** A core rebuilt at its commit (fw_slot.c, a core delta) may give the
+ *  application's place up now: nothing is installing, rolling back, on trial
+ *  or restarting (a running application is released by the take). Changes nothing; the commit then takes the place with
+ *  app_area_admit() and writes it only through app_area_download_writable(). */
+bool app_area_core_take_ok(void);
+
+/** A commit that took the application's place failed: the place is no
+ *  longer claimed, so an application can be installed again. The image stays
+ *  given up. */
+void app_area_take_end(void);
+
 /** The `app` command's line for the area. */
 void app_area_show(void);

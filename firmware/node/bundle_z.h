@@ -39,6 +39,11 @@ typedef enum {
 bool bundle_z_begin(const uint8_t *src, uint32_t len, const bundle_z_t *z, bundle_z_write_fn write,
                     const uint8_t *image, uint32_t image_len);
 
+/** Begin a delta whose base is the @p base_len bytes at @p base as they lie
+ *  (a core's, core_delta.h), rather than an application's image. */
+bool bundle_z_begin_flat(const uint8_t *src, uint32_t len, const bundle_z_t *z, bundle_z_write_fn write,
+                         const uint8_t *base, uint32_t base_len);
+
 /** Expand about @p out_bytes more of the bundle. */
 bundle_z_status_t bundle_z_step(uint32_t out_bytes);
 

@@ -42,8 +42,10 @@ static int32_t *pct_of(fw_image_target_t target)
   if (target == FW_IMAGE_DATA) {
     return &s_data_pct;
   }
+  // A core delta's progress is the core's own image's.
+  const fw_target_t *t = target == FW_IMAGE_CORE_D ? fw_target_applied(FW_APPLY_SELF) : fw_target_find(target);
   // A fetch starts only for a target the table has (fw_fetch_start_file()).
-  return fw_target_props(fw_target_find(target), w).pct;
+  return fw_target_props(t, w).pct;
 }
 
 static const char *tftp_status_name(void)
@@ -190,7 +192,8 @@ bool fw_fetch_start_file(fw_image_target_t target, const char *name, float versi
     return false;
   }
   bool bundle = target == FW_IMAGE_APP || target == FW_IMAGE_APP_Z;
-  if (!bundle && target != FW_IMAGE_DATA && fw_target_find(target) == NULL) {
+  bool core_delta = target == FW_IMAGE_CORE_D && fw_target_applied(FW_APPLY_SELF) != NULL;
+  if (!bundle && !core_delta && target != FW_IMAGE_DATA && fw_target_find(target) == NULL) {
     return false;
   }
   memset(&s, 0, sizeof s);

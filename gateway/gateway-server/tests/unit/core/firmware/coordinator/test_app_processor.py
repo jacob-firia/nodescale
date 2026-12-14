@@ -518,6 +518,46 @@ async def test_a_cancel_while_the_delta_is_made_writes_no_goal(
     assert proc.status is not ProcessorStatus.IN_PROGRESS
 
 
+class _CancellingCoreLibrary(InMemoryFirmwareProvider):
+    """A library whose core delta takes long enough for the operator to cancel the rollout."""
+
+    def __init__(self, coordinator: Any) -> None:
+        super().__init__()
+        self.add_version("main", "1.5")
+        self.coordinator = coordinator
+        self.asked: list[tuple[str, str, str]] = []
+
+    def prepare_core_delta(self, target: str, goal: str, current: str) -> str | None:
+        self.asked.append((target, goal, current))
+        for rollout_id in list(self.coordinator._active_rollouts):
+            assert self.coordinator.cancel_rollout_sync(rollout_id)
+        return "main-v1.5.v1.4.gbd"
+
+
+def _main_writes(mock_mesh_service: Any) -> list[tuple[str, Any]]:
+    """(device_id, value) of every fwMainSet write, in order."""
+    return [
+        (c[0][0], c[0][3])
+        for c in mock_mesh_service.set_desired_property.call_args_list
+        if c[0][1] == NODE_SET and c[0][2] == "fwMainSet"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_while_the_core_delta_is_made_writes_no_goal(
+    coordinator: Any, wp2: NodeRegistry, mock_mesh_service: Any
+) -> None:
+    library = _CancellingCoreLibrary(coordinator)
+    coordinator._firmware_provider = library
+    _node(wp2, "wp1").merge_feature_data(NODE_SET, {"fwMainCur": 1.4})
+    rollout = await _rollout(coordinator, {"main": "1.5"})
+    proc = rollout.devices["wp1"].processors["main"]
+    await coordinator._process_rollouts()
+    assert [a[:2] for a in library.asked] == [("main", "1.5")]
+    assert _main_writes(mock_mesh_service) == []
+    assert proc.status is not ProcessorStatus.IN_PROGRESS
+
+
 @pytest.mark.parametrize(
     ("node_hash", "answer", "error"),
     [("", "delta.fpd", None), ("0123456789abcdef", None, None), ("0123456789abcdef", None, OSError("disk full")),

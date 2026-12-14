@@ -1216,6 +1216,10 @@ async def trigger_processor_batch(
 
     target_version_float = float(proc_state.target_version)
 
+    await _prepare_core_delta(firmware_provider, proc_state, device.node_id)
+    if not _still_to_trigger(rollout, proc_state):
+        return
+
     # CANONICAL WRITE — same path as identify_device, NV push, manual edits.
     # set_device_properties handles validation, mesh write, expedited poll,
     # and NV persistence in one shot.
@@ -1342,6 +1346,27 @@ async def _prepare_app_delta(
         return
     if name:
         log.info("Bundle delta for %s: %s", node_id, name)
+
+
+async def _prepare_core_delta(firmware_provider: Any, proc_state: ProcessorState, node_id: str) -> None:
+    """Write a self-applied target's core delta from the core the node runs, before the goal names it.
+
+    The node fetches ``<target>-v<goal>.v<current>.gbd`` first (core_delta.py)
+    and fetches the GBL when there is none, so a delta that cannot be made (no
+    copy of that core, or not worth sending) costs nothing but its file's
+    absence.
+    """
+    prepare = getattr(firmware_provider, "prepare_core_delta", None)
+    target, current = proc_state.target_version, proc_state.current_version or proc_state.from_version
+    if not IMAGE_TARGETS.applies_self(proc_state.processor) or prepare is None or not current:
+        return
+    try:
+        name = await asyncio.to_thread(prepare, proc_state.processor, target, current)
+    except Exception as exc:  # noqa: BLE001 - a delta is optional; the goal must still be written
+        log.warning("Core delta to %s for %s not written: %s", target, node_id, exc)
+        return
+    if name:
+        log.info("Core delta for %s: %s", node_id, name)
 
 
 async def _trigger_app(

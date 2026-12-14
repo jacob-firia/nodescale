@@ -15,7 +15,10 @@
 // written, that nothing writes the image while it runs, that no writer begins
 // while a core image is armed or committing, and, over random sequences of
 // every writer, that a download is never let write a page the area holds and
-// the record always keeps slot_plan.h's rules.
+// the record always keeps slot_plan.h's rules. A core delta (core_z.c) is
+// checked by a dry run and committed into an LZMA GBL the SDK's decoder
+// expands to the target core, and a reset or failure at any commit phase
+// leaves nothing to install.
 
 #define _GNU_SOURCE
 #include <stdarg.h>
@@ -23,6 +26,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+
+// The running core a core delta is rebuilt from: the case's own base.
+#include <stdint.h>
+static const uint8_t *s_core_image;
+#define FW_SLOT_CORE_IMAGE s_core_image
 
 // The modules themselves, so each case starts them from their power-on state.
 #include "../../node/app_area.c"
@@ -73,9 +81,12 @@ static slot_area_t s_nv;
 static bool s_nv_set;
 static int s_nv_writes;
 
-// fw_slot.c's staged record, the one other key.
+// fw_slot.c's staged record and its core delta's latch, the other keys.
 static uint8_t s_staged_nv[32];
 static size_t s_staged_len;
+static float s_fg_delta;
+static bool s_core_delta_set;
+static bool s_fg_delta_write_fails;
 
 Ecode_t nvm3_getObjectInfo(nvm3_Handle_t *h, nvm3_ObjectKey_t key, uint32_t *type, size_t *len)
 {
@@ -83,6 +94,10 @@ Ecode_t nvm3_getObjectInfo(nvm3_Handle_t *h, nvm3_ObjectKey_t key, uint32_t *typ
   *type = 0;
   if (key == NV_KEY_FW_STAGED_IMAGE && s_staged_len != 0) {
     *len = s_staged_len;
+    return ECODE_NVM3_OK;
+  }
+  if (key == NV_KEY_CORE_DELTA && s_core_delta_set) {
+    *len = sizeof s_fg_delta;
     return ECODE_NVM3_OK;
   }
   if (key != NV_KEY_APP_AREA || !s_nv_set) {
@@ -97,6 +112,10 @@ Ecode_t nvm3_readData(nvm3_Handle_t *h, nvm3_ObjectKey_t key, void *value, size_
   (void)h;
   if (key == NV_KEY_FW_STAGED_IMAGE && s_staged_len == len) {
     memcpy(value, s_staged_nv, len);
+    return ECODE_NVM3_OK;
+  }
+  if (key == NV_KEY_CORE_DELTA && s_core_delta_set && len == sizeof s_fg_delta) {
+    memcpy(value, &s_fg_delta, len);
     return ECODE_NVM3_OK;
   }
   if (key != NV_KEY_APP_AREA || !s_nv_set || len != sizeof s_nv) {
@@ -114,6 +133,14 @@ Ecode_t nvm3_writeData(nvm3_Handle_t *h, nvm3_ObjectKey_t key, const void *value
     s_staged_len = len;
     return ECODE_NVM3_OK;
   }
+  if (key == NV_KEY_CORE_DELTA && s_fg_delta_write_fails) {
+    return ECODE_NVM3_ERR_STORAGE_FULL;
+  }
+  if (key == NV_KEY_CORE_DELTA && len == sizeof s_fg_delta) {
+    memcpy(&s_fg_delta, value, len);
+    s_core_delta_set = true;
+    return ECODE_NVM3_OK;
+  }
   CHECK(key == NV_KEY_APP_AREA && len == sizeof s_nv);
   CHECK(s_lock_depth == 0);   // NV is written outside the lock
   memcpy(&s_nv, value, sizeof s_nv);
@@ -127,6 +154,9 @@ Ecode_t nvm3_deleteObject(nvm3_Handle_t *h, nvm3_ObjectKey_t key)
   (void)h;
   if (key == NV_KEY_FW_STAGED_IMAGE) {
     s_staged_len = 0;
+  }
+  if (key == NV_KEY_CORE_DELTA) {
+    s_core_delta_set = false;
   }
   return ECODE_NVM3_OK;
 }
@@ -190,6 +220,13 @@ node_properties_t *features_get_node(void)
 
 const ApplicationProperties_t sl_app_properties = { .app = { .productId = FW_PRODUCT_ID_MAIN } };
 
+static uint32_t s_btl_capabilities;
+void bootloader_getInfo(BootloaderInformation_t *info)
+{
+  memset(info, 0, sizeof *info);
+  info->capabilities = s_btl_capabilities;
+}
+
 int32_t bootloader_init(void)
 {
   return BOOTLOADER_OK;
@@ -220,10 +257,15 @@ int32_t bootloader_readStorage(uint32_t slotId, uint32_t offset, uint8_t *buffer
 
 // Every page a download erases or writes, for the cases to hold to the area.
 static uint8_t s_dl_touched[P];
+// Set to n, the n-th slot write or erase from then on fails.
+static int s_btl_write_fail, s_btl_erase_fail;
 
 int32_t bootloader_writeStorage(uint32_t slotId, uint32_t offset, uint8_t *buffer, size_t length)
 {
   (void)slotId;
+  if (s_btl_write_fail > 0 && --s_btl_write_fail == 0) {
+    return -1;
+  }
   CHECK(offset + length <= LAYOUT_SLOT_SIZE);
   for (size_t i = 0; i < length; i++) {
     CHECK(SLOT[offset + i] == 0xFF);
@@ -236,6 +278,9 @@ int32_t bootloader_writeStorage(uint32_t slotId, uint32_t offset, uint8_t *buffe
 int32_t bootloader_eraseRawStorage(uint32_t address, size_t length)
 {
   CHECK(address >= LAYOUT_SLOT_BASE && address + length <= TOP && length == PAGE);
+  if (s_btl_erase_fail > 0 && --s_btl_erase_fail == 0) {
+    return -1;
+  }
   s_dl_touched[(address - LAYOUT_SLOT_BASE) / PAGE] = 1;
   memset((void *)(uintptr_t)address, 0xFF, length);
   return BOOTLOADER_OK;
@@ -257,16 +302,30 @@ int32_t bootloader_continueVerifyImage(void *context, void *metadataCallback)
 }
 
 static int32_t s_set_bootload = BOOTLOADER_OK;
+static int s_bootload_sets;
 
 int32_t bootloader_setImageToBootload(int32_t slotId)
 {
   (void)slotId;
+  s_bootload_sets++;
   return s_set_bootload;
 }
 
+static uint64_t s_now_ms;
+uint64_t get_system_time_ms(void)
+{
+  return s_now_ms;
+}
+
+// With s_stop_phase, a check's slice ends at the first step of that phase, so
+// a case can stop there (run_check()).
 static uint64_t s_ticks;
+static check_phase_t s_stop_phase;
 uint64_t sl_sleeptimer_get_tick_count64(void)
 {
+  if (s_stop_phase != CHECK_IDLE && s_check.phase == s_stop_phase) {
+    s_ticks += 1000;
+  }
   return s_ticks++;
 }
 
@@ -526,8 +585,27 @@ static void boot(bool keep_nv)
   s_busy = s_running = s_released = false;
   s_take_at = s_low = s_reserve = 0;
   s_write_base = 0;
+  s_image_size = 0;
+  s_target = FW_IMAGE_MAIN;
   bundle_z_end();
   memset(&s_expand, 0, sizeof s_expand);
+  // A check or a core delta's commit a reset cut, and the latch unread.
+  core_z_end();
+  memset(&s_check, 0, sizeof s_check);
+  memset(&s_cd, 0, sizeof s_cd);
+  s_cd_why = NULL;
+  for (int i = 0; i < s_ntimers; i++) {
+    s_timers[i].pending = false;   // a reset stops every timer
+  }
+  s_latch = 0.0f;
+  s_latch_loaded = false;
+  if (!keep_nv) {
+    s_core_delta_set = false;
+  }
+  s_btl_write_fail = s_btl_erase_fail = 0;
+  s_fg_delta_write_fails = false;
+  s_btl_capabilities = 0;
+  s_trial = false;
   app_area_init();
 }
 
@@ -1896,6 +1974,774 @@ static void a_record_before_transit_files_is_read(void)
   CHECK(fw_slot_app_staged_size() == 3 * PAGE);
 }
 
+// ----------------------------------------- a core as a delta (core_z.c)
+//
+// Two synthetic cores of about 400 KB and the delta between them, as the
+// gateway writes it (core_delta.py, by host/core_vector.py), with the deltas
+// the node must refuse. The running core is the case's base (s_core_image).
+// The goal is v2.6 from v2.5.
+
+#define CD_GOAL 2.6f
+
+static uint8_t *s_cd_base, *s_cd_image, *s_cd_gbd;
+static uint32_t s_cd_base_len, s_cd_image_len, s_cd_gbd_len;
+enum {
+  CD_BAD_OTHER_BASE,
+  CD_BAD_CORRUPT,
+  CD_BAD_TRUNCATED,
+  CD_BAD_SHA,
+  CD_BAD_ADDRESS,
+  CD_BAD_PRODUCT,
+  CD_BAD_NO_FIT,
+  CD_BAD_NO_FIT_BASE,
+  CD_BAD_COUNT
+};
+static const char *s_cd_bad_path;
+// The larger pair (core-big.gbds): base, image, delta.
+static uint8_t *s_big_file, *s_big_base, *s_big_image, *s_big_gbd;
+static uint32_t s_big_base_len, s_big_image_len, s_big_gbd_len;
+
+static uint8_t *read_whole(const char *path, uint32_t *len);
+
+static bool big_split(const char *path)
+{
+  uint32_t len, at = 0;
+  uint8_t **out[] = { &s_big_base, &s_big_image, &s_big_gbd };
+  uint32_t *out_len[] = { &s_big_base_len, &s_big_image_len, &s_big_gbd_len };
+  s_big_file = read_whole(path, &len);
+  for (int k = 0; k < 3; k++) {
+    if (s_big_file == NULL || at + 4 > len) {
+      return false;
+    }
+    uint32_t n = (uint32_t)s_big_file[at] | (uint32_t)s_big_file[at + 1] << 8 | (uint32_t)s_big_file[at + 2] << 16 |
+                 (uint32_t)s_big_file[at + 3] << 24;
+    at += 4;
+    if (n > len - at) {
+      return false;
+    }
+    *out[k] = s_big_file + at;
+    *out_len[k] = n;
+    at += n;
+  }
+  return at == len;
+}
+static uint8_t *s_cd_bad_file;
+static const uint8_t *s_cd_bad[CD_BAD_COUNT];
+static uint32_t s_cd_bad_len[CD_BAD_COUNT];
+
+static uint8_t *read_whole(const char *path, uint32_t *len)
+{
+  *len = 0;
+  FILE *f = fopen(path, "rb");
+  if (f == NULL) {
+    return NULL;
+  }
+  fseek(f, 0, SEEK_END);
+  long n = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  uint8_t *buf = malloc(n > 0 ? (size_t)n : 1u);
+  if (buf != NULL && fread(buf, 1, (size_t)n, f) == (size_t)n) {
+    *len = (uint32_t)n;
+  }
+  fclose(f);
+  return buf;
+}
+
+static bool cd_bad_split(void)
+{
+  uint32_t len, at = 0;
+  s_cd_bad_file = read_whole(s_cd_bad_path, &len);
+  for (int k = 0; k < CD_BAD_COUNT; k++) {
+    if (s_cd_bad_file == NULL || at + 4 > len) {
+      return false;
+    }
+    uint32_t n = le32(s_cd_bad_file + at);
+    at += 4;
+    if (n > len - at) {
+      return false;
+    }
+    s_cd_bad[k] = s_cd_bad_file + at;
+    s_cd_bad_len[k] = n;
+    at += n;
+  }
+  return at == len;
+}
+
+// The check's timer (fw_slot.c's s_check_timer): started and not yet run.
+static bool check_timer_pending(void)
+{
+  return s_check_timer != NULL && ((fake_timer_t *)s_check_timer)->pending;
+}
+
+// The check's timer run once, as when it fires.
+static void fire_check_timer(void)
+{
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  check_timer_cb(NULL);
+}
+
+// The commit's reboots since cd_node(): made, or waiting on their timer.
+static int s_reboots_at_node;
+
+static int reboots_posted(void)
+{
+  bool waiting = s_commit_timer != NULL && ((fake_timer_t *)s_commit_timer)->pending;
+  return s_reboots - s_reboots_at_node + (waiting ? 1 : 0);
+}
+
+// A node running the base core v2.5 with v2.6 its goal, and an application of
+// @p app_pages pages at the slot's top (0 for none).
+static node_properties_t *cd_node(uint32_t app_pages)
+{
+  boot(false);
+  fetch_reset();
+  s_core_image = s_cd_base;
+  node_properties_t *w = features_get_node();
+  w->fwMainCur = 2.5f;
+  w->fwMainSet = CD_GOAL;   /* NV-WRITE-OK: the test is the gateway setting the goal */
+  if (app_pages != 0) {
+    install(app_pages, false, 0xA1);
+  }
+  s_lost = s_restarts = 0;
+  s_bootload_sets = 0;
+  s_reboots_at_node = s_reboots;
+  return w;
+}
+
+// The delta through the slot as a unicast fetch writes it, then its check:
+// the outcome, or -1 when the slot refused the download's begin and -2 when it
+// refused its first block.
+static int cd_in(const uint8_t *file, uint32_t len)
+{
+  s_checked = FW_SLOT_CHECK_CRC_MISMATCH;
+  if (!fw_slot_begin(FW_IMAGE_CORE_D, len)) {
+    return -1;
+  }
+  for (uint32_t at = 0; at < len; at += 1024) {
+    uint8_t buf[1024];
+    uint32_t n = len - at < 1024 ? len - at : 1024;
+    memcpy(buf, file + at, n);
+    uint32_t w = (n + 3u) & ~3u;
+    memset(buf + n, 0xFF, w - n);
+    if (!fw_slot_write_at(at, buf, w)) {
+      return -2;
+    }
+  }
+  CHECK(fw_slot_check_start(FW_IMAGE_CORE_D, CD_GOAL, len, crc32_update(0, file, len), on_checked));
+  drain_timer();
+  return (int)s_checked;
+}
+
+// The good delta downloaded, checked and staged as fw_fetch.c stages it.
+static bool cd_armed(void)
+{
+  bool ok = cd_in(s_cd_gbd, s_cd_gbd_len) == FW_SLOT_CHECK_ARMED;
+  if (ok) {
+    fw_slot_stage_record(FW_IMAGE_CORE_D, CD_GOAL, crc32_update(0, s_cd_gbd, s_cd_gbd_len), s_cd_gbd_len);
+  }
+  memset(s_dl_touched, 0, sizeof s_dl_touched);
+  return ok;
+}
+
+// Run the check's slices until it ends, or until it reaches @p stop and has
+// run @p more slices from there. The VM starts again at once when it is
+// restarted, running nothing (_boot.py says so).
+static void run_check(check_phase_t stop, int more)
+{
+  s_stop_phase = stop;
+  bool reached = false;
+  for (int guard = 0; check_timer_pending() && guard < 1000000; guard++) {
+    reached = reached || (stop != CHECK_IDLE && s_check.phase == stop);
+    if (reached && more-- <= 0) {
+      break;
+    }
+    fire_check_timer();
+    if (s_vm.restart_pending) {
+      s_vm.restart_pending = false;
+      app_area_running(false);
+    }
+  }
+  s_stop_phase = CHECK_IDLE;
+}
+
+// A power-on with NV and the slot kept, the staged record included.
+static void power_on(void)
+{
+  size_t staged = s_staged_len;
+  boot(true);
+  s_staged_len = staged;
+  s_core_image = s_cd_base;
+  features_get_node()->fwMainCur = 2.5f;
+  features_get_node()->fwMainSet = CD_GOAL;   /* NV-WRITE-OK: the test is the gateway setting the goal */
+}
+
+static staged_nv_t staged_rec(void)
+{
+  staged_nv_t rec;
+  memset(&rec, 0, sizeof rec);
+  memcpy(&rec, s_staged_nv, s_staged_len < sizeof rec ? s_staged_len : sizeof rec);
+  return rec;
+}
+
+// The GBL at the slot's start: its length when its tags run from a header tag
+// to an end tag whose CRC-32 holds, else 0.
+static uint32_t slot_gbl_len(void)
+{
+  if (le32(SLOT) != GBL_TAG_ID_HEADER) {
+    return 0;
+  }
+  for (uint32_t at = 0; at + 8u <= LAYOUT_SLOT_SIZE;) {
+    uint32_t id = le32(SLOT + at), len = le32(SLOT + at + 4);
+    if (id == GBL_TAG_ID_END) {
+      return len == 4 && at + 12u <= LAYOUT_SLOT_SIZE && crc32_update(0, SLOT, at + 8u) == le32(SLOT + at + 8)
+                 ? at + 12u
+                 : 0;
+    }
+    if ((id != GBL_TAG_ID_HEADER && id != GBL_TAG_ID_APPLICATION && id != GBL_TAG_ID_PROG_LZMA) ||
+        len > LAYOUT_SLOT_SIZE - at - 8u) {
+      return 0;
+    }
+    at += 8u + len;
+  }
+  return 0;
+}
+
+// With s_cd_no_heap, the rebuild's encoder memory is refused (core_z.c's
+// CORE_Z_MALLOC), as a heap that cannot give it.
+static bool s_cd_no_heap;
+void *core_z_test_malloc(size_t size)
+{
+  return s_cd_no_heap ? NULL : malloc(size);
+}
+
+static void *cd_alloc(ISzAllocPtr p, size_t size)
+{
+  (void)p;
+  return malloc(size);
+}
+
+static void cd_free(ISzAllocPtr p, void *address)
+{
+  (void)p;
+  free(address);
+}
+
+// The slot's GBL as the bootloader reads it: the delta's head, then one LZMA
+// program tag at the core's address that the SDK's decoder expands to exactly
+// the target image, ending on the end mark.
+static bool slot_gbl_is_the_image(void)
+{
+  uint32_t head_len = s_cd_gbd[5];
+  const uint8_t *tag = SLOT + head_len;
+  if (memcmp(SLOT, s_cd_gbd + CORE_DELTA_FIXED_LEN, head_len) != 0 || le32(tag) != GBL_TAG_ID_PROG_LZMA ||
+      le32(tag + 8) != LAYOUT_CORE_BASE || le32(tag + 17) != s_cd_image_len || le32(tag + 21) != 0) {
+    return false;
+  }
+  uint32_t stream_len = le32(tag + 4) - GBL_LZMA_PREFIX_LEN;
+  static const ISzAlloc alloc = { cd_alloc, cd_free };
+  uint8_t *out = malloc(s_cd_image_len + 16u);
+  SizeT out_len = s_cd_image_len + 16u, in_len = stream_len;
+  ELzmaStatus status;
+  SRes r = LzmaDecode(out, &out_len, tag + 8 + GBL_LZMA_PREFIX_LEN, &in_len, tag + 12, LZMA_PROPS_SIZE, LZMA_FINISH_END,
+                      &status, &alloc);
+  bool ok = r == SZ_OK && status == LZMA_STATUS_FINISHED_WITH_MARK && in_len == stream_len &&
+            out_len == s_cd_image_len && memcmp(out, s_cd_image, s_cd_image_len) == 0 &&
+            head_len + 8u + GBL_LZMA_PREFIX_LEN + stream_len + 12u == slot_gbl_len();
+  free(out);
+  return ok;
+}
+
+static bool page_erased(uint32_t page)
+{
+  for (uint32_t i = 0; i < PAGE; i++) {
+    if (SLOT[page * PAGE + i] != 0xFF) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// The good delta arms with its 24-byte record naming where it lies, and its
+// commit leaves an LZMA GBL of the target image and posts the install. Beneath
+// an application of 60 pages the GBL reaches into its place: the commit takes
+// it, moves the delta to the slot's top, and the application is lost; with
+// none the delta stays where it came. With @p running the application runs
+// (_boot.py has said so) until the take restarts the VM without it.
+static void a_core_delta_arms_and_commits(uint32_t app_pages, bool running)
+{
+  node_properties_t *w = cd_node(app_pages);
+  app_area_running(running);
+  CHECK(cd_armed());
+  uint32_t crc = crc32_update(0, s_cd_gbd, s_cd_gbd_len);
+  uint32_t below = P - app_pages;
+  staged_nv_t rec = staged_rec();
+  CHECK(s_staged_len == 24 && sizeof(staged_nv_t) == 24);
+  CHECK(rec.target == FW_IMAGE_CORE_D && rec.version == CD_GOAL && rec.image_id == crc && rec.size == s_cd_gbd_len &&
+        rec.at == (below - pages_of(s_cd_gbd_len)) * PAGE && rec.src_id == 0);
+  CHECK(w->fwMainSta == FW_OTA_ARMED && w->fwMainArm == CD_GOAL && fw_slot_armed_version() == CD_GOAL);
+  CHECK(!fw_slot_delta_refused(CD_GOAL) && !s_core_delta_set && fw_slot_delta_wanted(CD_GOAL));
+  CHECK(slot_gbl_len() == 0);
+  // Nothing writes the slot while it is armed.
+  CHECK(!fw_slot_begin(FW_IMAGE_APP, PAGE));
+
+  w->fwMainCmt = CD_GOAL;
+  CHECK(fw_slot_commit_if_armed(CD_GOAL));
+  CHECK(fw_slot_committing() && w->fwMainSta == FW_OTA_COMMITTING && s_staged_len == 0);
+  CHECK(fw_slot_delta_refused(CD_GOAL) && s_core_delta_set && s_fg_delta == CD_GOAL);
+  CHECK(s_running == running);
+  CHECK(!fw_slot_begin(FW_IMAGE_APP, PAGE) && !fw_slot_commit_if_armed(CD_GOAL));
+  run_check(CHECK_IDLE, 0);
+
+  uint32_t gbl_len = slot_gbl_len();
+  CHECK(gbl_len != 0 && slot_gbl_is_the_image());
+  rec = staged_rec();
+  CHECK(s_staged_len == 16 && rec.target == FW_IMAGE_MAIN && rec.version == CD_GOAL && rec.size == gbl_len &&
+        rec.image_id == crc32_update(0, SLOT, gbl_len));
+  CHECK(s_bootload_sets == 1 && reboots_posted() == 1);   // set to bootload, the reboot posted
+  CHECK(fw_slot_committing() && w->fwMainSta == FW_OTA_COMMITTING && !fw_slot_check_pending());
+  slot_area_t a = area();
+  if (app_pages != 0) {
+    CHECK(a.image == 0 && s_nv.image == 0 && s_lost == 1 && s_restarts == 1 && !s_running);
+    CHECK(s_dl_touched[P - 1]);   // the delta moved to the slot's top
+  } else {
+    CHECK(a.image == 0 && s_lost == 0 && s_restarts == 0);
+    for (uint32_t pg = pages_of(gbl_len); pg < P - pages_of(s_cd_gbd_len); pg++) {
+      CHECK(!s_dl_touched[pg]);
+    }
+  }
+}
+
+// A delta to a core this one is not (another address, another board's
+// product) is refused at its first block: nothing is written or armed.
+static void a_core_delta_refused_at_its_first_block(void)
+{
+  int bad[] = { CD_BAD_ADDRESS, CD_BAD_PRODUCT };
+  for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+    node_properties_t *w = cd_node(0);
+    memset(s_dl_touched, 0, sizeof s_dl_touched);
+    CHECK(cd_in(s_cd_bad[bad[i]], s_cd_bad_len[bad[i]]) == -2);
+    for (uint32_t pg = 0; pg < P; pg++) {
+      CHECK(!s_dl_touched[pg]);
+    }
+    CHECK(w->fwMainArm == 0.0f && fw_slot_armed_version() == 0.0f && s_staged_len == 0 && w->fwMainSta != FW_OTA_ERROR);
+  }
+}
+
+// A delta from another base fails the check before the dry run: nothing is
+// armed, no error is reported (the goal fetches the GBL), and the latch is
+// not set by the check itself.
+static void a_core_delta_from_another_base(void)
+{
+  node_properties_t *w = cd_node(0);
+  CHECK(cd_in(s_cd_bad[CD_BAD_OTHER_BASE], s_cd_bad_len[CD_BAD_OTHER_BASE]) == FW_SLOT_CHECK_VERIFY_FAILED);
+  CHECK(s_cd_why != NULL && strstr(s_cd_why, "base") != NULL);
+  CHECK(w->fwMainArm == 0.0f && fw_slot_armed_version() == 0.0f && w->fwMainSta != FW_OTA_ERROR);
+  CHECK(w->fwMainSta == FW_OTA_DOWNLOADING && s_staged_len == 0 && !fw_slot_delta_refused(CD_GOAL));
+  // The good delta's check over a running core one byte off says the same.
+  uint8_t *off = malloc(s_cd_base_len);
+  memcpy(off, s_cd_base, s_cd_base_len);
+  off[s_cd_base_len / 3] ^= 0x01;
+  cd_node(0);
+  s_core_image = off;
+  CHECK(cd_in(s_cd_gbd, s_cd_gbd_len) == FW_SLOT_CHECK_VERIFY_FAILED && !fw_slot_delta_refused(CD_GOAL));
+  free(off);
+}
+
+// A stream corrupted under a CRC-32 that holds, one cut short, a header whose
+// image SHA-256 is not the image's, and one whose rebuilt GBL would not fit
+// beside it: each fails the dry run, which writes nothing, and the latch
+// names the goal.
+static void a_core_delta_that_fails_its_dry_run(void)
+{
+  struct {
+    int bad;
+    const char *why;
+  } cases[] = {
+    { CD_BAD_CORRUPT, "" },
+    { CD_BAD_TRUNCATED, "" },
+    { CD_BAD_SHA, "SHA-256" },
+    { CD_BAD_NO_FIT, "no room" },
+  };
+  for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    node_properties_t *w = cd_node(0);
+    if (cases[i].bad == CD_BAD_NO_FIT) {
+      s_core_image = s_cd_bad[CD_BAD_NO_FIT_BASE];
+    }
+    int r = cd_in(s_cd_bad[cases[i].bad], s_cd_bad_len[cases[i].bad]);
+    if (r != FW_SLOT_CHECK_VERIFY_FAILED || s_cd_why == NULL || strstr(s_cd_why, cases[i].why) == NULL) {
+      printf("  core delta case %zu: result %d, why \"%s\"\n", i, r, s_cd_why != NULL ? s_cd_why : "");
+    }
+    CHECK(r == FW_SLOT_CHECK_VERIFY_FAILED && s_cd_why != NULL && strstr(s_cd_why, cases[i].why) != NULL);
+    CHECK(fw_slot_delta_refused(CD_GOAL) && s_core_delta_set && !fw_slot_delta_wanted(CD_GOAL));
+    CHECK(w->fwMainArm == 0.0f && fw_slot_armed_version() == 0.0f && w->fwMainSta != FW_OTA_ERROR && s_staged_len == 0);
+    CHECK(!fw_slot_check_pending() && slot_gbl_len() == 0 && page_erased(0));
+    CHECK(fw_slot_begin(FW_IMAGE_MAIN, PAGE));   // the slot takes the GBL's download
+  }
+}
+
+// A reset at every phase of the commit, at its first step and a slice into
+// it, and just after the end tag before the install: the next boot finds no
+// staged record, the latch set (the goal fetches the GBL), no GBL the
+// bootloader would take but the whole one after the end tag, nothing set to
+// bootload, and the application's area within its rules, the application
+// itself whole wherever the record still names it.
+static void a_reset_anywhere_in_a_core_delta_commit(void)
+{
+  static const check_phase_t phases[] = {
+    CHECK_CD_TAKE, CHECK_CD_COPY, CHECK_CD_COPY_CRC, CHECK_CD_ERASE, CHECK_CD_WRITE,
+    CHECK_CD_READBACK, CHECK_CD_END, CHECK_CRC,
+  };
+  for (size_t i = 0; i < sizeof phases / sizeof phases[0]; i++) {
+    for (int more = 0; more < 2; more++) {
+      node_properties_t *w = cd_node(60);
+      CHECK(cd_armed());
+      CHECK(fw_slot_commit_if_armed(CD_GOAL));
+      run_check(phases[i], more);
+      if (s_check.phase != phases[i] && more == 0) {
+        printf("  reset case %zu: phase %d, not %d\n", i, (int)s_check.phase, (int)phases[i]);
+      }
+      CHECK(more != 0 || s_check.phase == phases[i]);
+      CHECK(s_bootload_sets == 0 && reboots_posted() == 0 && fw_slot_committing());
+      // The end tag is written once the GBL's own check (its CRC-32) begins.
+      bool ended = s_check.phase >= CHECK_CRC && s_check.phase <= CHECK_VERIFY;
+
+      power_on();
+      fw_slot_restore_staged();
+      drain_timer();
+      CHECK(s_staged_len == 0 && s_staged.image_id == 0 && fw_slot_armed_version() == 0.0f && w->fwMainArm == 0.0f);
+      CHECK(fw_slot_delta_refused(CD_GOAL) && !fw_slot_delta_wanted(CD_GOAL));
+      CHECK((slot_gbl_len() != 0) == ended);
+      CHECK(!ended || slot_gbl_is_the_image());
+      CHECK(s_bootload_sets == 0 && reboots_posted() == 0);
+      slot_area_t a = area();
+      CHECK(slot_area_ok(&a, P) && area_eq(&s_nv, a.image, a.copy, a.copy_top));
+      if (a.image != 0) {
+        CHECK(a.image == 60 && image_is(0xA1));
+        for (uint32_t pg = P - a.image; pg < P; pg++) {
+          CHECK(!s_dl_touched[pg]);
+        }
+      }
+      CHECK(fw_slot_begin(FW_IMAGE_MAIN, PAGE));   // the GBL's download may begin
+    }
+  }
+}
+
+// The commit fails, and ends with nothing installed: the slot's first page
+// erased, no end tag, fwMainSta back to DOWNLOADING for the GBL's fetch,
+// fwMainCmt cleared, the application's place free to install again.
+static void cd_failed(node_properties_t *w)
+{
+  CHECK(page_erased(0) && slot_gbl_len() == 0);
+  CHECK(w->fwMainSta == FW_OTA_DOWNLOADING && w->fwMainErr == FW_OTA_ERR_NONE && w->fwMainCmt == 0.0f && w->fwMainArm == 0.0f);
+  CHECK(!fw_slot_committing() && !fw_slot_check_pending() && fw_slot_armed_version() == 0.0f && s_staged_len == 0);
+  CHECK(fw_slot_delta_refused(CD_GOAL) && s_bootload_sets == 0 && reboots_posted() == 0);
+  CHECK(s_take_at == 0 && !s_released);
+  CHECK(app_area_place(PAGE, false) == APP_AREA_OK);
+  app_area_done();
+  CHECK(fw_slot_begin(FW_IMAGE_MAIN, PAGE));
+}
+
+// A byte of the GBL changed in flash before its read-back, a page erase that
+// fails, a write that fails: each takes the failure path.
+static void a_core_delta_commit_that_fails(void)
+{
+  struct {
+    check_phase_t at;
+    int erase_fail, write_fail;
+  } cases[] = {
+    { CHECK_CD_READBACK, 0, 0 },
+    { CHECK_CD_ERASE, 2, 0 },
+    { CHECK_CD_WRITE, 0, 3 },
+    { CHECK_CD_COPY, 0, 1 },
+  };
+  for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    node_properties_t *w = cd_node(60);
+    CHECK(cd_armed());
+    w->fwMainCmt = CD_GOAL;
+    CHECK(fw_slot_commit_if_armed(CD_GOAL));
+    run_check(cases[i].at, 0);
+    CHECK(s_check.phase == cases[i].at);
+    if (cases[i].at == CHECK_CD_READBACK) {
+      SLOT[s_cd_gbd[5] + 8u + GBL_LZMA_PREFIX_LEN + 5000u] ^= 0x10;
+    }
+    s_btl_erase_fail = cases[i].erase_fail;
+    s_btl_write_fail = cases[i].write_fail;
+    run_check(CHECK_IDLE, 0);
+    cd_failed(w);
+  }
+  // The VM does not start again without the application within 30 s.
+  node_properties_t *w = cd_node(60);
+  CHECK(cd_armed());
+  CHECK(fw_slot_commit_if_armed(CD_GOAL));
+  for (int k = 0; k < 3; k++) {
+    fire_check_timer();
+  }
+  CHECK(s_check.phase == CHECK_CD_TAKE && s_vm.restart_pending && area().image == 0);
+  s_now_ms += CD_TAKE_WAIT_MS + 1u;
+  fire_check_timer();
+  CHECK(s_cd_why != NULL && strstr(s_cd_why, "busy") != NULL);
+  s_vm.restart_pending = false;
+  cd_failed(w);
+  CHECK(!s_dl_touched[P - 1]);   // nothing written in the application's place
+}
+
+// The preflight refuses while the application's area is busy (a trial) and
+// while the USB session holds the slot: nothing changes, it stays armed, and
+// a later commit goes ahead.
+static void a_core_delta_commit_that_waits(void)
+{
+  node_properties_t *w = cd_node(60);
+  CHECK(cd_armed());
+  static uint8_t before[LAYOUT_SLOT_SIZE];
+  memcpy(before, SLOT, LAYOUT_SLOT_SIZE);
+  slot_area_t a0 = area();
+  for (int k = 0; k < 2; k++) {
+    s_trial = k == 0;
+    fw_slot_hold(k == 1);
+    CHECK(!fw_slot_commit_if_armed(CD_GOAL));
+    s_trial = false;
+    fw_slot_hold(false);
+    CHECK(memcmp(before, SLOT, LAYOUT_SLOT_SIZE) == 0);
+    slot_area_t a = area();
+    CHECK(area_eq(&a, a0.image, a0.copy, a0.copy_top) && image_is(0xA1));
+    CHECK(w->fwMainSta == FW_OTA_ARMED && w->fwMainArm == CD_GOAL && fw_slot_armed_version() == CD_GOAL);
+    CHECK(s_staged_len == 24 && !fw_slot_committing() && !fw_slot_check_pending() && !fw_slot_delta_refused(CD_GOAL));
+  }
+  CHECK(fw_slot_commit_if_armed(CD_GOAL));
+  run_check(CHECK_IDLE, 0);
+  CHECK(s_bootload_sets == 1 && slot_gbl_is_the_image());
+}
+
+// A commit whose rebuild cannot have its memory waits, armed, for a while;
+// after 30 asks it gives the delta up: refused, disarmed, and the goal
+// fetches the GBL. So does one asked rarely, after 5 minutes.
+static void a_core_delta_commit_with_no_heap_gives_up(void)
+{
+  for (int slow = 0; slow < 2; slow++) {
+    node_properties_t *w = cd_node(0);
+    CHECK(cd_armed());
+    s_cd_no_heap = true;
+    uint32_t asks = slow ? 3u : 29u;
+    for (uint32_t i = 0; i < asks; i++) {
+      CHECK(!fw_slot_commit_if_armed(CD_GOAL));
+      s_now_ms += slow ? 100000u : 1000u;
+    }
+    CHECK(fw_slot_armed_version() == CD_GOAL && !fw_slot_delta_refused(CD_GOAL));
+    if (slow) {
+      s_now_ms += 100000u;   // past 5 minutes since the first ask
+    }
+    CHECK(!fw_slot_commit_if_armed(CD_GOAL));
+    s_cd_no_heap = false;
+    CHECK(fw_slot_armed_version() == 0.0f && w->fwMainArm == 0.0f && fw_slot_delta_refused(CD_GOAL));
+    CHECK(!fw_slot_delta_wanted(CD_GOAL) && !fw_slot_committing() && s_bootload_sets == 0);
+  }
+  // Heap that comes back in time: the commit goes ahead.
+  cd_node(0);
+  CHECK(cd_armed());
+  s_cd_no_heap = true;
+  for (uint32_t i = 0; i < 10u; i++) {
+    CHECK(!fw_slot_commit_if_armed(CD_GOAL));
+    s_now_ms += 1000u;
+  }
+  s_cd_no_heap = false;
+  CHECK(fw_slot_commit_if_armed(CD_GOAL));
+  run_check(CHECK_IDLE, 0);
+  CHECK(s_bootload_sets == 1 && slot_gbl_is_the_image());
+}
+
+// The latch is kept across a reboot, and a goal other than its version
+// clears it.
+static void the_core_delta_latch(void)
+{
+  cd_node(0);
+  CHECK(cd_in(s_cd_bad[CD_BAD_CORRUPT], s_cd_bad_len[CD_BAD_CORRUPT]) == FW_SLOT_CHECK_VERIFY_FAILED);
+  CHECK(fw_slot_delta_refused(CD_GOAL));
+  power_on();
+  CHECK(fw_slot_delta_refused(CD_GOAL) && !fw_slot_delta_wanted(CD_GOAL) && !fw_slot_delta_refused(2.7f));
+  fw_slot_delta_forget_except(CD_GOAL);
+  CHECK(fw_slot_delta_refused(CD_GOAL) && s_core_delta_set);
+  fw_slot_delta_forget_except(2.7f);
+  CHECK(!fw_slot_delta_refused(CD_GOAL) && !s_core_delta_set && fw_slot_delta_wanted(CD_GOAL));
+  power_on();
+  CHECK(!fw_slot_delta_refused(CD_GOAL));
+  // A fetch of it that failed (ota_mgr.c) refuses it the same way.
+  fw_slot_delta_refuse(CD_GOAL);
+  power_on();
+  CHECK(fw_slot_delta_refused(CD_GOAL));
+  // A goal that reads 0 for a moment is no change of goal: the refusal stays.
+  fw_slot_delta_goal_seen(0.0f, 1.5f);
+  CHECK(fw_slot_delta_refused(CD_GOAL));
+  fw_slot_delta_goal_seen(CD_GOAL, 1.5f);
+  CHECK(fw_slot_delta_refused(CD_GOAL));
+  // Another goal forgets it, and so does the goal met.
+  fw_slot_delta_goal_seen(2.7f, 1.5f);
+  CHECK(!fw_slot_delta_refused(CD_GOAL));
+  fw_slot_delta_refuse(CD_GOAL);
+  fw_slot_delta_goal_seen(CD_GOAL, CD_GOAL);
+  CHECK(!fw_slot_delta_refused(CD_GOAL));
+}
+
+// The goal moves on while the commit rebuilds: the GBL is kept as an ordinary
+// armed core image with its 16-byte record, nothing is installed, and the
+// changed goal disarms it as any.
+static void a_core_delta_whose_goal_moves_mid_commit(void)
+{
+  node_properties_t *w = cd_node(60);
+  CHECK(cd_armed());
+  CHECK(fw_slot_commit_if_armed(CD_GOAL));
+  run_check(CHECK_CD_WRITE, 2);
+  w->fwMainSet = 2.7f;   /* NV-WRITE-OK: the test is the gateway moving the goal */
+  run_check(CHECK_IDLE, 0);
+  uint32_t gbl_len = slot_gbl_len();
+  staged_nv_t rec = staged_rec();
+  CHECK(gbl_len != 0 && slot_gbl_is_the_image());
+  CHECK(s_staged_len == 16 && rec.target == FW_IMAGE_MAIN && rec.version == CD_GOAL && rec.size == gbl_len &&
+        rec.image_id == crc32_update(0, SLOT, gbl_len));
+  CHECK(fw_slot_armed_version() == CD_GOAL && w->fwMainArm == CD_GOAL && w->fwMainSta == FW_OTA_ARMED);
+  CHECK(!fw_slot_committing() && s_bootload_sets == 0 && reboots_posted() == 0);
+  CHECK(s_take_at == 0 && !s_released);
+  CHECK(fw_slot_holds_staged(FW_IMAGE_MAIN, CD_GOAL, rec.image_id));
+  fw_slot_disarm_for(2.7f);
+  CHECK(fw_slot_armed_version() == 0.0f && s_staged_len == 0);
+}
+
+// The record of an armed delta restores at the next boot: the dry run runs
+// again and arms it, and it commits from there.
+static void a_staged_core_delta_restores(void)
+{
+  cd_node(60);
+  CHECK(cd_armed());
+  staged_nv_t rec = staged_rec();
+  power_on();
+  node_properties_t *w = features_get_node();
+  CHECK(fw_slot_armed_version() == 0.0f);
+  fw_slot_restore_staged();
+  drain_timer();
+  CHECK(fw_slot_armed_version() == CD_GOAL && w->fwMainArm == CD_GOAL && w->fwMainSta == FW_OTA_ARMED);
+  CHECK(s_staged.target == FW_IMAGE_CORE_D && s_staged.at == rec.at && s_staged.size == rec.size && s_staged_len == 24);
+  CHECK(!fw_slot_delta_refused(CD_GOAL));
+  CHECK(fw_slot_commit_if_armed(CD_GOAL));
+  run_check(CHECK_IDLE, 0);
+  CHECK(s_bootload_sets == 1 && reboots_posted() == 1 && slot_gbl_is_the_image());
+  // Once that version runs, its record is cleared rather than checked.
+  cd_node(0);
+  CHECK(cd_armed());
+  power_on();
+  features_get_node()->fwMainCur = CD_GOAL;
+  fw_slot_restore_staged();
+  CHECK(s_staged_len == 0 && fw_slot_armed_version() == 0.0f);
+}
+
+// A delta of 9 pages beneath an application of 6 (core-big.gbds): the
+// commit's copy begins at the slot's top page, inside the application's
+// lead, so the take releases it at the top before anything is copied.
+static void a_core_delta_larger_than_the_application(void)
+{
+  if (s_big_base == NULL) {
+    return;
+  }
+  uint8_t *base = s_cd_base, *image = s_cd_image, *gbd = s_cd_gbd;
+  uint32_t base_len = s_cd_base_len, image_len = s_cd_image_len, gbd_len = s_cd_gbd_len;
+  s_cd_base = s_big_base;
+  s_cd_image = s_big_image;
+  s_cd_gbd = s_big_gbd;
+  s_cd_base_len = s_big_base_len;
+  s_cd_image_len = s_big_image_len;
+  s_cd_gbd_len = s_big_gbd_len;
+
+  // The rebuilt GBL's pages, from a dry run with no application.
+  cd_node(0);
+  CHECK(cd_armed());
+  uint32_t gbl_pages = pages_of(s_cd.gbl_len), d = pages_of(s_cd_gbd_len), app = d - 3u;
+  // The GBL reaches the delta, the two fit, and the copy's first pages lie
+  // past the application's lead (app_area.c's TAKE_LEAD_PAGES).
+  CHECK(gbl_pages > P - app - d && gbl_pages + d <= P && P - d + TAKE_LEAD_PAGES < P - app);
+  if (getenv("DM_TEST_VERBOSE") != NULL) {
+    printf("larger core delta: GBL %u pages, delta %u, application %u\n", (unsigned)gbl_pages, (unsigned)d,
+           (unsigned)app);
+  }
+
+  node_properties_t *w = cd_node(app);
+  CHECK(cd_armed());
+  w->fwMainCmt = CD_GOAL;
+  CHECK(fw_slot_commit_if_armed(CD_GOAL));
+  run_check(CHECK_IDLE, 0);
+  CHECK(s_bootload_sets == 1 && reboots_posted() == 1 && slot_gbl_is_the_image());
+  CHECK(area().image == 0 && s_lost == 1 && s_restarts == 1);
+  staged_nv_t rec = staged_rec();
+  CHECK(s_staged_len == 16 && rec.target == FW_IMAGE_MAIN && rec.size == slot_gbl_len());
+
+  s_cd_base = base;
+  s_cd_image = image;
+  s_cd_gbd = gbd;
+  s_cd_base_len = base_len;
+  s_cd_image_len = image_len;
+  s_cd_gbd_len = gbd_len;
+}
+
+// A reset cut the check or the commit of a staged delta short: its record
+// and the latch for its version are both in NV. The boot forgets the record
+// and runs no check, so the goal fetches the GBL.
+static void a_cut_core_delta_record_is_not_restored(void)
+{
+  node_properties_t *w = cd_node(0);
+  CHECK(cd_armed());
+  CHECK(s_staged_len == 24);
+  fw_slot_delta_refuse(CD_GOAL);
+  power_on();
+  CHECK(s_staged_len == 24 && fw_slot_delta_refused(CD_GOAL));
+  fw_slot_restore_staged();
+  CHECK(s_staged_len == 0 && !fw_slot_check_pending() && !check_timer_pending());
+  drain_timer();
+  CHECK(fw_slot_armed_version() == 0.0f && w->fwMainArm == 0.0f && s_staged.image_id == 0);
+  CHECK(fw_slot_delta_refused(CD_GOAL));
+}
+
+// The latch does not write: the dry run does not run without it; at the
+// commit's start the image is disarmed in RAM (the goal fetches the GBL),
+// nothing is taken or written, and the refusal holds for this boot only.
+static void a_core_delta_record_that_does_not_write(void)
+{
+  node_properties_t *w = cd_node(0);
+  s_fg_delta_write_fails = true;
+  CHECK(cd_in(s_cd_gbd, s_cd_gbd_len) == FW_SLOT_CHECK_VERIFY_FAILED);
+  CHECK(s_cd_why != NULL && strstr(s_cd_why, "record did not write") != NULL);
+  CHECK(fw_slot_armed_version() == 0.0f && w->fwMainArm == 0.0f && s_staged_len == 0 && !s_core_delta_set);
+  CHECK(fw_slot_delta_refused(CD_GOAL));   // this boot
+  power_on();
+  CHECK(!fw_slot_delta_refused(CD_GOAL));
+
+  w = cd_node(60);
+  CHECK(cd_armed());
+  static uint8_t before[LAYOUT_SLOT_SIZE];
+  memcpy(before, SLOT, LAYOUT_SLOT_SIZE);
+  s_fg_delta_write_fails = true;
+  w->fwMainCmt = CD_GOAL;
+  CHECK(!fw_slot_commit_if_armed(CD_GOAL));
+  CHECK(fw_slot_armed_version() == 0.0f && w->fwMainArm == 0.0f && w->fwMainSta == FW_OTA_DOWNLOADING);
+  CHECK(s_staged_len == 0 && !fw_slot_committing() && !fw_slot_check_pending() && !check_timer_pending());
+  CHECK(fw_slot_delta_refused(CD_GOAL) && !s_core_delta_set);
+  CHECK(memcmp(before, SLOT, LAYOUT_SLOT_SIZE) == 0 && area().image == 60 && image_is(0xA1) && s_restarts == 0);
+  CHECK(s_bootload_sets == 0 && reboots_posted() == 0);
+  s_fg_delta_write_fails = false;
+  power_on();
+  CHECK(!fw_slot_delta_refused(CD_GOAL));
+}
+
+// A bootloader that enforces signed or encrypted upgrades takes no GBL the
+// node writes: the goal is never fetched as a delta.
+static void a_core_delta_needs_an_open_bootloader(void)
+{
+  cd_node(0);
+  CHECK(fw_slot_delta_wanted(CD_GOAL));
+  s_btl_capabilities = BOOTLOADER_CAPABILITY_ENFORCE_UPGRADE_SIGNATURE;
+  CHECK(!fw_slot_delta_wanted(CD_GOAL));
+  s_btl_capabilities = BOOTLOADER_CAPABILITY_ENFORCE_UPGRADE_ENCRYPTION;
+  CHECK(!fw_slot_delta_wanted(CD_GOAL));
+  s_btl_capabilities = 0;
+  CHECK(fw_slot_delta_wanted(CD_GOAL));
+}
+
 int main(int argc, char *argv[])
 {
   void *at = mmap(SLOT, LAYOUT_SLOT_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1,
@@ -1938,7 +2784,7 @@ int main(int argc, char *argv[])
   } else {
     printf("test_app_area: no bundle and transit file given; their cases skipped\n");
   }
-  if (argc == 6) {
+  if (argc >= 6) {
     s_fpd_len = read_file(argv[3], s_fpd, sizeof s_fpd);
     s_romfs_len = read_file(argv[4], s_romfs, sizeof s_romfs);
     CHECK(s_fpd_len > BUNDLE_Z_DELTA_HEADER_LEN && s_fpd_len < sizeof s_fpd && s_romfs_len > 64 * 1024 &&
@@ -1951,6 +2797,45 @@ int main(int argc, char *argv[])
     a_patch_past_its_bounds_is_refused();
   } else {
     printf("test_app_area: no delta and base image given; their cases skipped\n");
+  }
+  if (argc >= 10) {
+    s_cd_base = read_whole(argv[6], &s_cd_base_len);
+    s_cd_image = read_whole(argv[7], &s_cd_image_len);
+    s_cd_gbd = read_whole(argv[8], &s_cd_gbd_len);
+    s_cd_bad_path = argv[9];
+    if (argc >= 11 && !big_split(argv[10])) {
+      CHECK(!"the larger core delta pair reads");
+      s_big_base = NULL;
+    }
+    bool ok = s_cd_base_len > 64 * 1024 && s_cd_image_len > 64 * 1024 && s_cd_gbd_len > CORE_DELTA_FIXED_LEN &&
+              cd_bad_split();
+    CHECK(ok);
+    if (ok) {
+      a_core_delta_arms_and_commits(0, false);
+      a_core_delta_arms_and_commits(60, false);
+      a_core_delta_arms_and_commits(60, true);
+      a_core_delta_larger_than_the_application();
+      a_cut_core_delta_record_is_not_restored();
+      a_core_delta_record_that_does_not_write();
+      a_core_delta_refused_at_its_first_block();
+      a_core_delta_from_another_base();
+      a_core_delta_that_fails_its_dry_run();
+      a_reset_anywhere_in_a_core_delta_commit();
+      a_core_delta_commit_that_fails();
+      a_core_delta_commit_that_waits();
+      a_core_delta_commit_with_no_heap_gives_up();
+      a_core_delta_whose_goal_moves_mid_commit();
+      a_staged_core_delta_restores();
+      a_core_delta_needs_an_open_bootloader();
+      the_core_delta_latch();
+    }
+    free(s_cd_base);
+    free(s_cd_image);
+    free(s_cd_gbd);
+    free(s_cd_bad_file);
+    free(s_big_file);
+  } else {
+    printf("test_app_area: no core delta given; its cases skipped\n");
   }
   printf("test_app_area: %d checks, %d failed\n", s_checks, s_failures);
   return s_failures != 0;

@@ -51,11 +51,19 @@ static inline bool fw_version_eq(float a, float b)
  * bundle itself, and the outcome is that bundle's: staged as FW_IMAGE_APP,
  * which every reader after takes as if it had arrived whole. Its staged
  * record names the bundle and remembers the transit file it came from, so
- * fw_slot_holds_staged(FW_IMAGE_APP_Z, ...) answers for a campaign of it. */
+ * fw_slot_holds_staged(FW_IMAGE_APP_Z, ...) answers for a campaign of it.
+ *
+ * A core as a delta (core_delta.h: <prefix>-v<M>_<m>.v<M>_<m>.gbd) arrives as
+ * FW_IMAGE_CORE_D, by unicast, and lies where a bundle in transit does. Its
+ * check runs the whole rebuild from the running core with nothing written,
+ * and arms it for the commit property as the core's own image; its commit
+ * rebuilds the GBL into the slot's start, checks it and only then installs
+ * it. Its staged record is one older cores do not read. */
 typedef enum {
   FW_IMAGE_APP   = 3,
   FW_IMAGE_DATA  = 4,
   FW_IMAGE_APP_Z = 5,
+  FW_IMAGE_CORE_D = 6,
 } fw_image_target_t;
 
 /* Outcome of fw_slot_check_start(). */

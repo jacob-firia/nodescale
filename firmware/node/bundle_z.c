@@ -155,7 +155,7 @@ static bool walk(const uint8_t *p, const uint8_t *end, int depth)
   return true;
 }
 
-static bool base_of(const uint8_t *image, uint32_t image_len, uint32_t want)
+static bool base_of(const uint8_t *image, uint32_t image_len, uint32_t want, bool flat)
 {
   const uint8_t *p = image, *end = image + image_len;
   uint32_t kind, n;
@@ -164,9 +164,15 @@ static bool base_of(const uint8_t *image, uint32_t image_len, uint32_t want)
     s_z.why = "no heap for the base";
     return false;
   }
-  if (image == NULL || !romfs_uint(&p, end, &kind) || kind != ROMFS_FS || !romfs_uint(&p, end, &n) ||
+  if (flat && image != NULL && image_len == want) {
+    s_z.segs[0] = (base_seg_t){ image, image_len };
+    s_z.nsegs = 1;
+    s_z.base_len = image_len;
+    return true;
+  }
+  if (flat || image == NULL || !romfs_uint(&p, end, &kind) || kind != ROMFS_FS || !romfs_uint(&p, end, &n) ||
       n > (uint32_t)(end - p) || !walk(p, p + n, 0) || s_z.base_len != want) {
-    s_z.why = "the application's image is not the delta's base";
+    s_z.why = flat ? "the running core is not the delta's base" : "the application's image is not the delta's base";
     return false;
   }
   return true;
@@ -193,8 +199,8 @@ static uint8_t base_next(void)
 
 // ------------------------------------------------------------- the stream
 
-bool bundle_z_begin(const uint8_t *src, uint32_t len, const bundle_z_t *z, bundle_z_write_fn write,
-                    const uint8_t *image, uint32_t image_len)
+static bool z_begin(const uint8_t *src, uint32_t len, const bundle_z_t *z, bundle_z_write_fn write,
+                  const uint8_t *image, uint32_t image_len, bool flat)
 {
   bundle_z_end();
   memset(&s_z, 0, sizeof s_z);
@@ -209,7 +215,7 @@ bool bundle_z_begin(const uint8_t *src, uint32_t len, const bundle_z_t *z, bundl
   s_z.active = true;
   if (s_z.dec.dic == NULL) {
     s_z.why = "no heap for the dictionary";
-  } else if (z->method == BUNDLE_Z_DELTA && !base_of(image, image_len, z->base_len)) {
+  } else if (z->method == BUNDLE_Z_DELTA && !base_of(image, image_len, z->base_len, flat)) {
     // base_of() says why
   } else {
     s_z.why = NULL;
@@ -227,6 +233,18 @@ bool bundle_z_begin(const uint8_t *src, uint32_t len, const bundle_z_t *z, bundl
   s_z.expect_crc = z->crc;
   s_z.write = write;
   return true;
+}
+
+bool bundle_z_begin(const uint8_t *src, uint32_t len, const bundle_z_t *z, bundle_z_write_fn write,
+                    const uint8_t *image, uint32_t image_len)
+{
+  return z_begin(src, len, z, write, image, image_len, false);
+}
+
+bool bundle_z_begin_flat(const uint8_t *src, uint32_t len, const bundle_z_t *z, bundle_z_write_fn write,
+                         const uint8_t *base, uint32_t base_len)
+{
+  return z_begin(src, len, z, write, base, base_len, true);
 }
 
 static bool flush(void)

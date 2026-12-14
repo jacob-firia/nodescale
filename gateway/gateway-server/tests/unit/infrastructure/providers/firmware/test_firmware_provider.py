@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
+import src.infrastructure.providers.firmware.firmware_provider as provider_module
 from src.core.firmware.rules.bundle_delta import base_hash, expand_delta, make_delta
 from src.core.firmware.rules.bundle_transit import expand_transit
 from src.core.firmware.use_cases.firmware_provider import InMemoryFirmwareProvider
-import src.infrastructure.providers.firmware.firmware_provider as provider_module
 from src.infrastructure.providers.firmware.firmware_provider import FilesystemFirmwareProvider
 
 
@@ -360,7 +360,9 @@ class TestTransitFiles:
         (tmp_path / "main-v1_0.gbl").write_bytes(b"\x00" * 256)
         FilesystemFirmwareProvider(tftp_root=tmp_path).sync_transit()
 
-        assert sorted(p.name for p in tmp_path.iterdir()) == ["main-v1_0.gbl"]
+        # The GBL stays, and a copy of it among the bases, for core deltas from it.
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["bases", "main-v1_0.gbl"]
+        assert [p.name for p in (tmp_path / "bases").iterdir()] == ["main-v1_0.gbl"]
 
     def test_deleting_a_bundle_deletes_its_transit_file(self, tmp_path: Path) -> None:
         (tmp_path / "envsensor-0.3.0.fpk").write_bytes(_bundle_bytes())

@@ -9,6 +9,7 @@ FilesystemFirmwareProvider is defined here because it performs real I/O
 (directory scanning, file reads) that belongs in the infrastructure layer.
 """
 
+import hashlib
 import logging
 import re
 import time
@@ -36,6 +37,13 @@ from src.core.firmware.rules.bundle_transit import (
     transit_filename,
     transit_names,
 )
+from src.core.firmware.rules.core_delta import (
+    CORE_DELTA_EXTENSION,
+    core_delta_filename,
+    core_delta_names,
+    make_core_delta,
+)
+from src.core.firmware.rules.image_targets import IMAGE_TARGETS, ImageApply
 from src.core.firmware.rules.library_kinds import LIBRARY_KINDS
 
 log = logging.getLogger(__name__)
@@ -45,9 +53,23 @@ log = logging.getLogger(__name__)
 # after its version is deleted from the library.
 _BASES_DIR = "bases"
 _BASE_HASH = re.compile(r"^[0-9a-f]{16}$")
+# And every GBL of a target the node applies itself, by version (the version a
+# node reports), for core deltas (core_delta.py).
+_VERSION = re.compile(r"^\d+\.\d$")
 # Copies kept among the bases beyond those of the files the library holds,
 # newest first, for nodes still running a build the library no longer has.
 BASES_KEPT_BEYOND_LIBRARY = 8
+
+
+def _self_targets() -> list[str]:
+    """The ids of the targets a node applies itself: their GBLs are the bases of core deltas."""
+    return [t.id for t in IMAGE_TARGETS.all() if t.apply is ImageApply.SELF]
+
+
+def _identity(*paths: Path) -> tuple[tuple[int, int, int, int], ...]:
+    """Each file's inode, size, modification and change time: what replacing or writing it moves."""
+    stats = [p.stat() for p in paths]
+    return tuple((st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns) for st in stats)
 
 
 class FilesystemFirmwareProvider:
@@ -84,8 +106,11 @@ class FilesystemFirmwareProvider:
         self._tftp_root = tftp_root
         self._scan_cache: dict[str, dict[str, Path]] | None = None
         self._scan_cache_time: float = 0.0
-        # Deltas found not worth sending, by file name and the bundle's hash.
+        # Deltas found not worth sending, by file name and the bundle's hash
+        # (a bundle's) or the GBL's and its base's together (a core's).
         self._not_worth: set[tuple[str, str]] = set()
+        # Core deltas judged by content, by the identity of the three files then.
+        self._core_checked: dict[str, tuple[tuple[int, int, int, int], ...]] = {}
 
     def _scan_firmware_files(self) -> dict[str, dict[str, Path]]:
         """Scan TFTP root for firmware files.
@@ -190,7 +215,8 @@ class FilesystemFirmwareProvider:
 
         Each bundle is also kept among the bases by its hash, for deltas from
         it once a node runs it (``prepare_delta``), and a delta whose bundle is
-        gone or was uploaded again is removed.
+        gone or was uploaded again is removed. Each GBL of a self-applied
+        target is kept there by version too, for core deltas from it.
         """
         if not self._tftp_root.exists():
             return
@@ -228,6 +254,7 @@ class FilesystemFirmwareProvider:
                 except OSError as exc:
                     log.warning("Bundle in transit: %s not removed: %s", fpz.name, exc)
         self._prune_bases("*" + BUNDLE_FILE_EXTENSION, in_library)
+        self._sync_core_deltas()
         # A delta whose bundle is gone, or was uploaded again as another build.
         for fpd in self._tftp_root.glob("*" + DELTA_EXTENSION):
             fpk = fpd.with_name(fpd.name.rsplit(".", 2)[0] + BUNDLE_FILE_EXTENSION)
@@ -304,6 +331,99 @@ class FilesystemFirmwareProvider:
         tmp.replace(fpd)
         log.info("Bundle delta: %s, %d B for %d B", name, len(delta), len(bundle))
         return name
+
+    def _core_paths(self, target: str, goal: str, current: str) -> tuple[Path, Path, Path]:
+        """The ``target`` GBL to ``goal``, the kept copy of ``current``'s, and the delta between them."""
+
+        def name(version: str) -> str:
+            return f"{target}-v{version.replace('.', '_')}.gbl"
+
+        return (
+            self._tftp_root / name(goal),
+            self._tftp_root / _BASES_DIR / name(current),
+            self._tftp_root / core_delta_filename(target, float(goal), float(current)),
+        )
+
+    def _sync_core_deltas(self) -> None:
+        """Keep a copy of each self-applied target's GBL by version, and no core
+        delta that does not join the two it names."""
+        bases = self._tftp_root / _BASES_DIR
+        cores = _self_targets()
+        in_library: set[str] = set()
+        for gbl in sorted(g for core in cores for g in self._tftp_root.glob(f"{core}-v*.gbl")):
+            if not self.FILENAME_PATTERN.match(gbl.name):
+                continue
+            in_library.add(gbl.name)
+            kept = bases / gbl.name
+            try:
+                if kept.exists() and kept.read_bytes() == gbl.read_bytes():
+                    continue
+                bases.mkdir(exist_ok=True)
+                tmp = kept.with_name(f".{kept.name}.tmp")
+                tmp.write_bytes(gbl.read_bytes())
+                tmp.replace(kept)
+            except OSError as exc:
+                log.warning("Core base: %s not kept: %s", gbl.name, exc)
+        for core in cores:
+            self._prune_bases(f"{core}-v*.gbl", in_library)
+        for core, gbd in ((c, d) for c in cores for d in self._tftp_root.glob(f"{c}-v*{CORE_DELTA_EXTENSION}")):
+            try:
+                versions = gbd.name[len(core) + 1 : -len(CORE_DELTA_EXTENSION)].split(".")
+                goal, current = (v[1:].replace("_", ".") for v in versions)
+                gbl, base, _ = self._core_paths(core, goal, current)
+                if (
+                    not gbl.exists()
+                    or not base.exists()
+                    or not core_delta_names(gbd.read_bytes(), base.read_bytes(), gbl.read_bytes())
+                ):
+                    gbd.unlink(missing_ok=True)
+            except (OSError, ValueError) as exc:
+                log.warning("Core delta: %s not checked: %s", gbd.name, exc)
+
+    def prepare_core_delta(self, target: str, goal: str, current: str) -> str | None:
+        """Write the core delta to ``target``'s ``goal`` from a node running ``current`` (versions as "1.7").
+
+        Returns its file name, or None when there is none to send: no GBL for
+        the goal, no copy of the current one, the two the same, or a delta
+        not worth sending (core_delta.make_core_delta). The node then fetches
+        the GBL.
+        """
+        if target not in _self_targets() or not _VERSION.match(goal) or not _VERSION.match(current):
+            return None
+        if goal == current:
+            return None
+        gbl, base, gbd = self._core_paths(target, goal, current)
+        if not gbl.exists() or not base.exists():
+            return None
+        # Judged by content: a GBL uploaded again, or restored with old times,
+        # is another build. Checking expands both GBLs, so a delta checked once
+        # is not checked again while none of the three files was replaced or
+        # changed (a file's inode and change time move with either).
+        if gbd.exists() and self._core_checked.get(gbd.name) == _identity(gbd, base, gbl):
+            return gbd.name
+        goal_gbl, base_gbl = gbl.read_bytes(), base.read_bytes()
+        if gbd.exists() and core_delta_names(gbd.read_bytes(), base_gbl, goal_gbl):
+            self._core_checked[gbd.name] = _identity(gbd, base, gbl)
+            return gbd.name
+        made_from = hashlib.sha256(goal_gbl + base_gbl).hexdigest()
+        if (gbd.name, made_from) in self._not_worth:
+            return None
+        try:
+            delta = make_core_delta(base_gbl, goal_gbl)
+        except ValueError as exc:
+            log.warning("Core delta: %s not made: %s", gbd.name, exc)
+            delta = None
+        if delta is None:
+            self._not_worth.add((gbd.name, made_from))
+            gbd.unlink(missing_ok=True)
+            return None
+        tmp = gbd.with_name(f".{gbd.name}.tmp")
+        tmp.write_bytes(delta)
+        tmp.chmod(0o644)
+        tmp.replace(gbd)
+        self._core_checked[gbd.name] = _identity(gbd, base, gbl)
+        log.info("Core delta: %s, %d B for %d B", gbd.name, len(delta), gbl.stat().st_size)
+        return gbd.name
 
     def invalidate_scan_cache(self) -> None:
         """Drop the cached directory scan so the next read re-scans the TFTP root.
