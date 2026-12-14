@@ -1,0 +1,1 @@
+A product can run the gateway server's test fixtures against its own packs: `set_default_test_packs()` in `gateway/gateway-server/tests/_products.py` names them, and `gateway/gateway-server/tests/README.md` describes the rest of the set-up.
