@@ -68,9 +68,28 @@ async def demo_harness() -> AsyncIterator[E2EHarness]:
 @pytest.mark.parametrize("prop", PROPS)
 async def test_a_power_outside_the_range_is_refused_naming_it(demo_harness: E2EHarness, prop: str) -> None:
     wp = demo_harness.node_id_for(NODE)
-    resp = await demo_harness.client.patch(f"/api/v1/nodes/{wp}/advanced/properties/{NODE_SET}/{prop}", json={"value": 25})
+    resp = await demo_harness.client.patch(
+        f"/api/v1/nodes/{wp}/advanced/properties/{NODE_SET}/{prop}", json={"value": 25}
+    )
     assert resp.status_code == 400, resp.json()
     assert f"{prop}: must be between -20 and 20" in resp.json()["detail"]
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prop", PROPS)
+async def test_a_power_below_the_range_is_refused_and_its_floor_is_written(demo_harness: E2EHarness, prop: str) -> None:
+    wp = demo_harness.node_id_for(NODE)
+    url = f"/api/v1/nodes/{wp}/advanced/properties/{NODE_SET}/{prop}"
+    resp = await demo_harness.client.patch(url, json={"value": -21})
+    assert resp.status_code == 400, resp.json()
+    assert f"{prop}: must be between -20 and 20" in resp.json()["detail"]
+    resp = await demo_harness.client.patch(url, json={"value": -20})
+    assert resp.status_code == 200, resp.json()
+    for _ in range(6):
+        await demo_harness.poll()
+    info = await demo_harness.wait_for_sync(NODE, NODE_SET, prop, "synced")
+    assert (info["desired"], info["reported"]) == (-20, -20), info
 
 
 @pytest.mark.integration
@@ -80,3 +99,40 @@ async def test_a_power_inside_the_range_is_written_and_syncs(demo_harness: E2EHa
     wp = demo_harness.node_id_for(NODE)
     assert await demo_harness.write_property(wp, f"{NODE_SET}.{prop}", -6) == 200
     await demo_harness.wait_for_sync(NODE, NODE_SET, prop, "synced")
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_a_batch_write_refuses_the_power_outside_the_range_and_writes_the_other(
+    demo_harness: E2EHarness,
+) -> None:
+    wp = demo_harness.node_id_for(NODE)
+    resp = await demo_harness.client.put(
+        f"/api/v1/nodes/{wp}/properties",
+        json={
+            "properties": {NODE_SET: {"txPwrMain": -21, "txPwrCoproc": -6}},
+            "sourceKind": "operator",
+            "sourceSubsystem": "operator.device_control",
+        },
+    )
+    body = resp.json()
+    assert resp.status_code == 422, body
+    assert "Rejected 1 property: node: txPwrMain: must be between -20 and 20" in body["detail"]
+    for _ in range(6):
+        await demo_harness.poll()
+    coproc = await demo_harness.wait_for_sync(NODE, NODE_SET, "txPwrCoproc", "synced")
+    assert (coproc["desired"], coproc["reported"]) == (-6, -6), coproc
+    main = await demo_harness.wait_for_sync(NODE, NODE_SET, "txPwrMain", "synced")
+    assert (main["desired"], main["reported"]) == (20, 20), main
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", [25, -21])
+async def test_the_fleet_route_refuses_a_power_outside_the_range(demo_harness: E2EHarness, value: int) -> None:
+    resp = await demo_harness.client.post(
+        "/api/v1/nodes/bulk/properties",
+        json={"deviceIds": [NODE], "properties": {NODE_SET: {"txPwrCoproc": value}}},
+    )
+    assert resp.status_code == 400, resp.json()
+    assert "txPwrCoproc: must be between -20 and 20" in resp.json()["detail"]

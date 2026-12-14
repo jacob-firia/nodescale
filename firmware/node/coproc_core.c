@@ -16,15 +16,20 @@
 #include "data_model.h"
 #include "features.h"
 #include "coproc_link_client.h"
+#include "net_port.h"
+#include "node_proto.h"
 #include "nv_keys.h"
 #include "nvm3_default.h"
+#include "reset.h"
 #include "tx_power.h"
 
-// How often a change to node.txPwrCoproc is looked for.
+// How often a change to node.txPwrCoproc, and the fallback, is looked for.
 #define TX_POWER_TICK_MS 1000
 
 static uint8_t s_antenna;   // the stored choice, replayed each session
 static tx_power_replay_t s_tx_power;
+static bool s_tx_power_fallback;   // the default until the next restart (tx_power.h)
+static const char *s_tx_power_boot_cause;   // the reset cause, until the first tick reads it
 
 // node.fwCoprocCur: the coprocessor's version, from each session's hello. Retried
 // while the application holds the data model.
@@ -51,19 +56,66 @@ static bool send_antenna(void)
 
 static void tx_power_reply(int64_t status, QCBORDecodeContext *results, void *ctx)
 {
-  (void)results;
+  if (status == COPROC_LINK_E_TIMEOUT || status == COPROC_LINK_E_STATE) {
+    // No answer from the coprocessor, which may never have had the power:
+    // the next tick sends it again.
+    tx_power_lost(&s_tx_power, (int8_t)(intptr_t)ctx);
+    core_log(APP_LOG_LEVEL_WARNING, "Coprocessor transmit power %d dBm not answered (%ld); sending again\n",
+             (int)(intptr_t)ctx, (long)status);
+    return;
+  }
+  tx_power_answered(&s_tx_power, (int8_t)(intptr_t)ctx, status == COPROC_LINK_OK);
+  if (status == COPROC_LINK_OK) {
+    // What the radio runs, when the coprocessor says (coproc_link.h); one
+    // that does not leaves "sent and accepted".
+    int64_t radio = coproc_link_get_int(results);
+    if (QCBORDecode_GetAndResetError(results) == QCBOR_SUCCESS && radio >= INT8_MIN && radio <= INT8_MAX) {
+      tx_power_radio(&s_tx_power, (int8_t)(intptr_t)ctx, (int8_t)radio);
+    }
+  }
   if (status != COPROC_LINK_OK) {
     core_log(APP_LOG_LEVEL_WARNING, "Coprocessor transmit power %d dBm refused (%ld)\n",
              (int)(intptr_t)ctx, (long)status);
   }
 }
 
-// node.txPwrCoproc to the coprocessor, when this session has not had it yet.
+// The fallback: out of gateway contact with the mesh link down, a power below
+// the default gives way to it until the next restart.
+static void tx_power_fallback_check(int8_t in_use)
+{
+  node_proto_stats_t st;
+  node_proto_get_stats(&st);
+  uint32_t age_ms = st.last_update_ms < st.last_request_ms ? st.last_update_ms : st.last_request_ms;
+  if (tx_power_fallback_due(in_use, NODE_TX_POWER_COPROC_DEFAULT, net_link_state() == NET_LINK_UP,
+                            age_ms / 1000U, TX_POWER_FALLBACK_AFTER_S)) {
+    s_tx_power_fallback = true;
+    core_log(APP_LOG_LEVEL_WARNING, "Transmit power fallback: Thread at %d dBm until the next restart\n",
+             NODE_TX_POWER_COPROC_DEFAULT);
+  }
+}
+
+// node.txPwrCoproc (or the default, in a fallback) to the coprocessor, when
+// this session has not had it yet.
 static void tx_power_tick(void *arg)
 {
   (void)arg;
+  int8_t stored = tx_power_dbm(features_get_node()->txPwrCoproc);
+  if (s_tx_power_boot_cause != NULL) {
+    // Decided once, at the first tick, so a setting written later this boot
+    // is run as written.
+    s_tx_power_fallback = tx_power_boot_falls_back(s_tx_power_boot_cause, stored, NODE_TX_POWER_COPROC_DEFAULT);
+    s_tx_power_boot_cause = NULL;
+    if (s_tx_power_fallback) {
+      core_log(APP_LOG_LEVEL_WARNING, "Transmit power fallback: Thread at %d dBm this boot\n",
+               NODE_TX_POWER_COPROC_DEFAULT);
+    }
+  }
+  if (!s_tx_power_fallback) {
+    tx_power_fallback_check(stored);
+  }
+  int32_t setting = s_tx_power_fallback ? NODE_TX_POWER_COPROC_DEFAULT : stored;
   int8_t dbm;
-  if (!coproc_link_client_up() || !tx_power_due(&s_tx_power, features_get_node()->txPwrCoproc, &dbm)) {
+  if (!coproc_link_client_up() || !tx_power_due(&s_tx_power, setting, &dbm)) {
     return;
   }
   QCBOREncodeContext *e = coproc_link_client_request(COPROC_LINK_TX_POWER, tx_power_reply, (void *)(intptr_t)dbm, 0);
@@ -147,9 +199,22 @@ static void cmd_coproc(int argc, char *argv[])
              (unsigned long)peer->heap_size, (unsigned long)peer->heap_used, (unsigned long)peer->heap_peak);
       printf("\r\nAntenna: port %u", (unsigned)peer->antenna);
     }
-    if (s_tx_power.sent) {
-      printf("\r\nTX power: %d dBm sent this session (node.txPwrCoproc)", (int)s_tx_power.dbm);
+    if (s_tx_power.sent && s_tx_power.radio_known) {
+      // The radio's own reading: a part that delivers less runs less than was sent.
+      printf("\r\nTX power: %d dBm in use", (int)s_tx_power.radio_dbm);
+      if (s_tx_power.radio_dbm < s_tx_power.dbm) {
+        printf(" (%d dBm sent, more than this radio delivers)", (int)s_tx_power.dbm);
+      } else if (s_tx_power.radio_dbm > s_tx_power.dbm) {
+        printf(" (%d dBm sent, less than this radio transmits)", (int)s_tx_power.dbm);
+      }
+    } else if (s_tx_power.sent) {
+      static const char *const answers[] = { "sent, no reply yet", "sent and accepted", "refused" };
+      printf("\r\nTX power: %d dBm %s", (int)s_tx_power.dbm, answers[s_tx_power.answer]);
     }
+  }
+  if (s_tx_power_fallback) {
+    printf("\r\nTX power fallback: the default until the next restart, %d dBm stored",
+           (int)tx_power_dbm(features_get_node()->txPwrCoproc));
   }
   printf("\r\nLink:    %lu sessions, %lu coprocessor starts seen, %lu timeouts, %lu events, %lu messages too large",
          (unsigned long)st.sessions, (unsigned long)st.coproc_boots, (unsigned long)st.timeouts,
@@ -162,6 +227,9 @@ void coproc_core_init(void)
   if (nvm3_readData(nvm3_defaultHandle, NV_KEY_ANTENNA, &port, sizeof port) == ECODE_NVM3_OK && port <= 1) {
     s_antenna = port;
   }
+  static char cause[RESET_REASON_LEN + 32];
+  reset_cause_str(cause, sizeof cause);
+  s_tx_power_boot_cause = cause;
   coproc_link_client_on_session(coproc_session);
   if (register_periodic_event(tx_power_tick, TX_POWER_TICK_MS) == NULL) {
     core_log(APP_LOG_LEVEL_ERROR, "ERROR: the transmit power tick did not start\n");

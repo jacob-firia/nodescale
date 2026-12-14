@@ -480,8 +480,10 @@ holds Wi-SUN's (the rejoin escalation, `net deny`, `wisun`, `rf`) and
 meshes it carries in its `net_meshes.c`. The NV records are in `nv_keys.h`.
 
 **Transmit power.** Each radio's transmit power is a setting of the node set, in dBm:
-`node.txPwrMain` for the main SoC's radio, `node.txPwrCoproc` for the coprocessor's 802.15.4
-radio. They default to what the border routers ask for with none set (20 and 10), are kept in NV
+`node.txPwrMain` for Wi-SUN, on the main SoC's own radio, and `node.txPwrCoproc` for Thread,
+which always runs on the coprocessor's 802.15.4 radio (on a board with no second chip, the
+coprocessor's half in the same image). A node on Thread stores `node.txPwrMain` and never uses
+it. They default to what the border routers ask for with none set (20 and 10), are kept in NV
 like every RW_NV property, and are written by the gateway (any property write) or at the console
 (`dm node txPwrMain -6`). The gateway refuses a value outside -20 to 20, and the node holds
 whatever NV holds to the same bounds (`node/tx_power.h`); the radio then holds it to what its
@@ -490,8 +492,23 @@ takes several hops. The main SoC's mesh reads its setting when the network start
 Wi-SUN stack takes a power only before it connects: a new value applies at the node's next
 restart (`node.rebootTmo`), and `wisun` shows the power in use and any stored one waiting. The
 coprocessor forgets its power when it resets, so the main SoC sends `node.txPwrCoproc` at each
-link session's start and within a second of any change (7.2); `coproc` shows what it sent.
+link session's start and within a second of any change (7.2); `coproc` shows the power the
+radio runs, as the coprocessor reads it back (less than was sent on a part that delivers less),
+or that the coprocessor refused it.
 BLE advertising keeps its own power, which the application sets per advertisement (7.3).
+
+A power turned down too far takes a node off the mesh, so the node comes back by itself: the
+**transmit power fallback** (`node/tx_power.h`). With no gateway contact on either clock for
+30 minutes and its mesh link down, a node runs each radio turned below its default at the
+default until its next restart. A radio turned above its default reaches at least as far as the
+default would, so it keeps its power. Thread falls back at once; Wi-SUN, which takes a power only as
+its network starts, restarts into it with the reset reason `transmit power fallback`, after the
+same per-node offset as the rejoin escalation (up to 30 minutes more) so a site does not restart
+together. A boot after that restart, or after the rejoin escalation's, runs each radio stored
+below its default at the default. A link that is up holds the fallback off: the power reaches a neighbour, so a silent
+gateway is not its doing. NV is never written, `wisun` and `coproc` each say when a fallback is
+in force and what is stored, and the next ordinary restart (`node.rebootTmo`, an update) runs
+the stored settings again.
 
 - The network is **core configuration in NV**, set over the CLI: `net use wisun|thread|none`,
   plus `wisun name <name>` and `thread name <name>` (section 12, Thread credentials; until one is stored, `WISUN_DEFAULT_NAME`

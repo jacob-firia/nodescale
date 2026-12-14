@@ -37,7 +37,9 @@ printf '#include "sl_openthread_rtos_config.h"\n' > "$tmp/use.c"
 defs=$("$cc" -E -dM -I"$ports/wp2/wp2_mg24_app/ot_rtos" -I"$tmp/config" "$tmp/use.c" 2>&1) || defs=
 for want in "SL_OPENTHREAD_ENABLE_APP_TASK (0)" "SL_OPENTHREAD_ENABLE_SERIAL_TASK (0)" \
     "SL_OPENTHREAD_STACK_TASK_MEM_SIZE (6144)"; do
-    if printf '%s\n' "$defs" | grep -qx "#define $want"; then ok "$want"; else fail "$want"; fi
+    # A here-string, not a pipe: with pipefail, grep -q quitting at its match
+    # can leave printf a broken pipe, and the match would read as a miss.
+    if grep -qx "#define $want" <<<"$defs"; then ok "$want"; else fail "$want"; fi
 done
 
 mkdir -p "$tmp/pti"
@@ -50,8 +52,8 @@ cat > "$tmp/pti/sl_rail_util_pti_config.h" <<'EOF2'
 EOF2
 printf '#include "sl_rail_util_pti_config.h"\n' > "$tmp/pti.c"
 defs=$("$cc" -E -dM -I"$ports/dk_fg25/dk_fg25_app/pti" -I"$tmp/pti" "$tmp/pti.c" 2>&1) || defs=
-if printf '%s\n' "$defs" | grep -q 'SL_RAIL_UTIL_PTI_D\(OUT\|FRAME\)_'; then fail "dk_fg25_app names no trace pins"
-elif printf '%s\n' "$defs" | grep -qx '#define SL_RAIL_UTIL_PTI_MODE SL_RAIL_PTI_MODE_DISABLED'; then ok "dk_fg25_app names no trace pins"
+if grep -q 'SL_RAIL_UTIL_PTI_D\(OUT\|FRAME\)_' <<<"$defs"; then fail "dk_fg25_app names no trace pins"
+elif grep -qx '#define SL_RAIL_UTIL_PTI_MODE SL_RAIL_PTI_MODE_DISABLED' <<<"$defs"; then ok "dk_fg25_app names no trace pins"
 else fail "dk_fg25_app names no trace pins (the generated header was not read)"; fi
 
 wired() {   # <project cmake folder under ports/> <wrapper folder as the CMakeLists names it> <pinned SDK path>

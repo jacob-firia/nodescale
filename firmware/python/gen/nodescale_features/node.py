@@ -44,13 +44,15 @@ REPORT_SEQ = const(34)                   # Response sequence number; gateway ech
 COMMISSIONED = const(35)                 # Device is commissioned and in service
 FEAT_SETS = const(36)                    # Enabled feature-set keys (0-padded)
 LOG_SEQ = const(37)                      # Records written to the node's log ring (the next record's sequence number); targeted reads only
-TX_PWR_MAIN = const(38)                  # Main SoC radio transmit power, dBm (applied at the next restart)
-TX_PWR_COPROC = const(39)                # Coprocessor radio (802.15.4) transmit power, dBm
+TX_PWR_MAIN = const(38)                  # Wi-SUN transmit power, dBm (applied at the next restart)
+TX_PWR_COPROC = const(39)                # Thread transmit power (the coprocessor's 802.15.4 radio), dBm
 
 # Constants
 NODE_MAX_FEATURE_SETS = const(16)        # Max simultaneously-enabled feature sets (featSets array bound)
 NODE_TX_POWER_LEAST = const(-20)         # Lowest transmit power a node takes, dBm
 NODE_TX_POWER_MOST = const(20)           # Highest transmit power a node takes, dBm
+NODE_TX_POWER_MAIN_DEFAULT = const(20)   # txPwrMain with none written, and in a transmit power fallback, dBm
+NODE_TX_POWER_COPROC_DEFAULT = const(10) # txPwrCoproc with none written, and in a transmit power fallback, dBm
 
 # node_alarm_id_t: Node alarm IDs (bit positions in the alarm bitmask)
 NODE_ALM_LOWBATT = const(0)              # Battery low: the resting battery voltage or the state of charge is at or below its low threshold

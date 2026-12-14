@@ -192,8 +192,22 @@ data-model writes: a write is gated only by the mesh's own link security. That i
 `fwMainSet`, so they can make a node install an older signed image until anti-rollback exists, and
 `do_id` and `rebootTmo`. They cannot get code signed.
 
+Either of them, and an operator on the gateway's API, can turn a node's radios down remotely:
+`txPwrMain` (Wi-SUN, from the node's next restart) and `txPwrCoproc` (Thread, at once) take any
+power from -20 to 20 dBm, low enough to take a node off the mesh. The node finds its way back with
+no cable: out of gateway contact for 30 minutes with its mesh link down, it runs each radio turned
+below its default at the default until it next restarts (Wi-SUN by restarting into it, after up to 30
+minutes more of a per-node offset), and so does every boot after the rejoin escalation's restart.
+A radio set at or above its default never falls back.
+It never writes the stored settings, so the same writer can turn it down again once it is back;
+the fallback bounds how long one write keeps a node off the mesh, it does not stop the write.
+
 - **Proof:** `firmware/core/tests/test_node_proto.c::test_mesh_classes`,
-  `gateway/gateway-server/tests/snapshots/test_secret_fields.py::test_no_response_in_the_snapshot_carries_a_secret`
+  `gateway/gateway-server/tests/snapshots/test_secret_fields.py::test_no_response_in_the_snapshot_carries_a_secret`,
+  `firmware/core/tests/test_tx_power.c::test_the_fallback_is_due`,
+  `firmware/core/tests/test_tx_power.c::test_a_fallback_boot`,
+  `firmware/core/tests/test_tx_power.c::test_a_fallback_boot_lowers_nothing`
+- **Board:** `board:tx-power-fallback`
 
 ## 10. Dev defaults
 
@@ -256,6 +270,16 @@ the board it names. None is marked done anywhere until then.
 - `board:bundle-signature-on-chip`: the chip's bundle-signature check agrees with the host's, and
   a secure node installs a gateway-signed bundle and refuses an unsigned one.
 - `board:no-side-folders`: a secure node does not run Python files copied to `/apps/dev` or `/lib`.
+- `board:tx-power-fallback`: a node turned down off the mesh comes back with no cable. On a WP2
+  on Wi-SUN, with the border router out of reach at -20 dBm (`dm node txPwrMain -20`, restart):
+  within an hour the node restarts with the reason `transmit power fallback`, `wisun` shows
+  20 dBm in use and "fallback: the default until the next restart, -20 dBm stored", the node
+  rejoins, and `dm node txPwrMain` still reads -20. On Thread (a WP2 on `net use thread`, and a
+  dk_mg24 kit), with `dm node txPwrCoproc -20` and the border router out of reach at that power:
+  30 minutes after contact is lost `coproc` shows 10 dBm in use and the fallback line, the node
+  rejoins without restarting, and the setting still reads -20. A restart forced by the rejoin
+  escalation, on Wi-SUN, also boots into the fallback; a restart by `rebootTmo` runs the stored
+  settings again.
 
 Board claims that are not about security, kept here so one list holds every node claim a board
 must settle:
@@ -264,3 +288,17 @@ must settle:
 - `board:property-write`: a property written from the gateway reaches a real node, takes effect,
   and the gateway reports the write's outcome.
 - `board:identify-reboot`: a real node acts on identify (it blinks) and on reboot.
+- `board:tx-power-wisun`: on a WP2 on Wi-SUN, `dm node txPwrMain 0` leaves `wisun` showing
+  20 dBm in use and "0 dBm stored, applied at the next restart"; after a restart `wisun` shows
+  0 dBm in use, the parent's received signal at the node's neighbour drops by about 20 dB, and the
+  setting survives a power cycle. A node on Thread (`net use thread`, or a dk_mg24 kit) stores the
+  setting and its Thread power does not move.
+- `board:tx-power-thread`: on a WP2 on Thread and on a dk_mg24 kit, `dm node txPwrCoproc -6`
+  makes `coproc` show "-6 dBm in use" within a second, with `ot txpower` reading -6, and no
+  restart; after `coproc reboot` the new session sends it again and `ot txpower` reads -6 again;
+  it survives a power cycle.
+- `board:tx-power-clamp`: the radio holds a request to what its part delivers. On the WP2's
+  10 dBm coprocessor part, `dm node txPwrCoproc 20` reads back 20 but `ot txpower` reads what the
+  part can do (10 at most), and `coproc` shows what the radio runs ("10 dBm in use (20 dBm sent,
+  more than this radio delivers)"); -20 on either radio reads back the least power the part
+  transmits. A gateway write of 25 is refused, naming the range.

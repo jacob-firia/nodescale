@@ -82,9 +82,11 @@
  *   udp_reopen [id, handle]             -> [id, 0]
  *   udp_close  [id, handle]             -> [id, 0]
  *   udp_send   [handle, dst, port, data]  no reply; a failure is counted (tx_failed)
- *   tx_power   [id, dbm]                -> [id, 0]
+ *   tx_power   [id, dbm]                -> [id, 0, radio_dbm]
  *              Thread's transmit power, dBm, from now on (node.txPwrCoproc):
- *              the radio holds it to what its part delivers. The
+ *              the radio holds it to what its part delivers, and radio_dbm is
+ *              what it runs after that (a coprocessor that cannot read it back
+ *              replies [id, 0], and the main SoC reads that as applied). The
  *              coprocessor boots on its build's default; the main SoC sends
  *              its setting each session and whenever it changes.
  *   link       event [state, rejoined]: net_link_state_t, as net_port.h

@@ -1034,14 +1034,28 @@ static void handle_tx_power(QCBORDecodeContext *args)
   }
   lock();
   otError err = otPlatRadioSetTransmitPower(s_instance, (int8_t)dbm);
+  int8_t radio = (int8_t)dbm;
+  // What the radio runs: the part holds a request to what it delivers.
+  otError read_err = err == OT_ERROR_NONE ? otPlatRadioGetTransmitPower(s_instance, &radio) : err;
   unlock();
   if (err != OT_ERROR_NONE) {
     app_log_level(APP_LOG_LEVEL_ERROR, "ERROR: transmit power %d dBm refused (%d)\n", (int)dbm, (int)err);
     link_reply(id, COPROC_LINK_E_STACK);
     return;
   }
-  app_log_info("Thread transmit power: %d dBm\n", (int)dbm);
-  link_reply(id, COPROC_LINK_OK);
+  if (read_err != OT_ERROR_NONE) {
+    app_log_info("Thread transmit power: %d dBm\n", (int)dbm);
+    link_reply(id, COPROC_LINK_OK);
+    return;
+  }
+  if (radio != (int8_t)dbm) {
+    app_log_info("Thread transmit power: %d dBm (%d dBm asked)\n", (int)radio, (int)dbm);
+  } else {
+    app_log_info("Thread transmit power: %d dBm\n", (int)radio);
+  }
+  QCBOREncodeContext *e = link_reply_begin(id, COPROC_LINK_OK);
+  QCBOREncode_AddInt64(e, radio);
+  link_send();
 }
 
 bool svc_net_handle(const char *cmd, QCBORDecodeContext *args)
