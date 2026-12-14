@@ -6,6 +6,7 @@
 #include "bundle_mgr.h"
 
 #include <ctype.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -44,6 +45,7 @@
 #define GOAL_ATTEMPTS            3   // downloads of a goal before it fails
 #define GOAL_RETRY_MS         5000   // after a failed download, before the next
 #define GOAL_HOLDOFF_MS     300000   // a goal that could not be fetched, before it is tried again
+#define GOAL_RESET_INSTALLS      3   // installs of a goal a reset cut short, with no application, before it stays failed
 #define LOCK_RETRY_MS           10   // an AppMain handler that found the lock held, before it runs again
 
 #define LOCK_BUSY_REPLY "busy: an application is starting; try again"
@@ -154,10 +156,14 @@ static lost_msg_t s_lost;       // AppMain's
 // reboot; one that could not be fetched in RAM, for GOAL_HOLDOFF_MS. Before
 // the VM restarts to install a goal, the latch is written as TRIAL_RESET, so
 // a reset during the install or the trial is a failure the next boot knows;
-// in this boot it is armed, not a failure, until the install ends.
+// in this boot it is armed, not a failure, until the install ends. A reset is
+// no fault of the bundle's: when no application runs in its place (none was
+// installed, or there was no copy to return to), the goal is installed again
+// after GOAL_HOLDOFF_MS, GOAL_RESET_INSTALLS installs in all (reset_retry()).
 typedef struct {
   char goal[APP_ID_CHARS];
-  uint8_t err;   // app_err_t
+  uint8_t err;     // app_err_t
+  uint8_t tries;   // TRIAL_RESET: the goal's installs a reset cut short, this one included
 } failed_rec_t;
 
 static failed_rec_t s_failed;          // goal "" when none
@@ -168,6 +174,7 @@ static bool s_failed_loaded;
 static bool s_for_goal;
 static char s_goal[APP_ID_CHARS];      // the goal the attempts count toward
 static uint32_t s_goal_attempts;
+static uint8_t s_reset_tries;          // the goal's installs a reset cut short, carried from latch to latch
 static uint64_t s_goal_end_ms;         // the last attempt's end
 static char s_want_app[BUNDLE_APP_MAX];
 static char s_want_version[BUNDLE_VERSION_MAX];
@@ -236,6 +243,7 @@ static void latch_failed(const char *goal, app_err_t err, bool nv)
   memset(&s_failed, 0, sizeof s_failed);
   strncpy(s_failed.goal, goal, sizeof s_failed.goal - 1);
   s_failed.err = err;
+  s_failed.tries = s_reset_tries + (err == APP_ERR_TRIAL_RESET);   // a download's failure keeps the count
   s_failed_nv = nv;
   s_failed_armed = false;
   s_failed_ms = get_system_time_ms();
@@ -653,7 +661,7 @@ bool bundle_mgr_install_starts(void)
     (void)stage_clear();   // a committed move: finished, its records the moving pack's
   }
   if (s_install_pending && nv_stage_moving()) {
-    core_log(APP_LOG_LEVEL_ERROR, "ERROR: Bundle: the NV records' move did not finish; no install starts until it does\n");
+    core_log(APP_LOG_LEVEL_ERROR, "ERROR: Bundle: the NV records' move did not finish; no install until it does\n");
   }
   bool held = s_install_pending && rename_held();
   if (s_install_pending && !held && nv_stage_unsure()) {
@@ -661,7 +669,7 @@ bool bundle_mgr_install_starts(void)
     // records are not known to be the application's, so they go and the
     // installed pack's stay. An application's
     // start would have settled them (bundle_mgr_app_started()).
-    core_log(APP_LOG_LEVEL_ERROR, "ERROR: Bundle: a lost pass's NV records were dropped; its rename is not known\n");
+    core_log(APP_LOG_LEVEL_ERROR, "ERROR: Bundle: a lost pass's NV records were dropped; its rename is unknown\n");
     (void)stage_clear();
   }
   if (s_install_pending && (held || nv_stage_waiting(due))) {
@@ -868,7 +876,7 @@ static bool trial_renaming_locked(void)
       return false;
     }
     core_log(APP_LOG_LEVEL_ERROR,
-             "ERROR: Bundle: NVM3 refused the pass's mark; with no rollback copy the trial passes unmarked\n");
+             "ERROR: Bundle: NVM3 refused the pass's mark; with no copy the trial passes unmarked\n");
   }
   s_rec.passed = 1;
   if (nvm3_writeData(nvm3_defaultHandle, NV_KEY_APP_TRIAL, &s_rec, sizeof s_rec) != ECODE_NVM3_OK) {
@@ -1102,7 +1110,7 @@ static void adopt_pack_of(const char *pack)
     if (!nv_stage_mark_renamed(pack)) {
       s_rename_held = true;
       (void)snprintf(s_rename_pack, sizeof s_rename_pack, "%s", pack);
-      core_log(APP_LOG_LEVEL_ERROR, "ERROR: Bundle: NVM3 refused the move of the trial's NV records; they stay staged, its pack's, and the next start tries again\n");
+      core_log(APP_LOG_LEVEL_ERROR, "ERROR: Bundle: NVM3 refused the trial's NV records' move; the next start tries again\n");
       data_model_unlock();
       return;
     }
@@ -1113,7 +1121,7 @@ static void adopt_pack_of(const char *pack)
     (void)nv_purge_app_sets();
     nv_stage_adopt_t moved = nv_stage_adopt(pack);
     if (moved == NV_STAGE_NOT_MOVED) {
-      core_log(APP_LOG_LEVEL_ERROR, "ERROR: Bundle: NVM3 refused the move of the trial's NV records; they stay staged, its pack's, and the next start tries again\n");
+      core_log(APP_LOG_LEVEL_ERROR, "ERROR: Bundle: NVM3 refused the trial's NV records' move; the next start tries again\n");
       data_model_unlock();
       return;
     }
@@ -1345,14 +1353,25 @@ static void load_failed(void)
   failed_rec_t rec;
   uint32_t type;
   size_t len;
+  memset(&rec, 0, sizeof rec);
+  // A record written before tries was kept counts none.
   if (nvm3_getObjectInfo(nvm3_defaultHandle, NV_KEY_APP_FAILED, &type, &len) != ECODE_NVM3_OK ||
-      len != sizeof rec || nvm3_readData(nvm3_defaultHandle, NV_KEY_APP_FAILED, &rec, sizeof rec) != ECODE_NVM3_OK) {
+      (len != sizeof rec && len != offsetof(failed_rec_t, tries)) ||
+      nvm3_readData(nvm3_defaultHandle, NV_KEY_APP_FAILED, &rec, len) != ECODE_NVM3_OK) {
     return;
   }
   rec.goal[sizeof rec.goal - 1] = '\0';
   s_failed = rec;
   s_failed_nv = true;
   app_log_info("Bundle: %s failed before this boot (error %u)\n", rec.goal, (unsigned)rec.err);
+}
+
+// The latched goal's failure is a reset's in its install or trial, with no
+// application running in its place: it is tried again after GOAL_HOLDOFF_MS,
+// until GOAL_RESET_INSTALLS installs of it were cut short.
+static bool reset_retry(const app_properties_t *a)
+{
+  return s_failed.err == APP_ERR_TRIAL_RESET && s_failed.tries < GOAL_RESET_INSTALLS && a->cur[0] == '\0';
 }
 
 bool bundle_mgr_goal_pending(void)
@@ -1387,8 +1406,11 @@ static void goal_tick(void)
   if (s_failed.goal[0] != '\0' && (strcmp(s_failed.goal, a->set) != 0 || strcmp(a->set, a->cur) == 0)) {
     forget_failed();   // another goal, none, or this one met after all: the latch is spent
   }
-  if (s_failed.goal[0] != '\0' && !s_failed_nv && get_system_time_ms() - s_failed_ms >= GOAL_HOLDOFF_MS) {
-    forget_failed();   // could not be fetched: try again
+  if (s_failed.goal[0] != '\0' && (!s_failed_nv || reset_retry(a)) &&
+      get_system_time_ms() - s_failed_ms >= GOAL_HOLDOFF_MS) {
+    s_reset_tries = s_failed.tries;
+    forget_failed();   // could not be fetched, or cut short by a reset with nothing running: try again
+    strncpy(s_goal, a->set, sizeof s_goal - 1);   // the same goal: its count stands
     s_goal_attempts = 0;
   }
   report_idle();
@@ -1414,6 +1436,7 @@ static void goal_tick(void)
     strncpy(s_goal, a->set, sizeof s_goal - 1);
     s_goal_attempts = 0;
     s_goal_end_ms = 0;
+    s_reset_tries = 0;
   }
   if (s_goal_attempts > 0) {
     a->sta = APP_STA_DOWNLOADING;   // between attempts
@@ -1519,7 +1542,7 @@ static void trial_passed(uint64_t age)
   features_get_app()->sta = APP_STA_ACTIVE;
   outcome("%s %s installed", s_info.app, s_info.version);
   strncat(s_last, s_installed.why, sizeof s_last - strlen(s_last) - 1);
-  app_log_info("Bundle: %s %s passed its trial in %lu s; it is the active application\n", s_info.app,
+  app_log_info("Bundle: %s %s passed its trial in %lu s; it is active\n", s_info.app,
                s_info.version, (unsigned long)(age / 1000u));
   set_state(ST_IDLE);
 }
@@ -1671,7 +1694,7 @@ static void cli_install_locked(int argc, char *argv[])
   }
   if (argc < 3) {
     if (fw_slot_app_staged_size() == 0) {
-      printf("\r\nthe slot holds no bundle; app install <app> <version> downloads one");
+      printf("\r\nno bundle in the slot; app install <app> <version> fetches one");
       return;
     }
     printf("\r\ninstalling the staged bundle");
@@ -1792,7 +1815,7 @@ static void show_locked(void)
   }
   printf("\r\npack: %s", features_get_app()->pack[0] != '\0' ? features_get_app()->pack : "none");
   if (s_run_wrong_net) {
-    printf("\r\nnetworks: this node's, %s, is not among those app.json names (app.wrongNet)", net_core_name());
+    printf("\r\nnetworks: this node's (%s) is not in app.json's (app.wrongNet)", net_core_name());
   }
   if (s_lost.err != APP_ERR_NONE) {
     printf("\r\nlost: %s, %s (app.err %u)", s_lost.goal[0] ? s_lost.goal : "the application", s_lost.why,
@@ -1816,7 +1839,7 @@ static void show_locked(void)
   printf("\r\ngoal: %s", a->set[0] != '\0' ? a->set : "none");
   if (s_failed.goal[0] != '\0' && !(s_failed_armed && bundle_mgr_busy())) {
     printf("; %s failed (error %u)%s", s_failed.goal, (unsigned)s_failed.err,
-           s_failed_nv ? ", not tried again until app.set changes" : ", tried again after a holdoff");
+           s_failed_nv && !reset_retry(a) ? ", held until app.set changes" : ", tried again later");
   } else if (s_goal_attempts > 0 && a->set[0] != '\0' && strcmp(s_goal, a->set) == 0 && strcmp(a->set, a->cur) != 0) {
     printf("; %lu attempts", (unsigned long)s_goal_attempts);
   }

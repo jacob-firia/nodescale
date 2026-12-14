@@ -865,7 +865,7 @@ static void a_refused_first_mark_with_no_copy_passes(void)
   s_refuse_stage = true;
   CHECK(bundle_mgr_trial_renaming());   // renamed, unmarked
   s_refuse_stage = false;
-  CHECK(core_log_host_seen("ERROR: Bundle: NVM3 refused the pass's mark; with no rollback copy the trial passes unmarked"));
+  CHECK(core_log_host_seen("ERROR: Bundle: NVM3 refused the pass's mark; with no copy the trial passes unmarked"));
   bundle_mgr_trial_passed(true);
   tick_for(2000);
   CHECK(!bundle_mgr_trial());
@@ -1351,7 +1351,7 @@ static bool an_install_waits_for_a_move_that_cannot_finish(int boot_no)
   CHECK(bundle_mgr_install_staged());
   run_events();
   CHECK(!vm_installs());
-  CHECK(core_log_host_seen("ERROR: Bundle: the NV records' move did not finish; no install starts until it does"));
+  CHECK(core_log_host_seen("ERROR: Bundle: the NV records' move did not finish; no install until it does"));
   CHECK(nv_stage_moving() && has(NV_KEY_APP_MIN + 7) && !bundle_mgr_trial());
   s_refuse_lo = s_refuse_hi = 0;
   int restarts = s_restarts;
@@ -1433,7 +1433,7 @@ static bool a_give_up_whose_delete_fails_leaves_the_app_no_records(int boot_no)
     bundle_mgr_vm_starts();
     bundle_mgr_app_started("demo", 0, true);   // the rollback: demo, installed
     run_events();
-    CHECK(core_log_host_seen("ERROR: Bundle: NVM3 refused the move of the trial's NV records"));
+    CHECK(core_log_host_seen("ERROR: Bundle: NVM3 refused the trial's NV records' move"));
     char moving[NV_STAGE_PACK_MAX];
     CHECK(nv_stage_moving_pack(moving) && strcmp(moving, "x") == 0 && pack_is("x"));
     char staged[NV_STAGE_PACK_MAX];
@@ -1610,6 +1610,60 @@ static void a_goal_in_its_install_is_not_shown_failed(void)
   CHECK(strstr(show(), "failed (error") == NULL);
   CHECK(s_app.sta != APP_STA_FAILED && s_app.err == APP_ERR_NONE);
 }
+
+// A reset in a goal's install, on a node with no application to return to
+// (none installed, or no rollback copy, as after a core delta), leaves
+// nothing running: the goal is installed again after the holdoff, three
+// installs in all, then stays failed until app.set changes. With an
+// application running in its place, it stays failed at once. Each install is
+// cut short by a reset, each its own boot.
+#define GOAL_HOLDOFF_MS 300000   // bundle_mgr.c's
+#define GOAL_RESET_INSTALLS 3    // bundle_mgr.c's
+static bool a_goal_cut_by_resets(int boot_no, bool app_runs)
+{
+  s_copy_pages = 0;
+  (void)snprintf(s_app.set, sizeof s_app.set, "envsensor@0.0.0-test");
+  if (app_runs) {
+    (void)snprintf(s_app.cur, sizeof s_app.cur, "meter@1.0.0");
+  }
+  boot("meter", "meter");
+  if (boot_no == 0) {
+    tick_for(1000);   // the goal finds the bundle staged and installs it
+    CHECK(s_restarts > 0 && has(NV_KEY_APP_FAILED));
+    return true;      // a reset before the installer reports
+  }
+  tick_for(1000);
+  CHECK(s_restarts == 0 && s_app.sta == APP_STA_FAILED && s_app.err == APP_ERR_TRIAL_RESET);
+  if (!app_runs && boot_no == 1) {
+    // The first retry's downloads all fail on a poor mesh: the count stands
+    // through that failure's holdoff.
+    s_staged = false;
+    s_gateway = true;
+    tick_for(GOAL_HOLDOFF_MS + 2000);
+    for (int i = 0; i < 3; i++) {
+      CHECK(s_fetch_done != NULL);
+      fetch_ends(FW_FETCH_NET);
+      tick_for(6000);
+    }
+    CHECK(s_fetch_done == NULL && s_app.sta == APP_STA_FAILED && s_app.err == APP_ERR_NET);
+    s_staged = true;
+  }
+  tick_for(GOAL_HOLDOFF_MS + 2000);
+  if (s_fetch_done != NULL) {
+    fetch_ends(FW_FETCH_OK);
+    tick_for(1000);
+  }
+  if (!app_runs && boot_no < GOAL_RESET_INSTALLS) {
+    obj_t *o = find(NV_KEY_APP_FAILED);
+    CHECK(s_restarts > 0 && o != NULL && o->data[o->len - 1] == boot_no + 1);   // installed again, counted
+    return s_restarts > 0;
+  }
+  CHECK(s_restarts == 0 && s_app.sta == APP_STA_FAILED && s_app.err == APP_ERR_TRIAL_RESET);
+  CHECK(strstr(show(), "held until app.set changes") != NULL);
+  return false;
+}
+static bool a_goal_cut_by_resets_with_no_app(int boot_no) { return a_goal_cut_by_resets(boot_no, false); }
+static bool a_goal_cut_by_a_reset_with_an_app(int boot_no) { return a_goal_cut_by_resets(boot_no, true); }
 
 static bool fetched(int i, const char *name, fw_image_target_t target)
 {
@@ -1827,13 +1881,15 @@ int main(int argc, char **argv)
       {"a goal fetches in transit, then whole", a_goal_fetches_in_transit_then_whole, NULL},
       {"a goal that did not expand is fetched whole", a_goal_that_did_not_expand_is_fetched_whole, NULL},
       {"a goal fetches the delta first", a_goal_fetches_the_delta_first, NULL},
+      {"a goal cut by resets with no application is installed again", NULL, a_goal_cut_by_resets_with_no_app},
+      {"a goal cut by a reset with an application stays failed", NULL, a_goal_cut_by_a_reset_with_an_app},
       {"AppMain never waits for the VM task's lock", appmain_never_waits_for_the_vm_tasks_lock, NULL},
   };
   int failed = 0;
   for (size_t i = 0; i < sizeof k_tests / sizeof k_tests[0]; i++) {
     memset(s_store, 0, sizeof *s_store);
     int r = 1;
-    for (int boot_no = 0; r == 1 && boot_no < 4; boot_no++) {
+    for (int boot_no = 0; r == 1 && boot_no < 6; boot_no++) {
       r = run_boot(&k_tests[i], boot_no);
     }
     if (r != 0) {

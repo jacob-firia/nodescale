@@ -606,9 +606,14 @@ names) and installed. A failure is latched against the goal:
   writing `set` empty and then the goal.
 - Before the VM restarts to install a goal, the record is written as `TRIAL_RESET`, and removed
   when the trial passes: a reset during the install or the trial is a failure the next boot
-  knows, not an install begun again forever.
+  knows, not an install begun again forever. The record counts the installs a reset cut short.
+  A reset is no fault of the bundle's, so when no application runs in its place (none was
+  installed, or there was no rollback copy to return to, as in the re-install after a core
+  update), the goal is installed again after five minutes, three installs in all; otherwise the
+  node would run nothing until someone wrote `set` again. With an application running, the goal
+  stays failed as above.
 
-`sta` is then `failed` with `err`, and the previous application runs. Between installs `sta`
+`sta` is then `failed` with `err`, and the previous application runs, if there is one. Between installs `sta`
 follows the VM: `active`, `crashed`, `stopped`, or `idle` with nothing to run. `app install` at
 the console installs outside the goal and never latches; a goal it leaves unmet is installed
 again.
