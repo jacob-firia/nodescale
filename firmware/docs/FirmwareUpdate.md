@@ -615,7 +615,7 @@ installs it (§4.6). The unicast download is always the fallback. The receiver
 ## 7. Over USB
 
 `dfu` at the USB console hands the port to a binary session (`wp2_fg25_app/usb_dfu.c`) that fills
-the slot with any of the three targets, then hands it to the same check, commit, DFU or install
+the slot with any of four targets, then hands it to the same check, commit, DFU or install
 as a mesh download would. Any host program that speaks the session below can drive it; the
 images it sends are byte-identical to the ones the gateway serves (`main-v<M>_<m>.gbl`,
 `coproc-v<M>_<m>.gbl`, `<app>-<version>.fpk`).
@@ -632,15 +632,22 @@ would still commit it) and a coprocessor image or a bundle staged.
 **The wire.** `COBS(CBOR(["cmd", [slot, args...]]) + CRC16-CCITT) + 0x00`, answered by `["ret",
 [slot, status, ...]]` with status 0 for success. The five ops are `fg_get`, `fg_init(size,
 version, target)`, `fg_chunk(offset, bytes)`, `fg_verify` and `fg_commit(version)`. `fg_init`'s
-target is `fw_image_target_t` (1 the core image, 2 the coprocessor image, 3 a bundle); absent, it
-is a core image, so a host that sends no target is still understood; a bundle's version is 0.
+target is `fw_image_target_t` (1 the core image, 2 the coprocessor image, 3 a bundle, 4 a data
+file); absent, it is a core image, so a host that sends no target is still understood; a bundle's
+version is 0. A data file (§9, such as another board's image an application sends on) carries
+its name as a fifth argument, `fg_init(size, 0, 4, name)`. It is written under a fetch's rules:
+refused while a firmware or bundle goal is under way or waiting, while a data fetch is asked for or
+running, or while anything is staged or armed, but never by the session's own hold on the slot.
+Its check is the CRC-32 alone; once checked it is READY under that name, so the application reads
+it with `nodescale._fetch` as it reads a fetched file, and `fg_commit` only ends the session. A
+fetch asked for while a session holds the slot fails at once.
 The node does not read `fg_init`'s version from the image: a host takes it from the image's file
 name, as the gateway does, so a host must not rename an image.
 `fg_get` answers the slot, the status, `fwMainCur`, `fwMainSta`, `fwMainArm`, the slot's size and the
 protocol version, then the coprocessor's version, state and error, the staged image, `app.cur`,
 `app.sta`, `app.err`, the last install's outcome and why the slot is busy, so a host follows a
 coprocessor update or a trial through short sessions after the one that started it. The banner
-(`DFUFG READY 2 wp2 chunk=240 idle=30 cap=600 targets=fg25,mg24,app`) is the last text before the
+(`DFUFG READY 2 wp2 chunk=240 idle=30 cap=600 targets=fg25,mg24,app,data`) is the last text before the
 port goes binary, and a frame delimiter follows it, so what of the banner a host has not yet read
 cannot corrupt the first reply.
 
@@ -723,7 +730,10 @@ name:
    own), before the board is touched, then sends it to the bootloader from the slot and lets the
    slot go. A read that finds the slot taken stops the update; the board waits in its
    bootloader, and the application fetches the file again.
-3. An application may still send a file on the node (in `/apps/dev`, say), checked the same way.
+3. A host may write the file into the slot over USB instead (§7, the data target), under the
+   same rules; it is then READY under its name exactly as a fetched file is, and `state()`'s sixth
+   field names it, so an application can take the file the slot already holds without a fetch.
+4. An application may still send a file on the node (in `/apps/dev`, say), checked the same way.
 
 `tools/bundle.py` refuses a `.bin` over 8 KB in an application directory, so a board's image does
 not creep back into a bundle. When the update runs is the application's: a console command, a

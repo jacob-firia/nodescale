@@ -437,14 +437,18 @@ static void tick(void *arg)
 
 bool ota_mgr_busy(void)
 {
+  return fw_slot_held() || ota_mgr_updating();
+}
+
+bool ota_mgr_updating(void)
+{
   resolve_targets();
   node_properties_t *w = features_get_node();
   fw_target_props_t self = fw_target_props(s_self, w);
   fw_target_props_t fed = fw_target_props(s_fed, w);
   mfota_asm_status_t img;
   mfota_asm_get_status(&img);
-  if (fw_fetch_active() || coproc_dfu_active() || fw_slot_check_pending() || img.in_progress || fw_slot_held() ||
-      s_local_fed > 0.0f) {
+  if (fw_fetch_active() || coproc_dfu_active() || fw_slot_check_pending() || img.in_progress || s_local_fed > 0.0f) {
     return true;
   }
   if (*self.sta == FW_OTA_ARMED || *self.sta == FW_OTA_COMMITTING || *fed.sta == FW_OTA_COMMITTING) {

@@ -962,7 +962,9 @@ const char *fw_fetch_result_name(fw_fetch_result_t result)
   return result == FW_FETCH_NET ? "transfer" : result == FW_FETCH_CRC ? "CRC" : "other";
 }
 
-bool ota_mgr_busy(void) { return s_ota_busy; }
+// As ota_mgr.c composes them: busy is the USB session's hold or an update.
+bool ota_mgr_updating(void) { return s_ota_busy; }
+bool ota_mgr_busy(void) { return fw_slot_held() || ota_mgr_updating(); }
 bool bundle_mgr_goal_pending(void) { return s_goal_pending; }
 
 // With s_reenter, the VM task releases and asks for another file while
@@ -1161,6 +1163,100 @@ static void a_staged_record_not_yet_restored_refuses_a_data_file(void)
   CHECK(!fw_slot_begin(FW_IMAGE_DATA, PAGE));
   CHECK(data_fetch_start("board-v1_2.bin") && fetch_state("staged") == DATA_FETCH_FAILED);
   CHECK(s_staged_len != 0);
+  fetch_reset();
+}
+
+// A data file the USB session wrote (the port's usb_dfu.c): written and checked under
+// the hold, then taken as READY under its name, read back as a fetched one
+// is, and displaced the same way. A fetch asked for, even one still queued,
+// keeps the session from beginning (data_fetch_fetching()); one asked for
+// during the session fails at once rather than land after it.
+static void a_data_file_over_usb_is_read_as_fetched(void)
+{
+  boot(false);
+  fetch_reset();
+  s_queue_posts = true;
+  CHECK(data_fetch_start("old.bin") && data_fetch_fetching());
+  data_fetch_release();
+  run_posts();
+  CHECK(!data_fetch_fetching() && s_fetches == 0);
+  fw_slot_hold(true);
+  CHECK(data_fetch_start("during.bin") && fetch_state("USB update session") == DATA_FETCH_FAILED);
+  CHECK(s_fetches == 0);
+  CHECK(download(FW_IMAGE_DATA, 7, true) == 7);
+  CHECK(check(FW_IMAGE_DATA, 0.0f, 7));
+  data_fetch_adopt("board-image-v0_5.bin", 7 * PAGE, crc32_update(0, SLOT, 7 * PAGE));
+  fw_slot_hold(false);
+  data_fetch_status_t st;
+  data_fetch_status(&st);
+  CHECK(st.state == DATA_FETCH_READY && strcmp(st.name, "board-image-v0_5.bin") == 0);
+  CHECK(st.size == 7 * PAGE && st.crc == crc32_update(0, SLOT, 7 * PAGE));
+  uint8_t b[16];
+  CHECK(data_fetch_read(PAGE, b, sizeof b) && memcmp(b, SLOT + PAGE, sizeof b) == 0);
+  CHECK(s_staged.image_id == 0 && fw_slot_low_pages() == 0);   // never staged
+  CHECK(download(FW_IMAGE_APP, 2, false) == 2);
+  CHECK(!data_fetch_read(0, b, sizeof b) && fetch_state("taken") == DATA_FETCH_FAILED);
+  fetch_reset();
+}
+
+// The USB session asks data_fetch_usb_refusal() with the slot already held
+// (usb_dfu.c's op_init): its own hold never refuses it, but a fetch asked for, an update under way or waiting, a
+// bundle goal or anything staged still does, and the slot refuses it while a
+// fetch holds it.
+static void a_usb_data_file_is_refused_only_by_others(void)
+{
+  boot(false);
+  fetch_reset();
+  fw_slot_hold(true);
+  CHECK(data_fetch_usb_refusal() == NULL);
+  CHECK(fw_slot_begin_held(FW_IMAGE_DATA, 7 * PAGE));
+  fw_slot_hold(false);
+
+  boot(false);
+  fetch_reset();
+  fw_slot_hold(true);
+  s_ota_busy = true;
+  const char *why = data_fetch_usb_refusal();
+  CHECK(why != NULL && strstr(why, "firmware") != NULL);
+  s_ota_busy = false;
+  s_goal_pending = true;
+  why = data_fetch_usb_refusal();
+  CHECK(why != NULL && strstr(why, "bundle") != NULL);
+  s_goal_pending = false;
+  fw_slot_hold(false);
+
+  // A fetch asked for, still queued for AppMain.
+  s_queue_posts = true;
+  CHECK(data_fetch_start("a.bin") && data_fetch_fetching());
+  fw_slot_hold(true);
+  why = data_fetch_usb_refusal();
+  CHECK(why != NULL && strstr(why, "fetched") != NULL);
+  fw_slot_hold(false);
+  data_fetch_release();
+  run_posts();
+  s_queue_posts = false;
+
+  // A fetch running, holding the slot as a download (fw_fetch_active()).
+  fetch_reset();
+  a_file_of(7 * PAGE, 3);
+  s_fetch_hold = true;
+  CHECK(data_fetch_start("b.bin") && fw_fetch_active());
+  fw_slot_hold(true);
+  CHECK(data_fetch_usb_refusal() != NULL);
+  fw_slot_hold(false);
+  fetch_reset();
+
+  // A bundle staged.
+  boot(false);
+  fetch_reset();
+  CHECK(download(FW_IMAGE_APP, 3, false) == 3);
+  CHECK(check(FW_IMAGE_APP, 0.0f, 3));
+  fw_slot_stage_record(FW_IMAGE_APP, 0.0f, 7, 3 * PAGE);
+  fw_slot_hold(true);
+  why = data_fetch_usb_refusal();
+  CHECK(why != NULL && strstr(why, "staged") != NULL);
+  fw_slot_hold(false);
+  boot(false);
   fetch_reset();
 }
 
@@ -1483,6 +1579,8 @@ int main(void)
   a_data_file_gives_way_and_is_fetched_again();
   a_new_request_never_takes_an_old_outcome();
   a_staged_record_not_yet_restored_refuses_a_data_file();
+  a_data_file_over_usb_is_read_as_fetched();
+  a_usb_data_file_is_refused_only_by_others();
   printf("test_app_area: %d checks, %d failed\n", s_checks, s_failures);
   return s_failures != 0;
 }
