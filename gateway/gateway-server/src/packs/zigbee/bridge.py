@@ -24,9 +24,16 @@ the Zigbee compose overlay) nothing listens and every call raises
 Nothing else in the gateway notices either way.
 
 The network key is in Zigbee2MQTT's configuration, which ``bridge/info``
-carries. Nothing that leaves this module carries it: ``scrub`` drops every
-secret key from whatever is passed through, and the network read is built
-field by field.
+carries, and a device's own messages can carry codes a person set or typed (a
+lock's user PINs, a keypad's code). Nothing that leaves this module carries
+them: ``scrub`` drops every key that names a secret (``is_secret_key``) from
+whatever is passed through, at any depth and for every role, and the network
+read is built field by field.
+
+The cache of device messages holds only devices Zigbee2MQTT lists: each new
+``bridge/devices`` drops every other name, a removed device's messages go when
+its removal is answered, and at most ``MAX_CACHED_NAMES`` names are kept
+between lists, so messages under names that are no device cannot grow it.
 """
 
 from __future__ import annotations
@@ -36,6 +43,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -61,9 +69,17 @@ RETRY_S = 30.0
 REQUEST_TIMEOUT_S = 10.0
 #: How long a new session waits for the retained device list.
 SETTLE_S = 2.0
-#: Keys whose values never leave the bridge, wherever they appear: the network key, the
-#: broker's password, and ``action_code``, the code a person typed on a keypad.
-SECRET_KEYS = frozenset({"network_key", "password", "action_code"})
+#: Words that make a key secret when the key holds one as a word of its own, singular or plural
+#: (``network_key``, ``passwords``, ``apiToken``, ``rfid``: a card that opens a lock).
+SECRET_WORDS = frozenset({"key", "password", "passwd", "passphrase", "secret", "token", "credential", "rfid"})
+#: Endings that make a word of a key secret, singular or plural: a code or PIN a person set or
+#: typed on a device, whatever the converter calls it (``pin_code``, ``action_code``, ``pinCode``,
+#: ``usercode``, ``pins``).
+SECRET_ENDINGS = ("code", "pin")
+#: The words of a key: snake_case, kebab-case and camelCase alike.
+_KEY_WORDS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
+#: The most device names whose messages the cache holds between two device lists.
+MAX_CACHED_NAMES = 1024
 #: The device subtopics that are commands to Zigbee2MQTT, not reports from it.
 _COMMAND_SUFFIXES = ("/set", "/get")
 
@@ -80,10 +96,24 @@ class ZigbeeRequestError(Exception):
     """Zigbee2MQTT answered a request with an error, in its own words."""
 
 
+def is_secret_key(key: Any) -> bool:
+    """Whether a key names a secret: one of its words is in ``SECRET_WORDS`` or ends in one of ``SECRET_ENDINGS``.
+
+    The test is by pattern, not by a list of names, because each Zigbee2MQTT
+    converter names its codes its own way. A harmless key that matches (a
+    firmware ``date_code``) is dropped too: no route reads one.
+    """
+    if not isinstance(key, str):
+        return False
+    words = [w.lower() for w in _KEY_WORDS.findall(key)]
+    words += [w[:-1] for w in words if w.endswith("s")]
+    return any(w in SECRET_WORDS or w.endswith(SECRET_ENDINGS) for w in words)
+
+
 def scrub(value: Any) -> Any:
-    """``value`` with every key in ``SECRET_KEYS`` removed, at any depth."""
+    """``value`` with every key that names a secret (``is_secret_key``) removed, at any depth."""
     if isinstance(value, dict):
-        return {k: scrub(v) for k, v in value.items() if k not in SECRET_KEYS}
+        return {k: scrub(v) for k, v in value.items() if not is_secret_key(k)}
     if isinstance(value, list):
         return [scrub(v) for v in value]
     return value
@@ -157,6 +187,8 @@ class ZigbeeBridge:
         self._states: dict[str, dict[str, Any]] = {}
         self._heard: dict[str, datetime] = {}
         self._availability: dict[str, str] = {}
+        # Every cached name, least recently heard first: the order ``_touch`` evicts in.
+        self._recent: dict[str, None] = {}
         self._waiters: dict[str, asyncio.Future[dict[str, Any]]] = {}
 
     @property
@@ -238,6 +270,8 @@ class ZigbeeBridge:
             raise ZigbeeRequestError(str(response.get("error") or f"Zigbee2MQTT refused {name}."))
         if name == "device/rename":
             self._move_state(payload.get("from"), payload.get("to"))
+        elif name == "device/remove":
+            self._forget(self._name_of(payload.get("id")))
         return scrub(response.get("data"))
 
     def _require_running(self) -> None:
@@ -254,12 +288,59 @@ class ZigbeeBridge:
         """Carry a renamed device's cached state to its new name."""
         if not isinstance(old, str) or not isinstance(new, str):
             return
-        if old in self._states:
-            self._states[new] = self._states.pop(old)
-        if old in self._heard:
-            self._heard[new] = self._heard.pop(old)
-        if old in self._availability:
-            self._availability[new] = self._availability.pop(old)
+        for cache in self._caches():
+            if old in cache:
+                cache[new] = cache.pop(old)
+
+    def _caches(self) -> tuple[dict[str, Any], ...]:
+        return (self._states, self._heard, self._availability, self._recent)
+
+    def _name_of(self, device: Any) -> str | None:
+        """The friendly name of the listed device whose IEEE address or name is ``device``."""
+        if not isinstance(device, str):
+            return None
+        for raw in self._devices or []:
+            if device in (raw.get("ieee_address"), raw.get("friendly_name")):
+                name = raw.get("friendly_name") or raw.get("ieee_address")
+                return name if isinstance(name, str) else None
+        return device
+
+    def _forget(self, name: str | None) -> None:
+        """Drop everything cached under ``name``."""
+        for cache in self._caches():
+            cache.pop(name, None)
+
+    def _listed(self) -> set[str]:
+        """The names the latest device list gives, by friendly name and, for an unnamed device, IEEE address."""
+        names: set[str] = set()
+        for raw in self._devices or []:
+            name = raw.get("friendly_name") or raw.get("ieee_address")
+            if isinstance(name, str):
+                names.add(name)
+        return names
+
+    def _prune(self) -> None:
+        """Drop every cached name the device list does not give: removed devices, devices that left, stray topics."""
+        listed = self._listed()
+        for cache in self._caches():
+            for name in [n for n in cache if n not in listed]:
+                del cache[name]
+
+    def _touch(self, name: str) -> None:
+        """Mark ``name`` as the latest heard and keep the cache within ``MAX_CACHED_NAMES``.
+
+        A name over the bound goes oldest first, a name the device list does
+        not give before any it does, so a flood of stray topics never pushes
+        out a quiet sensor's last report.
+        """
+        self._recent.pop(name, None)
+        self._recent[name] = None
+        if len(self._recent) <= MAX_CACHED_NAMES:
+            return
+        listed = self._listed()
+        while len(self._recent) > MAX_CACHED_NAMES:
+            victim = next((n for n in self._recent if n not in listed), next(iter(self._recent)))
+            self._forget(victim)
 
     # ── The session ──────────────────────────────────────────────────────
 
@@ -347,18 +428,22 @@ class ZigbeeBridge:
         if rest.endswith("/availability"):
             word = _state_word(_decode(payload))
             if word is not None:
-                self._availability[rest[: -len("/availability")]] = word
+                name = rest[: -len("/availability")]
+                self._availability[name] = word
+                self._touch(name)
             return
         value = _decode(payload)
         if isinstance(value, dict):
             self._states[rest] = value
             self._heard[rest] = datetime.now(UTC)
+            self._touch(rest)
 
     def _on_bridge(self, what: str, payload: bytes) -> None:
         if what == "devices":
             value = _decode(payload)
             if isinstance(value, list):
                 self._devices = [d for d in value if isinstance(d, dict)]
+                self._prune()
                 self._devices_seen.set()
         elif what == "info":
             value = _decode(payload)

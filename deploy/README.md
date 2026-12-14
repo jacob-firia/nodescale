@@ -133,10 +133,13 @@ Out of the box the gateway is set up for a bench, not a site:
   Keep `wsbrd/site-ca/` as safe as `.env`: whoever holds `ca.key` can admit any node. To use an
   authority of your own instead, put its three files in `wsbrd/config/` before installing; they
   are kept.
-- **An open broker on the loopback (Zigbee).** The Zigbee overlay's Mosquitto takes any client
-  without credentials, on 127.0.0.1 only: every process on the gateway can read the Zigbee
-  devices' messages and send Zigbee2MQTT requests, as it can reach docker-proxy. Nothing beyond
-  the gateway reaches it.
+- **No open broker (Zigbee).** The Zigbee overlay's Mosquitto listens on 127.0.0.1 only and
+  takes no anonymous client: only Zigbee2MQTT and gateway-server, each by its password in `.env`
+  (`ZIGBEE_MQTT_PASSWORD`, `ZIGBEE_MQTT_GATEWAY_PASSWORD`), and gateway-server may publish only
+  Zigbee2MQTT's requests. Without both passwords it idles rather than run open.
+  `install.sh --radio zigbee` sets a random one for each. The credentials hold while the broker
+  runs: a process that takes 127.0.0.1:1883 while it is down could pose as the broker to both
+  clients, which have no way to tell without TLS.
 
 ### HTTPS with your own certificate
 
@@ -227,7 +230,9 @@ the zigbee pack's API and console page read its devices over MQTT
 ([`packs/zigbee/README.md`](../packs/zigbee/README.md)). Add `zigbee/compose.zigbee.yml`, copy
 `deploy/zigbee/` to `zigbee/` beside compose.yml, and write the 2.4 GHz radio's file
 (`/opt/nodescale/radio/2p4ghz.conf` on an installed gateway), owned by uid 1000 since
-gateway-server rewrites it from the console:
+gateway-server rewrites it from the console, and set the broker's two passwords,
+`ZIGBEE_MQTT_PASSWORD` and `ZIGBEE_MQTT_GATEWAY_PASSWORD`, in `.env` to two random values of
+letters and digits (`openssl rand -hex 24` makes one):
 
 ```bash
 printf 'PROTOCOL=zigbee\nCHANNEL=25\n' > radio/2p4ghz.conf
@@ -243,8 +248,15 @@ Hub and pinned by digest (`THIRD-PARTY.md`), so the first start needs the networ
 overlay runs no Thread border router, so the console's switch of the 2.4 GHz radio to Thread
 needs the Thread overlay given as well.
 
-With no radio device at the configured path, the border routers and zigbee2mqtt log `no radio
-device at <path>; idle` and wait, rather than restart in a loop. A gateway with more than one radio can
+zigbee2mqtt is given the coordinator's device and no other device of the host's, so it cannot
+open the gateway's other radios. Docker looks the device up each time it starts the container:
+with no coordinator at `ZIGBEE_SERIAL_PORT`, every other service starts and zigbee2mqtt does
+not, and its restart policy does not retry. `install.sh --radio zigbee` stops before that,
+saying so. Plug the coordinator in and run `docker compose up -d` again; a USB coordinator
+unplugged while zigbee2mqtt runs needs the same.
+
+With no radio device at the configured path, the border routers log `no radio device at <path>;
+idle` and wait, rather than restart in a loop. A gateway with more than one radio can
 name each one's settings in a radio file (`radio/radio-config.sh` says how) and give the
 service its radio's name in `RADIO`.
 

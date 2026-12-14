@@ -28,7 +28,10 @@ when Zigbee2MQTT's availability check is on; null means unknown, not offline.
 
 `state` is the device's own message as Zigbee2MQTT published it, and `exposes` says what each of
 its keys means (a binary `occupancy`, a numeric `temperature` with its unit). Read `exposes`
-before saying what a value means: the keys differ from model to model.
+before saying what a value means: the keys differ from model to model. A key `exposes` names that
+is missing from `state` may be a secret the gateway never serves: a lock's PINs (`pin_code`), a
+code typed on a keypad (`action_code`), anything named a key, password, secret or token. Say it is
+not shown; never ask the person for it.
 
 `linkQuality` runs 0 to 255, higher is better. A device with a low figure whose reports go
 missing is usually helped by a mains-powered Zigbee router between it and the gateway.
@@ -40,5 +43,7 @@ missing is usually helped by a mains-powered Zigbee router between it and the ga
   radio runs before saying anything is broken.
 - **504**: Zigbee2MQTT did not answer a request in time. Try once more; do not repeat it in a loop.
 - **502**: Zigbee2MQTT refused the request; `detail` carries its own words.
+- **422** on a rename: the name cannot be a topic (`detail` says why: no `/`, `+`, `#`, control
+  characters or edge spaces, and not `bridge`). **409**: another device has that name.
 
 The network key is never served, by any route.

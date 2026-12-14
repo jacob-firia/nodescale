@@ -6,14 +6,16 @@
 #
 #   docker compose -f compose.yml -f zigbee/compose.zigbee.yml up -d
 #
-# with this folder's entrypoint.sh, configuration.yaml and mosquitto.conf copied to zigbee/
-# beside compose.yml, and the 2.4 GHz radio's file, 2p4ghz.conf in radio/ beside it, saying
-# PROTOCOL=zigbee (README.md, "Zigbee"). install.sh --radio zigbee does all of it.
+# with this folder's entrypoint.sh, mosquitto-entrypoint.sh, configuration.yaml and
+# mosquitto.conf copied to zigbee/ beside compose.yml, the 2.4 GHz radio's file, 2p4ghz.conf in
+# radio/ beside it, saying PROTOCOL=zigbee, the coordinator at ZIGBEE_SERIAL_PORT, and the
+# broker's two passwords, ZIGBEE_MQTT_PASSWORD and ZIGBEE_MQTT_GATEWAY_PASSWORD, in .env
+# (README.md, "Zigbee"). install.sh --radio zigbee does all of it.
 #
 # Zigbee is a radio protocol with no mesh of the gateway's: Zigbee devices are never nodes,
 # twins or CoAP peers. Zigbee2MQTT drives the coordinator on a serial port and publishes its
-# devices on a broker only the gateway's own processes reach, and the zigbee pack's API and
-# console page read them there.
+# devices on a loopback broker that takes only it and gateway-server, each with its own password
+# and topics (mosquitto-entrypoint.sh), and the zigbee pack's API and console page read them there.
 #
 # zigbee2mqtt runs while the 2.4 GHz radio's file says PROTOCOL=zigbee and idles, holding no
 # serial port, otherwise (entrypoint.sh). gateway-server reads the radio files (RADIO_DIR), so
@@ -38,12 +40,26 @@ services:
       options:
         tag: "{{.Name}}"
     # It listens on 127.0.0.1 only (mosquitto.conf): in the host's network namespace that is the
-    # gateway's own processes, and nothing beyond the gateway.
+    # gateway's own processes, and nothing beyond the gateway. Every process on the gateway can
+    # reach the port, so it takes no anonymous client: only zigbee2mqtt and gateway-server, by
+    # password, and gateway-server may publish only Zigbee2MQTT's requests.
     network_mode: host
     security_opt:
       - no-new-privileges:true
+    entrypoint: ["/usr/local/bin/mosquitto-entrypoint.sh"]
+    command: []
     volumes:
       - ./zigbee/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./zigbee/mosquitto-entrypoint.sh:/usr/local/bin/mosquitto-entrypoint.sh:ro
+      # The users and their topics, written at every start, kept only in memory.
+      - type: tmpfs
+        target: /mosquitto/run
+        tmpfs:
+          mode: 0o700
+    environment:
+      - ZIGBEE_MQTT_PASSWORD=${ZIGBEE_MQTT_PASSWORD:-}
+      - ZIGBEE_MQTT_GATEWAY_PASSWORD=${ZIGBEE_MQTT_GATEWAY_PASSWORD:-}
+      - ZIGBEE_BASE_TOPIC=${ZIGBEE_BASE_TOPIC:-}
 
   zigbee2mqtt:
     image: ${ZIGBEE2MQTT_IMAGE:-docker.io/koenkk/zigbee2mqtt:2.14.3@sha256:fb4a6b0f6868ad1cd6a9996479802b2420e599c3463b62bbff8c8cd9a908f43a}
@@ -58,30 +74,18 @@ services:
       - mosquitto
     security_opt:
       - no-new-privileges:true
-    # The coordinator's serial device, whichever path it has. The host's /dev is mounted
-    # read-only at /host/dev, so a device plugged in later, or a /dev/serial/by-id name, is seen,
-    # and the entrypoint opens ZIGBEE_SERIAL_PORT there. Empty file systems cover the host's pts,
-    # shm and mqueue under it, so no terminal or shared memory of the host's is reachable. The
-    # rules let it open only serial devices beyond Docker's defaults: USB ACM (166), USB serial
-    # (188) and on-board UARTs (204). A device listed under `devices:` instead, and absent,
-    # would stop Docker creating the container at all.
-    device_cgroup_rules:
-      - "c 166:* rw"
-      - "c 188:* rw"
-      - "c 204:* rw"
+    # The coordinator's serial device, and no other: each time Docker starts the container it
+    # resolves ZIGBEE_SERIAL_PORT (a /dev/serial/by-id name works) and gives it that one device
+    # as /dev/zigbee-coordinator, allowed by its numbers. No other device of the host's, the
+    # gateway's other radios included, is in the container or may be opened. With no coordinator
+    # there, this container does not start (the others do) and its restart policy does not
+    # retry: plug it in and run `docker compose up -d` again. A USB coordinator unplugged while
+    # the container runs needs a restart of it too.
+    devices:
+      - ${ZIGBEE_SERIAL_PORT:-/dev/ttyACM0}:/dev/zigbee-coordinator
     entrypoint: ["/usr/local/bin/zigbee-entrypoint.sh"]
     command: []
     volumes:
-      - type: bind
-        source: /dev
-        target: /host/dev
-        read_only: true
-      - type: tmpfs
-        target: /host/dev/pts
-      - type: tmpfs
-        target: /host/dev/shm
-      - type: tmpfs
-        target: /host/dev/mqueue
       - ./radio:/radio:ro
       # Mounted from outside the image, so start-up logic ships with the compose files.
       - ./zigbee/entrypoint.sh:/usr/local/bin/zigbee-entrypoint.sh:ro
@@ -91,12 +95,14 @@ services:
       - ./zigbee/data:/app/data
     environment:
       - RADIO=2p4ghz
-      - ZIGBEE_HOST_DEV=/host/dev
-      - ZIGBEE_SERIAL_PORT=${ZIGBEE_SERIAL_PORT:-}
+      - ZIGBEE_SERIAL_PORT=/dev/zigbee-coordinator
       - ZIGBEE_ADAPTER=${ZIGBEE_ADAPTER:-}
       - ZIGBEE_BAUD=${ZIGBEE_BAUD:-}
       - ZIGBEE_RTSCTS=${ZIGBEE_RTSCTS:-}
       - ZIGBEE_BASE_TOPIC=${ZIGBEE_BASE_TOPIC:-}
+      # Zigbee2MQTT's own overrides of its configuration: its user on the broker.
+      - ZIGBEE2MQTT_CONFIG_MQTT_USER=zigbee2mqtt
+      - ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD=${ZIGBEE_MQTT_PASSWORD:-}
       - TZ=${TZ:-UTC}
 
   gateway-server:
@@ -107,7 +113,12 @@ services:
       - ./radio:/radio
     environment:
       - RADIO_DIR=/radio
-      - ZIGBEE_MQTT_URL=mqtt://127.0.0.1:1883
+      # gateway-server's own user on the broker, which may read the base topic and publish only
+      # Zigbee2MQTT's requests. env_file hands gateway-server the whole .env, so both passwords
+      # are blanked below: it holds its own only in this URL, and never Zigbee2MQTT's.
+      - ZIGBEE_MQTT_URL=mqtt://gateway-server:${ZIGBEE_MQTT_GATEWAY_PASSWORD:-}@127.0.0.1:1883
+      - ZIGBEE_MQTT_PASSWORD=
+      - ZIGBEE_MQTT_GATEWAY_PASSWORD=
       # The overlay's pins, blanked: a pin set in .env for one of its services must not
       # recreate gateway-server.
       - MOSQUITTO_IMAGE=

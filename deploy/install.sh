@@ -29,8 +29,10 @@
 #                     overlay with a network name and a random network key of its own. A name,
 #                     key or credential already set is kept; the nodes need the same. zigbee
 #                     runs the zigbee overlay (Zigbee2MQTT and its broker, pulled from Docker
-#                     Hub) on a coordinator at ZIGBEE_SERIAL_PORT, with a radio file saying the
-#                     2.4 GHz radio runs Zigbee; Zigbee2MQTT makes the network's key itself.
+#                     Hub) on a coordinator at ZIGBEE_SERIAL_PORT, which must be there, with a
+#                     radio file saying the 2.4 GHz radio runs Zigbee and a random password of
+#                     its own for each of the broker's two users; Zigbee2MQTT makes the
+#                     network's key itself.
 #                     Without it the gateway runs the reference application's mock fleet, and a
 #                     radio set up before is left as it is. The border routers' images come from
 #                     build-images.sh --border-routers.
@@ -539,7 +541,7 @@ env_get() { sed -n "s/^$1=//p" "$R$DIR/.env" | head -n 1; }
 step_radio() {
   [ -n "$RADIO" ] || return 0
   say "the radio: $RADIO"
-  local name f
+  local name f port
   case "$RADIO" in
     wisun)
       put_file "$DIR/wsbrd/entrypoint.sh" 755 < "$HERE/wsbrd/entrypoint.sh" || ok "$DIR/wsbrd/entrypoint.sh"
@@ -576,7 +578,7 @@ step_radio() {
       ;;
     zigbee)
       put_file "$DIR/zigbee/compose.zigbee.yml" 644 < "$HERE/zigbee/compose.zigbee.yml" || ok "$DIR/zigbee/compose.zigbee.yml"
-      put_file "$DIR/zigbee/entrypoint.sh" 755 < "$HERE/zigbee/entrypoint.sh" || ok "$DIR/zigbee/entrypoint.sh"
+      for f in entrypoint.sh mosquitto-entrypoint.sh; do put_file "$DIR/zigbee/$f" 755 < "$HERE/zigbee/$f" || ok "$DIR/zigbee/$f"; done
       for f in configuration.yaml mosquitto.conf; do put_file "$DIR/zigbee/$f" 644 < "$HERE/zigbee/$f" || ok "$DIR/zigbee/$f"; done
       # Zigbee2MQTT's data holds the network key: root's alone, like the Thread storage.
       mkdir -p "$R$DIR/zigbee/data"; chmod 700 "$R$DIR/zigbee/data"
@@ -588,6 +590,15 @@ step_radio() {
       if [ -z "$R" ] && [ -n "$(find "$DIR/radio" \( ! -uid 1000 -o ! -gid 1000 \) -print -quit)" ]; then
         chown -R 1000:1000 "$DIR/radio" || fail "chown $DIR/radio"; changed "$DIR/radio owned by 1000:1000"
       fi
+      # The broker takes only Zigbee2MQTT and gateway-server, each by a password of this gateway's
+      # own; an owner's are kept.
+      [ -n "$(env_get ZIGBEE_MQTT_PASSWORD)" ] || env_set ZIGBEE_MQTT_PASSWORD "$(openssl rand -hex 24)" secret
+      [ -n "$(env_get ZIGBEE_MQTT_GATEWAY_PASSWORD)" ] || env_set ZIGBEE_MQTT_GATEWAY_PASSWORD "$(openssl rand -hex 24)" secret
+      # zigbee2mqtt is given the coordinator's device and no other, which Docker must find each
+      # time it starts the container.
+      port="$(env_get ZIGBEE_SERIAL_PORT)"
+      port="${port:-/dev/ttyACM0}"
+      [ -e "$R$port" ] || fail "no Zigbee coordinator at $port: plug it in, or set ZIGBEE_SERIAL_PORT in $DIR/.env to where it is, and run install.sh again"
       env_set COMPOSE_FILE "$ZIGBEE_FILE" || ok "COMPOSE_FILE=$ZIGBEE_FILE"
       # The radio file names the protocol; gateway-server reads it, and runs no mesh for Zigbee.
       [ -z "$(env_get BORDER_ROUTER)" ] || env_set BORDER_ROUTER ""

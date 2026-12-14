@@ -226,6 +226,61 @@ async def test_a_code_typed_on_a_keypad_is_in_no_response() -> None:
     assert "135790" not in detail.text
 
 
+#: A lock's report as Zigbee2MQTT publishes it: each user slot's status and PIN, plus the code
+#: typed at its keypad and a converter's camelCase PIN. Made-up codes, distinct so each is findable.
+LOCK_REPORT = {
+    "state": "LOCK",
+    "battery": 90,
+    "users": {"1": {"status": "enabled", "pin_code": "246813"}, "2": {"status": "enabled", "pinCode": 975310}},
+    "action": "keypad_unlock",
+    "action_code": "864213",
+}
+LOCK_CODES = ("246813", "975310", "864213", "pin_code", "pinCode", "action_code")
+
+
+@pytest.mark.parametrize("role", [Role.VIEWER, Role.OPERATOR, Role.OWNER])
+async def test_no_route_gives_any_role_a_locks_pins(role: Role) -> None:
+    """Every route's answer, for every role that may call it: no PIN or typed code, owners included,
+    as no response carries a secret. The codes reach the bridge in a device report, a request's
+    answer and the coordinator's meta, every way a value enters it."""
+    broker = FakeBroker()
+    info = broker.retained["zigbee2mqtt/bridge/info"]
+    broker.retained["zigbee2mqtt/bridge/info"] = {
+        **info,
+        "coordinator": {**info["coordinator"], "meta": {**info["coordinator"]["meta"], "install_code": "864213"}},
+    }
+    broker.answers["device/rename"] = {"status": "ok", "data": {"from": "motion_hall", "to": "lock", **LOCK_REPORT}}
+    bridge = _bridge(broker)
+    async with _client(_app(bridge, role=role)) as client:
+        await client.get("/api/v1/zigbee/devices")
+        broker.send("zigbee2mqtt/motion_hall", LOCK_REPORT)
+        await asyncio.sleep(0)
+        responses = [
+            await client.get(path)
+            for path in ("/api/v1/zigbee/devices", f"/api/v1/zigbee/devices/{IEEE}", "/api/v1/zigbee/network")
+        ]
+        detail = responses[1].json()["data"]
+        responses += [
+            await client.post(path, json=body)
+            for path, body in (
+                ("/api/v1/zigbee/permit-join", None),
+                (f"/api/v1/zigbee/devices/{IEEE}/rename", {"name": "lock"}),
+                (f"/api/v1/zigbee/devices/{IEEE}/interview", None),
+                (f"/api/v1/zigbee/devices/{IEEE}/reconfigure", None),
+                (f"/api/v1/zigbee/devices/{IEEE}/remove", {"force": True}),
+            )
+        ]
+    await bridge.close()
+
+    assert [r.status_code for r in responses[:3]] == [200, 200, 200]
+    assert {r.status_code for r in responses[3:]} == ({403} if role is Role.VIEWER else {200})
+    for response in responses:
+        for code in LOCK_CODES:
+            assert code not in response.text, (response.request.url, code)
+    assert detail["state"]["users"] == {"1": {"status": "enabled"}, "2": {"status": "enabled"}}
+    assert detail["battery"] == 90.0
+
+
 # ── Writes ───────────────────────────────────────────────────────────────
 
 
@@ -328,6 +383,58 @@ async def test_a_rename_carries_the_devices_latest_report_to_its_new_name() -> N
     assert bridge.device_state("motion_porch") == {"battery": 64}
     assert bridge.device_state("motion_hall") is None
     assert bridge.availability("motion_porch") == "online"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "hall/motion",  # a topic level of its own
+        "motion/set",  # read as a command to the device
+        "motion/availability",  # read as the device's availability
+        "lamp/2",  # read by Zigbee2MQTT as an endpoint
+        "/motion",
+        "motion+",
+        "#",
+        "bad\x00name",
+        "tab\tname",
+        "next\x85line",
+        "non\ufdd0char",
+        "bridge",
+        " motion",
+        "motion ",
+    ],
+)
+async def test_a_name_that_cannot_be_a_topic_is_422_and_never_sent(name: str) -> None:
+    broker = FakeBroker()
+    bridge = _bridge(broker)
+    async with _client(_app(bridge)) as client:
+        response = await client.post(f"/api/v1/zigbee/devices/{IEEE}/rename", json={"name": name})
+    await bridge.close()
+    assert response.status_code == 422, response.text
+    assert response.json()["type"] == "urn:problem-type:zigbee-bad-name"
+    assert broker.requests == []
+
+
+async def test_a_name_with_spaces_and_letters_beyond_ascii_is_sent() -> None:
+    broker = FakeBroker()
+    bridge = _bridge(broker)
+    async with _client(_app(bridge)) as client:
+        response = await client.post(f"/api/v1/zigbee/devices/{IEEE}/rename", json={"name": "Küche Bewegung 2"})
+    await bridge.close()
+    assert response.status_code == 200, response.text
+    assert [body["to"] for name, body in broker.requests if name == "device/rename"] == ["Küche Bewegung 2"]
+
+
+@pytest.mark.parametrize("taken", ["motion_hall", "Coordinator", "0x0011223344556601"])
+async def test_a_name_a_device_already_has_is_409_and_never_sent(taken: str) -> None:
+    broker = FakeBroker()
+    bridge = _bridge(broker)
+    async with _client(_app(bridge)) as client:
+        response = await client.post(f"/api/v1/zigbee/devices/{IEEE}/rename", json={"name": taken})
+    await bridge.close()
+    assert response.status_code == 409, response.text
+    assert response.json()["type"] == "urn:problem-type:zigbee-name-in-use"
+    assert broker.requests == []
 
 
 @pytest.mark.parametrize(
