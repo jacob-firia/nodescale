@@ -44,8 +44,12 @@ bool bundle_z_begin(const uint8_t *src, uint32_t len, const bundle_z_t *z, bundl
 bool bundle_z_begin_flat(const uint8_t *src, uint32_t len, const bundle_z_t *z, bundle_z_write_fn write,
                          const uint8_t *base, uint32_t base_len);
 
-/** Expand about @p out_bytes more of the bundle. */
+/** Expand at most @p out_bytes more of the bundle: its writes end by the
+ *  output bundle_z_out() gave before it plus @p out_bytes. */
 bundle_z_status_t bundle_z_step(uint32_t out_bytes);
+
+/** How much of the bundle the steps have made. */
+uint32_t bundle_z_out(void);
 
 /** Give the decoder's memory back; safe to call at any time. */
 void bundle_z_end(void);

@@ -63,6 +63,7 @@ static struct {
   uint32_t gbl_off;      /* bytes handed to write, a word multiple */
   uint32_t gbl_crc;
   uint32_t buf_len;
+  bool patched;          /* the image is whole: the next step ends the stream */
   bool rebuilt;
   const char *why;
 } s_c;
@@ -109,6 +110,11 @@ uint32_t core_z_stream_len(void)
 uint32_t core_z_stream_crc(void)
 {
   return s_c.stream_crc;
+}
+
+bool core_z_ending(void)
+{
+  return s_c.active && s_c.patched && !s_c.rebuilt;
 }
 
 uint32_t core_z_gbl_len(void)
@@ -159,13 +165,20 @@ static bool check_begin(const uint8_t props[LZMA_PROPS_SIZE])
   return true;
 }
 
-// Expand @p n more bytes of the stream, as the bootloader does: into a 768 B
-// buffer, until it ends on the end mark, with nothing after it.
-static bool check_feed(const uint8_t *p, size_t n)
+// Expand up to @p n more bytes of the stream, as the bootloader does: into a
+// 768 B buffer, until it ends on the end mark, with nothing after it. It stops
+// early once it has expanded @p out_cap bytes; @p used is the stream it took.
+static bool check_feed(const uint8_t *p, size_t n, size_t *used, uint32_t out_cap)
 {
+  size_t n0 = n;
+  uint32_t out0 = s_c.check_out;
   for (;;) {
+    *used = n0 - n;
     if (s_c.check_done) {
       return n == 0;
+    }
+    if (s_c.check_out - out0 >= out_cap) {
+      return true;
     }
     SizeT out = sizeof s_check_buf, in = n;
     ELzmaStatus st;
@@ -182,6 +195,7 @@ static bool check_feed(const uint8_t *p, size_t n)
       continue;
     }
     if (n == 0 && out < sizeof s_check_buf) {
+      *used = n0;
       return true;
     }
     if (in == 0 && out == 0) {
@@ -262,14 +276,15 @@ static bool stream_out(void *ctx, const uint8_t *buf, size_t len)
   s_c.stream_len += (uint32_t)len;
   s_c.stream_crc = crc32_update(s_c.stream_crc, buf, len);
   if (s_c.dry) {
-    if (!check_feed(buf, len)) {
-      s_c.why = "the stream does not expand as the bootloader expands it";
+    size_t used;
+    if (!check_feed(buf, len, &used, UINT32_MAX)) {   // with no cap it takes all of it
+      s_c.why = "the stream fails the bootloader's decoder";
       return false;
     }
     return true;
   }
   if (s_c.stream_len > s_c.expect_len) {
-    s_c.why = "the stream is longer than the dry run's";
+    s_c.why = "the stream is not the dry run's";
     return false;
   }
   return gbl_emit(buf, len);
@@ -333,13 +348,18 @@ core_z_status_t core_z_step(uint32_t bytes)
   if (!s_c.active || s_c.rebuilt) {
     return CORE_Z_FAILED;
   }
-  switch (bundle_z_step(bytes)) {
-    case BUNDLE_Z_MORE:
-      return s_c.why != NULL ? failed(s_c.why) : CORE_Z_MORE;
-    case BUNDLE_Z_FAILED:
-      return failed(s_c.why != NULL ? s_c.why : bundle_z_why());
-    case BUNDLE_Z_DONE:
-      break;
+  if (!s_c.patched) {
+    switch (bundle_z_step(bytes)) {
+      case BUNDLE_Z_MORE:
+        return s_c.why != NULL ? failed(s_c.why) : CORE_Z_MORE;
+      case BUNDLE_Z_FAILED:
+        return failed(s_c.why != NULL ? s_c.why : bundle_z_why());
+      case BUNDLE_Z_DONE:
+        break;
+    }
+    // The stream's end, its checks and the GBL's flush are a step of their own.
+    s_c.patched = true;
+    return CORE_Z_MORE;
   }
   if (!lzma_enc_finish(s_c.enc)) {
     return failed(s_c.why != NULL ? s_c.why : "the stream did not finish");
@@ -372,7 +392,7 @@ core_z_status_t core_z_step(uint32_t bytes)
 
 // ---------------------------------------------------------------- read-back
 
-core_z_status_t core_z_readback_step(const uint8_t *gbl, uint32_t bytes)
+core_z_status_t core_z_readback_step(const uint8_t *gbl, uint32_t bytes, uint32_t out)
 {
   if (!s_c.active || !s_c.rebuilt || s_c.dry) {
     return CORE_Z_FAILED;
@@ -383,7 +403,7 @@ core_z_status_t core_z_readback_step(const uint8_t *gbl, uint32_t bytes)
     uint8_t ph[8u + GBL_LZMA_PREFIX_LEN];
     prog_head(ph, s_c.stream_len);
     if (memcmp(gbl, s_c.head, s_c.d.head_len) != 0 || memcmp(gbl + s_c.d.head_len, ph, sizeof ph) != 0) {
-      return failed("the GBL's head does not read back");
+      return failed("the GBL does not read back as the image");
     }
     uint8_t props[LZMA_PROPS_SIZE];
     props[0] = gbl[s_c.d.head_len + 12u];
@@ -395,7 +415,8 @@ core_z_status_t core_z_readback_step(const uint8_t *gbl, uint32_t bytes)
   }
   // The stream lies in flash up to gbl_off, and its last bytes in s_buf.
   uint32_t in_flash = s_c.gbl_off - at;
-  while (bytes != 0 && s_c.read < s_c.stream_len) {
+  uint32_t out0 = s_c.check_out;
+  while (bytes != 0 && s_c.read < s_c.stream_len && s_c.check_out - out0 < out) {
     const uint8_t *p;
     uint32_t n;
     if (s_c.read < in_flash) {
@@ -408,11 +429,12 @@ core_z_status_t core_z_readback_step(const uint8_t *gbl, uint32_t bytes)
     if (n > bytes) {
       n = bytes;
     }
-    if (!check_feed(p, n)) {
+    size_t used;
+    if (!check_feed(p, n, &used, out - (s_c.check_out - out0))) {
       return failed("the GBL does not read back as the image");
     }
-    s_c.read += n;
-    bytes -= n;
+    s_c.read += (uint32_t)used;
+    bytes -= (uint32_t)used;
   }
   if (s_c.read < s_c.stream_len) {
     return CORE_Z_MORE;
@@ -461,14 +483,15 @@ core_z_status_t core_z_step(uint32_t bytes)
   return CORE_Z_FAILED;
 }
 
-core_z_status_t core_z_readback_step(const uint8_t *gbl, uint32_t bytes)
+core_z_status_t core_z_readback_step(const uint8_t *gbl, uint32_t bytes, uint32_t out)
 {
-  (void)gbl; (void)bytes;
+  (void)gbl; (void)bytes; (void)out;
   return CORE_Z_FAILED;
 }
 
 uint32_t core_z_stream_len(void) { return 0; }
 uint32_t core_z_stream_crc(void) { return 0; }
+bool core_z_ending(void) { return false; }
 uint32_t core_z_gbl_len(void) { return 0; }
 bool core_z_finish_gbl(void) { return false; }
 void core_z_end(void) {}

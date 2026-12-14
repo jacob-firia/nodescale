@@ -273,6 +273,13 @@ download (§4.5).
 structure and CRC-32 of its tags, the product ID, `bootloader_verifyImage()`, and at the install
 the bootloader's own parse. A bootloader that enforces signed upgrades is never sent a delta.
 
+**The slices.** Every step of the check and the commit is a few ms: 4 KB of the base
+hashed, 256 B of the image rebuilt (`bundle_z_step` decodes no more of the patch than the step
+has left to make), 512 B of the delta moved, 512 B of stream read back and at most 512 B of image
+expanded from it. A slice takes another step of the same phase only while half again its
+longest step so far still fits its 20 ms; a new phase starts a slice, and so do a page's erase,
+the stream's end and `core_z_begin`, each slower than the steps around it.
+
 **The cost.** The rebuild's memory, about 108 KB, comes from the C heap only while a delta is
 checked or committed; none of it is the VM's. The node's own LZMA makes the rebuilt GBL a few
 percent larger than the uploaded one, which the gateway's fit allows for. A debug GBL is larger
@@ -685,11 +692,12 @@ The node:
    the bundle sent whole would (never during a trial). Its first block names the bundle's size:
    a bundle with no room beneath it, or a header this core does not expand, is refused there,
    before the rest crosses the mesh, and the goal fetches the `.fpk`.
-2. Checks it on AppMain: the CRC of what arrived, then expands it in 1 KB steps of output
+2. Checks it on AppMain: the CRC of what arrived, then expands it in 512 B steps of output
    (`firmware/node/bundle_z.c`, over the LZMA SDK's decoder `LzmaDec.c`, which the port
-   supplies), each step a slice of the check like the SHA-256's, then reads the bundle back for
-   its CRC-32 against the header's. The decoder's tables and dictionary come from the C heap,
-   never MicroPython's, and are freed when it ends.
+   supplies), in the check's 20 ms slices; a step whose writes reach a page not yet erased
+   starts a slice. It then reads the bundle back for its CRC-32 against the header's. The
+   decoder's tables and dictionary come from the C heap, never MicroPython's, and are freed
+   when it ends.
 3. Stages the bundle: the staged record names target 3, the bundle's CRC and size, and keeps the
    transit file's CRC so a campaign that sent it knows the node already holds it. A record with
    no transit file keeps the 16 bytes older cores write and read, so an older core installed
@@ -721,7 +729,7 @@ directory's entries by name), their bytes concatenated, without `bundle.json`, w
 installer writes. Neither the safe hold nor the data files are in it (they are in LittleFS, which
 the core does not read); a delta carries them.
 
-The node places and checks the `.fpd` as a `.fpz`, as target 5, and patches in the same 1 KB
+The node places and checks the `.fpd` as a `.fpz`, as target 5, and patches in the same 512 B
 steps: `bundle_z.c` walks the image's ROMFS records for the base's pieces, read in place, and
 rebuilds the bundle from the slot's start, its CRC-32 checked against the header's and then its
 SHA-256 as for any bundle. A delta whose base is not the image (another bundle runs, none does, or

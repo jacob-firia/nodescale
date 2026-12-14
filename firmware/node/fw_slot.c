@@ -492,8 +492,9 @@ typedef enum {
 #endif
   CHECK_EXPAND_INIT,
   CHECK_EXPAND,
-  /* A core delta's check: the base, then the dry run. */
+  /* A core delta's check: the base, the rebuild's memory, then the dry run. */
   CHECK_CD_BASE,
+  CHECK_CD_BEGIN,
   CHECK_CD_DRY,
   /* Its commit: give up the application, move the delta to the top, erase,
    * rebuild, read back, end the GBL; then CHECK_CRC to learn the GBL's
@@ -507,9 +508,9 @@ typedef enum {
   CHECK_CD_END,
 } check_phase_t;
 
-/* A bundle in transit expands this much of its bundle per call, inside the
- * slice's time. */
-#define EXPAND_STEP_BYTES 1024u
+/* A bundle in transit expands this much of its bundle per call (about 3 ms),
+ * inside the slice's time. */
+#define EXPAND_STEP_BYTES 512u
 
 /* The bundle the last transit file expanded into, for its staged record, and
  * the transit file's end while it expands, which the slot still holds. */
@@ -539,12 +540,19 @@ static struct {
   uint32_t longest_ms;
   bool learn_crc;       /* a GBL just rebuilt: the CRC pass learns its CRC-32 */
   bool yield;           /* end this slice now: a page erased, or waiting */
+  bool fresh;           /* the slice's first step: one that erases a page waits for it */
 } s_check;
 
 #if !defined(FW_SLOT_RAW_BASE)
 /* A core delta: what its dry run found, and its commit's progress. */
-#define CD_STEP_BYTES     1024u
-#define CD_READ_BYTES     1024u   /* of stream: a run of 0xFF expands far more */
+/* Each step's work, a few ms, so a slice can stop inside its
+ * 20 ms (check_step): image bytes rebuilt, base bytes hashed, delta bytes
+ * moved, and stream bytes read back with the image bytes they may expand to. */
+#define CD_STEP_BYTES     256u
+#define CD_BASE_BYTES     4096u
+#define CD_COPY_BYTES     512u
+#define CD_READ_BYTES     512u
+#define CD_READ_OUT       512u
 #define CD_TAKE_WAIT_MS   30000u
 static struct {
   bool committing;      /* its commit runs in the check's phases */
@@ -558,6 +566,7 @@ static struct {
   uint32_t size;
   uint32_t crc;
   uint32_t page;        /* the next page to copy or erase */
+  uint32_t k;           /* the copy's offset in its page; 0 starts the next */
   uint64_t take_ms;
   sha256_ctx_t sha;     /* the base's */
   uint32_t at;
@@ -668,13 +677,13 @@ static void check_finish(fw_slot_check_result_t result, int32_t ret)
   switch (result) {
     case FW_SLOT_CHECK_ARMED:
       if (s_check.target == FW_IMAGE_APP && s_check.from != 0) {
-        app_log_info("Bundle staged in the slot (%lu B, expanded from %lu B in %lu slices, longest %lu ms)\n",
+        app_log_info("Bundle staged (%lu B, expanded from %lu B in %lu slices, longest %lu ms)\n",
                      (unsigned long)s_check.size, (unsigned long)s_check.from, (unsigned long)s_check.slices,
                      (unsigned long)s_check.longest_ms);
         break;
       }
       if (s_check.target == FW_IMAGE_APP) {
-        app_log_info("Bundle staged in the slot (%lu B)\n", (unsigned long)s_check.size);
+        app_log_info("Bundle staged (%lu B)\n", (unsigned long)s_check.size);
         break;
       }
       if (s_check.target == FW_IMAGE_DATA) {
@@ -858,24 +867,33 @@ static bool cd_check_begin(void)
   return true;
 }
 
-static bool cd_copy_page(void)
+// One step of the delta's move, its pages from the top down, CD_COPY_BYTES
+// at a time. A page's first step erases it, and starts a slice.
+static bool cd_copy_step(void)
 {
-  s_cd.page--;
+  if (s_cd.k == 0) {
+    if (!s_check.fresh) {
+      s_check.yield = true;
+      return true;
+    }
+    s_cd.page--;
+  }
   const uint8_t *map = fw_slot_mapped();
-  for (uint32_t k = 0; k < FLASH_PAGE_SIZE; k += sizeof s_check_buf) {
-    uint32_t from = s_cd.src + s_cd.page * FLASH_PAGE_SIZE + k;
-    if (from >= s_cd.src + s_cd.size) {
+  uint32_t end = s_cd.k + CD_COPY_BYTES;
+  for (; s_cd.k < end; s_cd.k += sizeof s_check_buf) {
+    uint32_t from = s_cd.src + s_cd.page * FLASH_PAGE_SIZE + s_cd.k;
+    if (s_cd.k >= FLASH_PAGE_SIZE || from >= s_cd.src + s_cd.size) {
+      s_cd.k = 0;
       break;
     }
     // The last piece ends at the delta's last word: the slot takes nothing past it.
     uint32_t n = s_cd.src + s_cd.size - from;
     n = n < sizeof s_check_buf ? (n + 3u) & ~3u : sizeof s_check_buf;
     memcpy(s_check_buf, map + from, n);   // the flash is never read and written at once
-    if (!fw_slot_write_at(s_cd.dst + s_cd.page * FLASH_PAGE_SIZE + k, s_check_buf, n)) {
+    if (!fw_slot_write_at(s_cd.dst + s_cd.page * FLASH_PAGE_SIZE + s_cd.k, s_check_buf, n)) {
       return cd_fail("the delta did not copy");
     }
   }
-  s_check.yield = true;
   return true;
 }
 
@@ -889,8 +907,8 @@ static bool cd_step(void)
   switch (s_check.phase) {
     case CHECK_CD_BASE: {
       uint32_t n = s_cd_d.stream.base_len - s_cd.at;
-      if (n > 16384u) {
-        n = 16384u;
+      if (n > CD_BASE_BYTES) {
+        n = CD_BASE_BYTES;
       }
       sha256_update(&s_cd.sha, FW_SLOT_CORE_IMAGE + s_cd.at, n);
       s_cd.at += n;
@@ -908,14 +926,23 @@ static bool cd_step(void)
       if (!refuse(s_check.version)) {
         return cd_fail("the core delta's record did not write");
       }
+      s_check.phase = CHECK_CD_BEGIN;
+      return true;
+    }
+
+    case CHECK_CD_BEGIN:
       if (!core_z_begin(map + s_cd.src, s_cd.size, &s_cd_d, FW_SLOT_CORE_IMAGE, NULL, 0, 0)) {
         return cd_fail(core_z_why());
       }
       s_check.phase = CHECK_CD_DRY;
       return true;
-    }
 
     case CHECK_CD_DRY:
+    case CHECK_CD_WRITE:
+      if (core_z_ending() && !s_check.fresh) {
+        s_check.yield = true;   // the stream's end starts a slice
+        return true;
+      }
       switch (core_z_step(CD_STEP_BYTES)) {
         case CORE_Z_MORE:
           return true;
@@ -923,6 +950,10 @@ static bool cd_step(void)
           return cd_fail(core_z_why());
         case CORE_Z_DONE:
           break;
+      }
+      if (s_check.phase == CHECK_CD_WRITE) {
+        s_check.phase = CHECK_CD_READBACK;
+        return true;
       }
       s_cd.stream_len = core_z_stream_len();
       s_cd.stream_crc = core_z_stream_crc();
@@ -939,7 +970,7 @@ static bool cd_step(void)
     case CHECK_CD_TAKE:
       if (!s_cd.took) {
         if (app_area_admit(LAYOUT_SLOT_SIZE / FLASH_PAGE_SIZE, true, false) == SLOT_DL_REFUSED) {
-          return cd_fail("the application's place could not be taken");
+          return cd_fail("the application's place was refused");
         }
         s_cd.took = true;
         s_cd.take_ms = get_system_time_ms();
@@ -958,8 +989,8 @@ static bool cd_step(void)
       return true;
 
     case CHECK_CD_COPY:
-      if (s_cd.page != 0) {
-        return cd_copy_page();
+      if (s_cd.page != 0 || s_cd.k != 0) {
+        return cd_copy_step();
       }
       s_cd.at = 0;
       s_check.crc = 0;
@@ -977,7 +1008,7 @@ static bool cd_step(void)
         return true;
       }
       if (s_check.crc != s_cd.crc) {
-        return cd_fail("the delta does not read back where it was moved");
+        return cd_fail("the moved delta does not read back");
       }
       s_cd.page = 0;
       s_check.phase = CHECK_CD_ERASE;
@@ -997,20 +1028,8 @@ static bool cd_step(void)
       s_check.phase = CHECK_CD_WRITE;
       return true;
 
-    case CHECK_CD_WRITE:
-      switch (core_z_step(CD_STEP_BYTES)) {
-        case CORE_Z_MORE:
-          return true;
-        case CORE_Z_FAILED:
-          return cd_fail(core_z_why());
-        case CORE_Z_DONE:
-          break;
-      }
-      s_check.phase = CHECK_CD_READBACK;
-      return true;
-
     case CHECK_CD_READBACK:
-      switch (core_z_readback_step(map, CD_READ_BYTES)) {
+      switch (core_z_readback_step(map, CD_READ_BYTES, CD_READ_OUT)) {
         case CORE_Z_MORE:
           return true;
         case CORE_Z_FAILED:
@@ -1140,6 +1159,7 @@ static bool cd_commit_start(float version)
   s_cd.dst = dst;
   s_cd.size = size;
   s_cd.page = dst != src ? cd_pages(size) : 0;
+  s_cd.k = 0;
   s_target = self_target();
   s_write_base = 0;
   s_image_size = dst + size;   // the GBL beneath the delta
@@ -1255,12 +1275,19 @@ bool fw_slot_committing(void)
 static void check_step(void *arg)
 {
   (void)arg;
-  uint64_t start = sl_sleeptimer_get_tick_count64();
+  uint32_t start = (uint32_t)sl_sleeptimer_get_tick_count64();
   uint32_t budget = sl_sleeptimer_ms_to_tick(CHECK_SLICE_MS);
   int32_t ret;
 
   s_check.slices++;
+  // A step's cost is about its phase's: the slice takes another step of the
+  // same phase only while half again its longest so far would still end
+  // inside the budget, and a new phase starts a slice.
+  uint32_t now = start, step_max = 0;
+  check_phase_t phase;
+  s_check.fresh = true;
   do {
+    phase = s_check.phase;
     switch (s_check.phase) {
       case CHECK_IDLE:
         return;
@@ -1398,7 +1425,14 @@ static void check_step(void *arg)
         }
         break;
 
-      case CHECK_EXPAND:
+      case CHECK_EXPAND: {
+        // A step whose writes reach a page not yet erased erases it (about
+        // 13 ms more): it starts a slice.
+        uint32_t page = (bundle_z_out() + EXPAND_STEP_BYTES - 1u) / FLASH_PAGE_SIZE;
+        if (!s_check.fresh && !(s_erased[page >> 5] & (1u << (page & 31)))) {
+          s_check.yield = true;
+          break;
+        }
         switch (bundle_z_step(EXPAND_STEP_BYTES)) {
           case BUNDLE_Z_MORE:
             break;
@@ -1421,7 +1455,9 @@ static void check_step(void *arg)
             return;
         }
         break;
+      }
       case CHECK_CD_BASE:
+      case CHECK_CD_BEGIN:
       case CHECK_CD_DRY:
       case CHECK_CD_TAKE:
       case CHECK_CD_COPY:
@@ -1442,6 +1478,7 @@ static void check_step(void *arg)
       case CHECK_EXPAND_INIT:
       case CHECK_EXPAND:
       case CHECK_CD_BASE:
+      case CHECK_CD_BEGIN:
       case CHECK_CD_DRY:
       case CHECK_CD_TAKE:
       case CHECK_CD_COPY:
@@ -1466,10 +1503,16 @@ static void check_step(void *arg)
         }
         break;
     }
-  } while (!s_check.yield && sl_sleeptimer_get_tick_count64() - start < budget);
+    s_check.fresh = false;
+    uint32_t then = now;
+    now = (uint32_t)sl_sleeptimer_get_tick_count64();
+    if (now - then > step_max) {
+      step_max = now - then;
+    }
+  } while (!s_check.yield && s_check.phase == phase && now - start + step_max + step_max / 2u <= budget);
   s_check.yield = false;
 
-  uint32_t ms = sl_sleeptimer_tick_to_ms((uint32_t)(sl_sleeptimer_get_tick_count64() - start));
+  uint32_t ms = sl_sleeptimer_tick_to_ms(now - start);
   if (ms > s_check.longest_ms) {
     s_check.longest_ms = ms;
   }

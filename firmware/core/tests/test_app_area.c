@@ -275,8 +275,12 @@ int32_t bootloader_writeStorage(uint32_t slotId, uint32_t offset, uint8_t *buffe
   return BOOTLOADER_OK;
 }
 
+// With s_erase_ticks, a slot page's erase costs that many more ticks (ms).
+static uint64_t s_ticks;
+static uint32_t s_erase_ticks;
 int32_t bootloader_eraseRawStorage(uint32_t address, size_t length)
 {
+  s_ticks += s_erase_ticks;
   CHECK(address >= LAYOUT_SLOT_BASE && address + length <= TOP && length == PAGE);
   if (s_btl_erase_fail > 0 && --s_btl_erase_fail == 0) {
     return -1;
@@ -319,14 +323,18 @@ uint64_t get_system_time_ms(void)
 
 // With s_stop_phase, a check's slice ends at the first step of that phase, so
 // a case can stop there (run_check()).
-static uint64_t s_ticks;
+// With s_tick_cost, each reading of the clock is that many ticks (ms) after
+// the last, so each step of a slice costs about that.
 static check_phase_t s_stop_phase;
+static uint32_t s_tick_cost = 1;
 uint64_t sl_sleeptimer_get_tick_count64(void)
 {
   if (s_stop_phase != CHECK_IDLE && s_check.phase == s_stop_phase) {
     s_ticks += 1000;
   }
-  return s_ticks++;
+  uint64_t t = s_ticks;
+  s_ticks += s_tick_cost;
+  return t;
 }
 
 uint32_t sl_sleeptimer_ms_to_tick(uint16_t time_ms)
@@ -1840,6 +1848,31 @@ static bool image_holds(const uint8_t *image, uint32_t len)
   return app_area_segment(0, &addr) >= len && memcmp((const void *)(uintptr_t)addr, image, len) == 0;
 }
 
+// Every slice of an expansion, a bundle in transit's or a delta's, ends
+// inside its 20 ms when each step costs 5 and a page erase 12 more: a step
+// that erases a page starts a slice, never follows another step in one.
+static void a_bundle_expand_slice_ends_inside_its_budget(void)
+{
+  boot(false);
+  install_image(s_romfs, s_romfs_len);
+  s_tick_cost = 5;
+  s_erase_ticks = 12;
+  uint32_t longest[2];
+  CHECK(transit_in(s_fpz, s_fpz_len) == FW_SLOT_CHECK_ARMED);
+  longest[0] = s_stats.longest_ms;
+  CHECK(transit_in(s_fpd, s_fpd_len) == FW_SLOT_CHECK_ARMED);
+  longest[1] = s_stats.longest_ms;
+  s_tick_cost = 1;
+  s_erase_ticks = 0;
+  CHECK(memcmp(SLOT, s_fpk, s_fpk_len) == 0);
+  for (int i = 0; i < 2; i++) {
+    CHECK(longest[i] >= 17 && longest[i] <= CHECK_SLICE_MS);
+    if (longest[i] > CHECK_SLICE_MS) {
+      printf("  %s: longest slice %lu\n", i == 0 ? "transit" : "delta", (unsigned long)longest[i]);
+    }
+  }
+}
+
 // The delta rebuilds the bundle beneath the application, from its image read
 // in place, which it never touches: staged as the bundle, as a transit file is.
 static void a_delta_rebuilds_the_bundle_from_the_image(void)
@@ -2379,6 +2412,62 @@ static void a_core_delta_that_fails_its_dry_run(void)
   }
 }
 
+// A core delta's step makes no more of the image than it asks for, though one
+// patch byte of a copy makes one image byte: so its cost is the step's.
+static uint32_t s_flat_out;
+static bool flat_out(uint32_t offset, const uint8_t *buf, size_t len)
+{
+  (void)buf;
+  s_flat_out = offset + (uint32_t)len;
+  return true;
+}
+
+static void a_core_delta_step_makes_what_it_asks(void)
+{
+  core_delta_t d;
+  CHECK(cd_header_ok(s_cd_gbd, s_cd_gbd_len, &d));
+  s_flat_out = 0;
+  CHECK(bundle_z_begin_flat(s_cd_gbd, s_cd_gbd_len, &d.stream, flat_out, s_cd_base, d.stream.base_len));
+  uint32_t steps = 0, over = 0, was = 0;
+  bundle_z_status_t r;
+  do {
+    r = bundle_z_step(256);
+    steps++;
+    // Written in whole buffers of 256: a step of at most 256 B fills one.
+    if (r == BUNDLE_Z_MORE && s_flat_out - was > 256u) {
+      over++;
+    }
+    was = s_flat_out;
+  } while (r == BUNDLE_Z_MORE && steps < 100000);
+  CHECK(r == BUNDLE_Z_DONE && s_flat_out == d.stream.size);
+  CHECK(over == 0);
+  if (over != 0) {
+    printf("  delta steps: %lu of %lu made more than 256 B each\n", (unsigned long)over, (unsigned long)steps);
+  }
+}
+
+// Every slice of a core delta's dry run and commit ends inside its 20 ms when
+// each step costs 7: it takes a step only while half again the longest so far
+// still fits, so two, never the third that would end at 21.
+static void a_core_delta_slice_ends_inside_its_budget(void)
+{
+  node_properties_t *w = cd_node(60);
+  s_tick_cost = 7;
+  bool armed = cd_armed();
+  uint32_t dry_ms = s_stats.longest_ms;
+  CHECK(armed && dry_ms != 0 && dry_ms <= CHECK_SLICE_MS);
+  w->fwMainCmt = CD_GOAL;
+  CHECK(fw_slot_commit_if_armed(CD_GOAL));
+  run_check(CHECK_IDLE, 0);
+  s_tick_cost = 1;
+  CHECK(s_bootload_sets == 1 && slot_gbl_is_the_image());
+  CHECK(s_stats.longest_ms != 0 && s_stats.longest_ms <= CHECK_SLICE_MS);
+  if (dry_ms > CHECK_SLICE_MS || s_stats.longest_ms > CHECK_SLICE_MS) {
+    printf("  slices: the dry run's longest %lu, the commit's %lu\n", (unsigned long)dry_ms,
+           (unsigned long)s_stats.longest_ms);
+  }
+}
+
 // A reset at every phase of the commit, at its first step and a slice into
 // it, and just after the end tag before the install: the next boot finds no
 // staged record, the latch set (the goal fetches the GBL), no GBL the
@@ -2790,6 +2879,7 @@ int main(int argc, char *argv[])
     CHECK(s_fpd_len > BUNDLE_Z_DELTA_HEADER_LEN && s_fpd_len < sizeof s_fpd && s_romfs_len > 64 * 1024 &&
           s_romfs_len < sizeof s_romfs);
     a_delta_rebuilds_the_bundle_from_the_image();
+    a_bundle_expand_slice_ends_inside_its_budget();
     a_delta_that_does_not_make_the_bundle();
     no_corrupt_delta_reads_past_its_base();
     s_bad_len = read_file(argv[5], s_bad, sizeof s_bad);
@@ -2814,6 +2904,8 @@ int main(int argc, char *argv[])
       a_core_delta_arms_and_commits(0, false);
       a_core_delta_arms_and_commits(60, false);
       a_core_delta_arms_and_commits(60, true);
+      a_core_delta_step_makes_what_it_asks();
+      a_core_delta_slice_ends_inside_its_budget();
       a_core_delta_larger_than_the_application();
       a_cut_core_delta_record_is_not_restored();
       a_core_delta_record_that_does_not_write();

@@ -78,6 +78,11 @@ static struct {
 
 static uint8_t s_buf[OUT_BUF] __attribute__((aligned(4)));
 
+uint32_t bundle_z_out(void)
+{
+  return s_z.out;
+}
+
 const char *bundle_z_why(void)
 {
   return s_z.why != NULL ? s_z.why : "";
@@ -364,7 +369,10 @@ bundle_z_status_t bundle_z_step(uint32_t out_bytes)
   uint32_t goal = s_z.out + out_bytes;
   uint32_t fed = 0;   // the stream's output this step: a delta's patch may make less
   while (s_z.out < s_z.size && s_z.out < goal && fed < out_bytes) {
-    uint32_t want = s_z.delta ? CALL_OUT : s_z.size - s_z.out;
+    // A patch byte makes at most one bundle byte (its varints make none), so
+    // the step asks for no more than it has left to make, and its writes end
+    // by its goal.
+    uint32_t want = goal - s_z.out;
     SizeT room = s_z.dec.dicBufSize - s_z.dec.dicPos;
     if (want > room) {
       want = (uint32_t)room;

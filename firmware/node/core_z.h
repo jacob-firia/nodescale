@@ -66,13 +66,18 @@ core_z_status_t core_z_step(uint32_t bytes);
 uint32_t core_z_stream_len(void);
 uint32_t core_z_stream_crc(void);
 
+/** Whether the next step ends the stream: the encoder's flush and the
+ *  image's checks, longer than a step of the image. */
+bool core_z_ending(void);
+
 /** The GBL's length, its end tag included: the slot's bytes once it is whole. */
 uint32_t core_z_gbl_len(void);
 
-/** After a commit's rebuild: expand about @p bytes more of the GBL as written,
- *  read from @p gbl (the slot, memory-mapped), and DONE once it has expanded
- *  to the image, ending on the end mark. */
-core_z_status_t core_z_readback_step(const uint8_t *gbl, uint32_t bytes);
+/** After a commit's rebuild: expand up to @p bytes more of the GBL as written,
+ *  read from @p gbl (the slot, memory-mapped), stopping once they have made
+ *  @p out bytes of image (a run of 0xFF expands far more than its stream),
+ *  and DONE once it has expanded to the image, ending on the end mark. */
+core_z_status_t core_z_readback_step(const uint8_t *gbl, uint32_t bytes, uint32_t out);
 
 /** After the read-back: write the GBL's last bytes and its end tag. */
 bool core_z_finish_gbl(void);
