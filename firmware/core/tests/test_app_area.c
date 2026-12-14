@@ -1729,6 +1729,157 @@ static void a_bundle_in_transit_too_big_beside_the_copy_takes_it(void)
   CHECK(!fw_slot_begin(FW_IMAGE_APP_Z, (P - before.image + 1) * PAGE));
 }
 
+// ---------------------------------------- a bundle as a delta (bundle_z.c)
+//
+// The same bundle as a delta from a base with one module changed and one
+// dropped, and that base's image as the installer lays it out, bundle.json
+// and all (host/delta_vector.py, with the gateway's bundle_delta.py).
+
+static uint8_t s_fpd[64 * 1024];
+static uint32_t s_fpd_len;
+static uint8_t s_romfs[200 * 1024];
+static uint32_t s_romfs_len;
+
+// Install @p image (its bytes, padded with 0xFF to a word) as the application's.
+static void install_image(const uint8_t *image, uint32_t len)
+{
+  uint32_t pages = pages_of(len);
+  CHECK(app_area_place(pages * PAGE, false) == APP_AREA_OK);
+  CHECK(app_area_erase(0, pages * PAGE));
+  static uint8_t buf[PAGE];
+  for (uint32_t at = 0; at < len; at += PAGE) {
+    uint32_t n = len - at < PAGE ? len - at : PAGE;
+    memset(buf, 0xFF, sizeof buf);
+    memcpy(buf, image + at, n);
+    CHECK(app_area_prog(at, buf, (n + 3u) & ~3u));
+  }
+  app_area_done();
+}
+
+static bool image_holds(const uint8_t *image, uint32_t len)
+{
+  uint32_t addr;
+  return app_area_segment(0, &addr) >= len && memcmp((const void *)(uintptr_t)addr, image, len) == 0;
+}
+
+// The delta rebuilds the bundle beneath the application, from its image read
+// in place, which it never touches: staged as the bundle, as a transit file is.
+static void a_delta_rebuilds_the_bundle_from_the_image(void)
+{
+  boot(false);
+  install_image(s_romfs, s_romfs_len);
+  CHECK(transit_in(s_fpd, s_fpd_len) == FW_SLOT_CHECK_ARMED);
+  CHECK(memcmp(SLOT, s_fpk, s_fpk_len) == 0);
+  CHECK(image_holds(s_romfs, s_romfs_len) && !s_z.active && s_z.segs == NULL);
+  uint32_t fpk_crc = crc32_update(0, s_fpk, s_fpk_len), fpd_crc = crc32_update(0, s_fpd, s_fpd_len);
+  fw_slot_stage_record(FW_IMAGE_APP_Z, 0.0f, fpd_crc, s_fpd_len);
+  CHECK(s_staged.target == FW_IMAGE_APP && s_staged.image_id == fpk_crc && s_staged.size == s_fpk_len);
+  CHECK(fw_slot_holds_staged(FW_IMAGE_APP_Z, 0.0f, fpd_crc) && fw_slot_holds_staged(FW_IMAGE_APP, 0.0f, fpk_crc));
+}
+
+// One that cannot make the bundle leaves nothing staged, says why, and leaves
+// the application as it was: an image of another bundle, none at all, a base
+// one byte off, a patch corrupted under a good CRC-32, or one that runs past
+// its base (hand-made, below). The node then fetches the bundle in transit, or whole.
+static void a_delta_that_does_not_make_the_bundle(void)
+{
+  static uint8_t bad[sizeof s_fpd];
+  static uint8_t image[sizeof s_romfs];
+  // A byte of the base's code: the module data well inside the image.
+  uint32_t code_byte = s_romfs_len / 2;
+  struct {
+    const char *why;
+    int image;          // 0 the base, 1 another bundle's, 2 none, 3 the base one byte off
+    uint32_t at;        // the delta's byte changed, or 0
+    uint8_t xor_with;
+  } cases[] = {
+    { "not the delta's base", 1, 0, 0 },
+    { "not the delta's base", 2, 0, 0 },
+    { "CRC-32", 3, 0, 0 },
+    { "", 0, BUNDLE_Z_DELTA_HEADER_LEN + 40, 0x5A },
+    { "not the delta's base", 0, 28, 0x01 },   // the header's base length
+  };
+  for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    boot(false);
+    memcpy(image, s_romfs, s_romfs_len);
+    if (cases[i].image == 3) {
+      image[code_byte] ^= 0x01;
+    }
+    if (cases[i].image == 1) {
+      install(13, false, 0xA1);
+    } else if (cases[i].image != 2) {
+      install_image(image, s_romfs_len);
+    }
+    memcpy(bad, s_fpd, s_fpd_len);
+    if (cases[i].at != 0) {
+      bad[cases[i].at] ^= cases[i].xor_with;
+    }
+    fw_slot_check_result_t r = transit_in(bad, s_fpd_len);
+    if (r != FW_SLOT_CHECK_VERIFY_FAILED || strstr(fw_slot_expand_why(), cases[i].why) == NULL) {
+      printf("  delta case %zu: result %d, why \"%s\"\n", i, (int)r, fw_slot_expand_why());
+    }
+    CHECK(r == FW_SLOT_CHECK_VERIFY_FAILED && strstr(fw_slot_expand_why(), cases[i].why) != NULL &&
+          fw_slot_expand_why()[0] != '\0');
+    CHECK(fw_slot_app_staged_size() == 0 && !fw_slot_check_pending() && !s_z.active && s_z.segs == NULL);
+    CHECK(cases[i].image == 1 ? image_is(0xA1) : cases[i].image == 2 || image_holds(image, s_romfs_len));
+    CHECK(fw_slot_begin(FW_IMAGE_APP, PAGE));   // the slot takes writers again
+  }
+}
+
+// Every seventh byte of the stream changed in turn, under a CRC-32 that
+// holds: none reads outside the base or writes outside the bundle (the
+// sanitizers watch), and none stages anything but the bundle itself (a byte
+// past what the patch needs changes nothing).
+static void no_corrupt_delta_reads_past_its_base(void)
+{
+  static uint8_t bad[sizeof s_fpd];
+  boot(false);
+  install_image(s_romfs, s_romfs_len);
+  for (uint32_t at = BUNDLE_Z_DELTA_HEADER_LEN; at < s_fpd_len; at += 7) {
+    memcpy(bad, s_fpd, s_fpd_len);
+    bad[at] ^= 0xA5;
+    fw_slot_check_result_t r = transit_in(bad, s_fpd_len);
+    CHECK(r == FW_SLOT_CHECK_VERIFY_FAILED || (r == FW_SLOT_CHECK_ARMED && memcmp(SLOT, s_fpk, s_fpk_len) == 0));
+    CHECK(!s_z.active && image_holds(s_romfs, s_romfs_len));
+  }
+}
+
+// Hand-made patches that run past what they may touch, each under a header and
+// CRC-32 that hold (host/delta_vector.py): a difference one byte past the base,
+// a move below its start, an extra past the bundle, a difference past the
+// bundle, and a number longer than 32 bits. The patcher refuses each before it
+// reads or writes outside, and the application is untouched.
+static uint8_t s_bad[16 * 1024];
+static uint32_t s_bad_len;
+
+static void a_patch_past_its_bounds_is_refused(void)
+{
+  static const char *const why[] = {
+    "past the base or the bundle", "past the base or the bundle", "past the base or the bundle",
+    "past the base or the bundle", "corrupt",
+  };
+  size_t n = 0;
+  for (uint32_t at = 0; at + 4 <= s_bad_len; n++) {
+    uint32_t len = (uint32_t)s_bad[at] | (uint32_t)s_bad[at + 1] << 8 | (uint32_t)s_bad[at + 2] << 16 |
+                   (uint32_t)s_bad[at + 3] << 24;
+    at += 4;
+    CHECK(len <= s_bad_len - at && n < sizeof why / sizeof why[0]);
+    if (len > s_bad_len - at || n >= sizeof why / sizeof why[0]) {
+      return;
+    }
+    boot(false);
+    install_image(s_romfs, s_romfs_len);
+    fw_slot_check_result_t r = transit_in(s_bad + at, len);
+    if (r != FW_SLOT_CHECK_VERIFY_FAILED || strstr(fw_slot_expand_why(), why[n]) == NULL) {
+      printf("  hand-made patch %zu: result %d, why \"%s\"\n", n, (int)r, fw_slot_expand_why());
+    }
+    CHECK(r == FW_SLOT_CHECK_VERIFY_FAILED && strstr(fw_slot_expand_why(), why[n]) != NULL);
+    CHECK(fw_slot_app_staged_size() == 0 && !s_z.active && s_z.segs == NULL && image_holds(s_romfs, s_romfs_len));
+    at += len;
+  }
+  CHECK(n == sizeof why / sizeof why[0]);
+}
+
 // A record a core before transit files wrote (no src_id) is still read: the
 // staged image it names is restored, and a commit's reset still claimed.
 static void a_record_before_transit_files_is_read(void)
@@ -1776,7 +1927,7 @@ int main(int argc, char *argv[])
   a_data_file_over_usb_is_read_as_fetched();
   a_usb_data_file_is_refused_only_by_others();
   a_record_before_transit_files_is_read();
-  if (argc == 3) {
+  if (argc >= 3) {
     s_fpk_len = read_file(argv[1], s_fpk, sizeof s_fpk);
     s_fpz_len = read_file(argv[2], s_fpz, sizeof s_fpz);
     CHECK(s_fpk_len > 64 * 1024 && s_fpz_len > BUNDLE_Z_HEADER_LEN && s_fpz_len < sizeof s_fpz);
@@ -1786,6 +1937,20 @@ int main(int argc, char *argv[])
     a_bundle_in_transit_too_big_beside_the_copy_takes_it();
   } else {
     printf("test_app_area: no bundle and transit file given; their cases skipped\n");
+  }
+  if (argc == 6) {
+    s_fpd_len = read_file(argv[3], s_fpd, sizeof s_fpd);
+    s_romfs_len = read_file(argv[4], s_romfs, sizeof s_romfs);
+    CHECK(s_fpd_len > BUNDLE_Z_DELTA_HEADER_LEN && s_fpd_len < sizeof s_fpd && s_romfs_len > 64 * 1024 &&
+          s_romfs_len < sizeof s_romfs);
+    a_delta_rebuilds_the_bundle_from_the_image();
+    a_delta_that_does_not_make_the_bundle();
+    no_corrupt_delta_reads_past_its_base();
+    s_bad_len = read_file(argv[5], s_bad, sizeof s_bad);
+    CHECK(s_bad_len > 0 && s_bad_len < sizeof s_bad);
+    a_patch_past_its_bounds_is_refused();
+  } else {
+    printf("test_app_area: no delta and base image given; their cases skipped\n");
   }
   printf("test_app_area: %d checks, %d failed\n", s_checks, s_failures);
   return s_failures != 0;

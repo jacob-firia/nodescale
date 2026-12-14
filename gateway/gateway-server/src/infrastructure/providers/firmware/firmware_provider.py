@@ -10,6 +10,7 @@ FilesystemFirmwareProvider is defined here because it performs real I/O
 """
 
 import logging
+import re
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,7 +22,14 @@ from src.core.firmware.constants import (
     BUNDLE_FILENAME_PATTERN,
     FIRMWARE_FILENAME_PATTERN,
 )
-from src.core.firmware.rules.bundle_rules import signed_form_path
+from src.core.firmware.rules.bundle_delta import (
+    DELTA_EXTENSION,
+    base_hash,
+    delta_filename,
+    delta_names,
+    make_delta,
+)
+from src.core.firmware.rules.bundle_rules import BundleError, parse_bundle_id, signed_form_path
 from src.core.firmware.rules.bundle_transit import (
     TRANSIT_EXTENSION,
     compress_bundle,
@@ -31,6 +39,15 @@ from src.core.firmware.rules.bundle_transit import (
 from src.core.firmware.rules.library_kinds import LIBRARY_KINDS
 
 log = logging.getLogger(__name__)
+
+# The bundles the library holds and the latest it held, by the hash a node
+# running one reports (bundle_delta.base_hash), so a delta can be made from it
+# after its version is deleted from the library.
+_BASES_DIR = "bases"
+_BASE_HASH = re.compile(r"^[0-9a-f]{16}$")
+# Copies kept among the bases beyond those of the files the library holds,
+# newest first, for nodes still running a build the library no longer has.
+BASES_KEPT_BEYOND_LIBRARY = 8
 
 
 class FilesystemFirmwareProvider:
@@ -67,6 +84,8 @@ class FilesystemFirmwareProvider:
         self._tftp_root = tftp_root
         self._scan_cache: dict[str, dict[str, Path]] | None = None
         self._scan_cache_time: float = 0.0
+        # Deltas found not worth sending, by file name and the bundle's hash.
+        self._not_worth: set[tuple[str, str]] = set()
 
     def _scan_firmware_files(self) -> dict[str, dict[str, Path]]:
         """Scan TFTP root for firmware files.
@@ -168,15 +187,22 @@ class FilesystemFirmwareProvider:
         ``.fpk`` (one uploaded again over it), and removed when its ``.fpk``
         is gone or compression would save too little. Best-effort: a node with
         no ``.fpz`` to fetch fetches the ``.fpk``.
+
+        Each bundle is also kept among the bases by its hash, for deltas from
+        it once a node runs it (``prepare_delta``), and a delta whose bundle is
+        gone or was uploaded again is removed.
         """
         if not self._tftp_root.exists():
             return
+        in_library: set[str] = set()
         for fpk in sorted(self._tftp_root.glob("*" + BUNDLE_FILE_EXTENSION)):
             if not BUNDLE_FILENAME_PATTERN.match(fpk.name):
                 continue
             fpz = fpk.with_name(transit_filename(fpk.name))
             try:
                 bundle = fpk.read_bytes()
+                in_library.add(base_hash(bundle) + BUNDLE_FILE_EXTENSION)
+                self._keep_base(bundle)
                 if fpz.exists():
                     if transit_names(fpz.read_bytes(), bundle):
                         continue
@@ -201,6 +227,83 @@ class FilesystemFirmwareProvider:
                     fpz.unlink(missing_ok=True)
                 except OSError as exc:
                     log.warning("Bundle in transit: %s not removed: %s", fpz.name, exc)
+        self._prune_bases("*" + BUNDLE_FILE_EXTENSION, in_library)
+        # A delta whose bundle is gone, or was uploaded again as another build.
+        for fpd in self._tftp_root.glob("*" + DELTA_EXTENSION):
+            fpk = fpd.with_name(fpd.name.rsplit(".", 2)[0] + BUNDLE_FILE_EXTENSION)
+            try:
+                base = fpd.name.rsplit(".", 2)[1]
+                if not fpk.exists() or not delta_names(fpd.read_bytes(), fpk.read_bytes(), base):
+                    fpd.unlink(missing_ok=True)
+            except OSError as exc:
+                log.warning("Bundle delta: %s not removed: %s", fpd.name, exc)
+
+    def _prune_bases(self, pattern: str, in_library: set[str]) -> None:
+        """Remove the kept copies matching ``pattern`` beyond those named in
+        ``in_library`` and the newest BASES_KEPT_BEYOND_LIBRARY others, so the
+        bases never grow without bound."""
+        bases = self._tftp_root / _BASES_DIR
+        try:
+            others = sorted(
+                (p for p in bases.glob(pattern) if p.name not in in_library),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            for old in others[BASES_KEPT_BEYOND_LIBRARY:]:
+                old.unlink(missing_ok=True)
+        except OSError as exc:
+            log.warning("Bases: not pruned: %s", exc)
+
+    def _keep_base(self, bundle: bytes) -> None:
+        """Keep a copy of ``bundle`` by its hash, for deltas from it later."""
+        bases = self._tftp_root / _BASES_DIR
+        path = bases / (base_hash(bundle) + BUNDLE_FILE_EXTENSION)
+        if path.exists():
+            return
+        bases.mkdir(exist_ok=True)
+        tmp = path.with_name(f".{path.name}.tmp")
+        tmp.write_bytes(bundle)
+        tmp.replace(path)
+
+    def prepare_delta(self, target: str, base: str) -> str | None:
+        """Write the delta to ``target`` (``<app>@<version>``) from the bundle whose hash begins ``base``.
+
+        Returns its file name, or None when there is none to send: no such
+        bundle, no copy of the base, the base is the bundle itself, or the
+        delta would not be much smaller than the bundle in transit. The node
+        then fetches the ``.fpz`` or the ``.fpk`` (bundle_delta.py).
+        """
+        parsed = parse_bundle_id(target)
+        if parsed is None or not _BASE_HASH.match(base):
+            return None
+        app, version = parsed
+        fpk = self._tftp_root / f"{app}-{version}{BUNDLE_FILE_EXTENSION}"
+        base_path = self._tftp_root / _BASES_DIR / (base + BUNDLE_FILE_EXTENSION)
+        if not fpk.exists() or not base_path.exists():
+            return None
+        bundle = fpk.read_bytes()
+        name = delta_filename(app, version, base)
+        fpd = self._tftp_root / name
+        if fpd.exists() and delta_names(fpd.read_bytes(), bundle, base):
+            return name
+        if base_hash(bundle) == base or (name, base_hash(bundle)) in self._not_worth:
+            return None
+        fpz = fpk.with_name(transit_filename(fpk.name))
+        try:
+            delta = make_delta(base_path.read_bytes(), bundle, worth=fpz.stat().st_size if fpz.exists() else None)
+        except BundleError as exc:
+            log.warning("Bundle delta: %s not made: %s", name, exc)
+            return None
+        if delta is None:
+            self._not_worth.add((name, base_hash(bundle)))
+            fpd.unlink(missing_ok=True)
+            return None
+        tmp = fpd.with_name(f".{fpd.name}.tmp")
+        tmp.write_bytes(delta)
+        tmp.chmod(0o644)
+        tmp.replace(fpd)
+        log.info("Bundle delta: %s, %d B for %d B", name, len(delta), len(bundle))
+        return name
 
     def invalidate_scan_cache(self) -> None:
         """Drop the cached directory scan so the next read re-scans the TFTP root.
@@ -233,6 +336,9 @@ class FilesystemFirmwareProvider:
         if processor == APP_PROCESSOR:
             # So does the bundle's transit file.
             path.with_name(transit_filename(path.name)).unlink(missing_ok=True)
+            # Its deltas; the bundle itself stays among the bases.
+            for fpd in path.parent.glob(path.name[: -len(BUNDLE_FILE_EXTENSION)] + "." + "?" * 16 + DELTA_EXTENSION):
+                fpd.unlink(missing_ok=True)
         # Invalidate the scan cache so the deletion is reflected immediately.
         self.invalidate_scan_cache()
         return True

@@ -3,12 +3,14 @@
 
 /* bundle_z — a bundle in transit (core/ota/bundle.h, FPZ1) expanded into the
  * bundle, step by step, for the slot's check (fw_slot.c) to run in slices on
- * AppMain.
+ * AppMain: a compressed bundle (method 1), or a delta (method 2), whose patch
+ * rebuilds the bundle from the application's image, read in place.
  *
  * The decoder is the LZMA SDK's (LzmaDec.c), which the port supplies. Its
  * dictionary and probabilities come from the C heap, never the VM's, at
  * bundle_z_begin(), and go back at bundle_z_end(): at most 64 KB and 16 KB,
- * held only while a bundle expands. The output goes to @p write in
+ * and for a delta the base's table (512 B), held only while a bundle
+ * expands. The output goes to @p write in
  * word multiples at word offsets, the last piece padded with 0xFF, as the
  * slot takes it.
  */
@@ -30,9 +32,12 @@ typedef enum {
 } bundle_z_status_t;
 
 /** Begin expanding the transit file of @p len bytes at @p src (the slot,
- *  memory-mapped), whose header @p z describes. False, with bundle_z_why(),
- *  when the heap has no room for its decoder. */
-bool bundle_z_begin(const uint8_t *src, uint32_t len, const bundle_z_t *z, bundle_z_write_fn write);
+ *  memory-mapped), whose header @p z describes; a delta patches from the
+ *  application's ROMFS image of @p image_len bytes at @p image (NULL for
+ *  none). False, with bundle_z_why(), when the heap has no room for the
+ *  decoder, or a delta's base is not that image's. */
+bool bundle_z_begin(const uint8_t *src, uint32_t len, const bundle_z_t *z, bundle_z_write_fn write,
+                    const uint8_t *image, uint32_t image_len);
 
 /** Expand about @p out_bytes more of the bundle. */
 bundle_z_status_t bundle_z_step(uint32_t out_bytes);

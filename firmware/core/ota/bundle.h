@@ -81,6 +81,7 @@ extern "C" {
 #define BUNDLE_EXT          "fpk"      /* <app>-<version>.fpk: the bundle as built */
 #define BUNDLE_SIGNED_EXT   "sfpk"     /* <app>-<version>.sfpk: the form a gateway signed */
 #define BUNDLE_Z_EXT        "fpz"      /* <app>-<version>.fpz: the bundle in transit, below */
+#define BUNDLE_DELTA_EXT    "fpd"      /* <app>-<version>.<hash>.fpd: the bundle as a delta, below */
 #define BUNDLE_HEADER_MAX   4096       /* 64 paths of 47 characters, and the rest */
 #define BUNDLE_MAX_FILES    64
 #define BUNDLE_APP_MAX      24         /* with the NUL */
@@ -161,10 +162,40 @@ const char *bundle_err_name(bundle_err_t err);
  * The bounds are the node's memory: the dictionary and the decoder's
  * probabilities (6 KB to 16 KB as lc + lp goes 0 to 3) are allocated only
  * while a bundle expands, from the C heap.
+ *
+ * A bundle as a delta: <app>-<version>.<base>.fpd, where <base> is the first
+ * 16 hex digits of the SHA-256 of the bundle the node runs (app.hash). It is
+ * a transit file of method 2, whose stream expands to a patch that rebuilds
+ * the bundle from what the node holds of that bundle: the files of the
+ * application's image (app_area.h), in the image's order (each directory's
+ * entries by name), their bytes concatenated, without bundle.json, the
+ * installer's own. Its header is longer:
+ *
+ *   0   "FPZ1"
+ *   4   method: 2, a delta
+ *   5   to 19, as above
+ *   20  the base: the first 8 bytes of its bundle's SHA-256
+ *   28  the base's length, 32-bit little-endian
+ *   32  the stream
+ *
+ * The patch is records until the bundle is whole, each:
+ *
+ *   varint d, then d bytes, each added (mod 256) to the base's byte at the
+ *              base offset, which moves on by d
+ *   varint e, then e bytes of the bundle as they are
+ *   varint z, the base offset's move: z / 2, negative when z is odd
+ *
+ * a varint being 7 bits a byte, least significant first, the top bit set on
+ * all but the last. The bundle's CRC-32 is checked as it is made, and then
+ * its SHA-256 as for any bundle, so a base that is not the one the delta was
+ * made from never installs.
  */
 #define BUNDLE_Z_MAGIC      "FPZ1"
 #define BUNDLE_Z_HEADER_LEN 20
+#define BUNDLE_Z_DELTA_HEADER_LEN 32
 #define BUNDLE_Z_LZMA       1
+#define BUNDLE_Z_DELTA      2
+#define BUNDLE_Z_BASE_ID_LEN 8
 #define BUNDLE_Z_DICT_MIN   4096
 #define BUNDLE_Z_DICT_MAX   65536
 #define BUNDLE_Z_LCLP_MAX   3
@@ -175,11 +206,15 @@ typedef struct {
   uint32_t dict;       /* the dictionary's size */
   uint32_t size;       /* the bundle's */
   uint32_t crc;        /* the bundle's CRC-32 */
+  uint8_t base_id[BUNDLE_Z_BASE_ID_LEN];   /* a delta's base; else zero */
+  uint32_t base_len;   /* a delta's base's length; else 0 */
+  uint32_t header_len; /* where the stream starts */
 } bundle_z_t;
 
 /** Parse a transit header, @p len bytes from the file's start. False when
  *  they are not one this node can expand: another magic or method, bounds
- *  past the ones above, or a bundle too short to be one. */
+ *  past the ones above, a header longer than @p len, or a bundle too short
+ *  to be one. */
 bool bundle_z_parse(const uint8_t *head, uint32_t len, bundle_z_t *out);
 
 #ifdef __cplusplus

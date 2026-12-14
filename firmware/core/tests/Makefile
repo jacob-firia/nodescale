@@ -202,9 +202,10 @@ endif
 .PHONY: all test clean
 all: test
 
-test: $(TESTS) $(BUILD)/envsensor-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz
+test: $(TESTS) $(BUILD)/envsensor-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz $(BUILD)/bulk-0.0.0-test.fpd
 	@set -e; for t in $(filter-out $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_bundle_mgr $(BUILD)/test_gbl_verify $(BUILD)/test_utc_sync $(BUILD)/test_app_area,$(TESTS)); do ./$$t; done
-	@./$(BUILD)/test_app_area $(BUILD)/bulk-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz
+	@./$(BUILD)/test_app_area $(BUILD)/bulk-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz \
+	    $(BUILD)/bulk-0.0.0-test.fpd $(BUILD)/bulk-0.0.0-base.romfs $(BUILD)/bulk-0.0.0-bad.fpds
 	@./$(BUILD)/test_bundle $(BUILD)/envsensor-0.0.0-test.fpk $(SHARED)/bundle/vectors
 	@./$(BUILD)/test_bundle_secure $(BUILD)/envsensor-0.0.0-test.fpk $(SHARED)/bundle/vectors
 	@./$(BUILD)/test_bundle_mgr $(BUILD)/envsensor-0.0.0-test.fpk
@@ -480,6 +481,12 @@ $(BUILD)/bulk-0.0.0-test.fpk: host/test_app.py ../../python/tools/bundle.py | $(
 $(BUILD)/bulk-0.0.0-test.fpz: $(BUILD)/bulk-0.0.0-test.fpk host/transit_vector.py \
                               ../../../gateway/gateway-server/src/core/firmware/rules/bundle_transit.py
 	python3 host/transit_vector.py $< $@
+
+# A delta to it from a base one module changed and one dropped, as the gateway
+# writes it, and that base's image as the installer lays it out.
+$(BUILD)/bulk-0.0.0-test.fpd: $(BUILD)/bulk-0.0.0-test.fpk host/delta_vector.py \
+                                 ../../../gateway/gateway-server/src/core/firmware/rules/bundle_delta.py
+	python3 host/delta_vector.py $< $@ $(BUILD)/bulk-0.0.0-base.romfs $(BUILD)/bulk-0.0.0-bad.fpds
 
 # A dev build's signature check (bundle_sig.c) with no site key stored
 # (host/site_key_host.c): every bundle is accepted.

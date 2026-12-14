@@ -310,6 +310,18 @@ class TestUploadedAgain:
         assert (tmp_path / "envsensor-0.3.0.fpk").read_bytes() == newer
         assert not (tmp_path / "envsensor-0.3.0.fpz").exists()
 
+    @pytest.mark.asyncio
+    async def test_the_deltas_to_the_old_build_go(self, tmp_path):
+        from src.testing.bundles import make_bundle
+
+        await TestSignedForm._upload(tmp_path, make_bundle("envsensor", "0.3.0"), None)
+        (tmp_path / "envsensor-0.3.0.0123456789abcdef.fpd").write_bytes(b"to the old build")
+        (tmp_path / "envsensor-0.4.0.0123456789abcdef.fpd").write_bytes(b"another version's")
+        newer = make_bundle("envsensor", "0.3.0", files={"main.py": b"import nodescale\nnodescale.sys.ready()\n# 2\n"})
+        await TestSignedForm._upload(tmp_path, newer, None, overwrite=True)
+        assert not (tmp_path / "envsensor-0.3.0.0123456789abcdef.fpd").exists()
+        assert (tmp_path / "envsensor-0.4.0.0123456789abcdef.fpd").exists()
+
 
 def _board_image(size: int = 64) -> bytes:
     """An image of the probe kind: BRD1, then anything."""

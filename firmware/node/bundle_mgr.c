@@ -425,28 +425,38 @@ static fw_fetch_result_t s_fetch_result;   // fetch_done()'s, while the lock was
 
 // The bundle is fetched in the first form the gateway serves: signed,
 // <app>-<version>.sfpk, which a gateway with a site key writes (bundle.h); then
-// in transit, .fpz; then whole, .fpk, when the gateway has no .fpz or the one it
-// sent did not stage: not found, refused by the slot (no room at the top for
-// it), or one that failed its CRC-32 or did not expand. A transfer that failed
-// is tried again as it was. The bundle that runs is the same in every form.
+// as a delta from the bundle that runs, <app>-<version>.<hash>.fpd; then in
+// transit, .fpz; then whole, .fpk. An unsigned form is followed by the next
+// when the gateway has none or the one it sent did not stage (not found,
+// refused by the slot, a CRC-32 that failed, a delta whose base is not the
+// application's image, a stream that did not expand), at once, in the same
+// attempt, and from then on until the goal changes. A transfer that failed is
+// tried again as it was. The bundle that runs is the same in every form.
 typedef enum {
   FETCH_SIGNED,
+  FETCH_DELTA,
   FETCH_TRANSIT,
   FETCH_WHOLE,
 } fetch_form_t;
 
 static fetch_form_t s_fetch_form;          // the form the download running asks for
-static char s_whole_for[APP_ID_CHARS];     // "<app>@<version>" to fetch whole: its transit file failed
+static char s_fallback_for[APP_ID_CHARS];  // "<app>@<version>" whose unsigned fetch starts at s_fallback
+static fetch_form_t s_fallback;
 
 static void fetch_done(fw_fetch_result_t result);
 
 static bool fetch_form(fetch_form_t form)
 {
-  static const char *const ext[] = { BUNDLE_SIGNED_EXT, BUNDLE_Z_EXT, BUNDLE_EXT };
+  static const char *const ext[] = { BUNDLE_SIGNED_EXT, BUNDLE_DELTA_EXT, BUNDLE_Z_EXT, BUNDLE_EXT };
   char name[TFTP_GET_FILENAME_MAX];
-  if (snprintf(name, sizeof name, "%s-%s.%s", s_info.app, s_info.version, ext[form]) >= (int)sizeof name ||
-      !fw_fetch_start_file(form == FETCH_TRANSIT ? FW_IMAGE_APP_Z : FW_IMAGE_APP, name, 0.0f, &s_fetch_gateway,
-                           fetch_done)) {
+  const char *app = s_info.app;
+  const char *version = s_info.version;
+  int n = form == FETCH_DELTA
+              ? snprintf(name, sizeof name, "%s-%s.%s.%s", app, version, features_get_app()->hash, ext[form])
+              : snprintf(name, sizeof name, "%s-%s.%s", app, version, ext[form]);
+  bool z = form == FETCH_DELTA || form == FETCH_TRANSIT;
+  if (n >= (int)sizeof name ||
+      !fw_fetch_start_file(z ? FW_IMAGE_APP_Z : FW_IMAGE_APP, name, 0.0f, &s_fetch_gateway, fetch_done)) {
     return false;
   }
   s_fetch_form = form;
@@ -454,8 +464,9 @@ static bool fetch_form(fetch_form_t form)
   return true;
 }
 
-// The gateway has no signed form (it holds no site key), or the transit file
-// did not serve: ask for the bundle unsigned, in transit unless that failed.
+// The gateway has no signed form (it holds no site key), or an unsigned form
+// did not serve: ask for the bundle unsigned, from the form that is next. A
+// node running no bundle (no app.hash) has no base for a delta.
 static void fetch_unsigned(void *arg)
 {
   (void)arg;
@@ -464,22 +475,29 @@ static void fetch_unsigned(void *arg)
   }
   char id[APP_ID_CHARS];
   (void)snprintf(id, sizeof id, "%s@%s", s_info.app, s_info.version);
-  if (s_state == ST_FETCHING && !fetch_form(strcmp(id, s_whole_for) == 0 ? FETCH_WHOLE : FETCH_TRANSIT)) {
+  fetch_form_t form = strcmp(id, s_fallback_for) == 0          ? s_fallback
+                      : strlen(features_get_app()->hash) == 16 ? FETCH_DELTA
+                                                               : FETCH_TRANSIT;
+  if (s_state == ST_FETCHING && !fetch_form(form)) {
     fail(APP_ERR_NET, "the download did not start");
   }
   unlock();
 }
 
-// A transit file that did not serve: fetch the bundle whole at once, in the
-// same attempt.
-static bool fetch_whole_instead(fw_fetch_result_t result)
+// A delta or transit file that did not serve: fetch the next form at once,
+// in the same attempt.
+static bool fetch_next_instead(fw_fetch_result_t result)
 {
-  if (s_fetch_form != FETCH_TRANSIT || result == FW_FETCH_NET) {
+  if (s_fetch_form == FETCH_SIGNED || s_fetch_form == FETCH_WHOLE || result == FW_FETCH_NET) {
     return false;
   }
-  (void)snprintf(s_whole_for, sizeof s_whole_for, "%s@%s", s_info.app, s_info.version);
-  app_log_info("Bundle: %s in transit %s; fetching it whole\n", s_whole_for,
-               result == FW_FETCH_NOT_FOUND ? "is not on the gateway" : fw_fetch_result_name(result));
+  static const char *const what[] = { "", "as a delta", "in transit", "" };
+  static const char *const next[] = { "", "in transit", "whole", "" };
+  (void)snprintf(s_fallback_for, sizeof s_fallback_for, "%s@%s", s_info.app, s_info.version);
+  s_fallback = (fetch_form_t)(s_fetch_form + 1);
+  app_log_info("Bundle: %s %s %s; fetching it %s\n", s_fallback_for, what[s_fetch_form],
+               result == FW_FETCH_NOT_FOUND ? "is not on the gateway" : fw_fetch_result_name(result),
+               next[s_fetch_form]);
   if (!post_event_handler(fetch_unsigned, NULL)) {
     post_event_handler_delayed(fetch_unsigned, NULL, 10);
   }
@@ -503,7 +521,7 @@ static void fetch_done_locked(fw_fetch_result_t result)
     }
     return;
   }
-  if (result != FW_FETCH_OK && fetch_whole_instead(result)) {
+  if (result != FW_FETCH_OK && fetch_next_instead(result)) {
     return;
   }
   if (result != FW_FETCH_OK) {

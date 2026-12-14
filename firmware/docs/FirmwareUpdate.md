@@ -346,8 +346,9 @@ so it arrives the way they do and survives a reboot staged; an armed core image 
 staging an image displaces it (§5).
 
 1. **Into the slot**: the unicast download (`core/ota/fw_fetch.c`) of `<app>-<version>.sfpk`, or,
-   when the gateway has no signed form (§4.2), of `<app>-<version>.fpz`, the bundle in transit
-   (§4.7), then `<app>-<version>.fpk`, from the gateway (the goal in `app.set`, or
+   when the gateway has no signed form (§4.2), of `<app>-<version>.<hash>.fpd`, the bundle as a
+   delta from the one that runs, then `<app>-<version>.fpz`, the bundle in transit (§4.7), then
+   `<app>-<version>.fpk`, from the gateway (the goal in `app.set`, or
    `app install <app> <version>`); ahead of time, a multicast campaign the node is enrolled in
    (§4.6); or over USB (§7). A goal naming the bundle the slot already holds skips the download.
 2. **Check**, on AppMain (`firmware/node/bundle_mgr.c`): the CRC as for any image, then the header
@@ -454,7 +455,8 @@ pack's records are deleted and its own values committed. A rollback finds the ol
 untouched; one to a bundle of another pack takes over the NV records as an install does, so the
 pack's sets start from their defaults and the gateway sends its targets again.
 
-Bundles are whole; there is no differential format.
+What installs is always a whole bundle, named by its SHA-256; it travels whole, compressed or as a
+delta from the bundle that runs (§4.7).
 
 ### 4.4 From the gateway
 
@@ -484,9 +486,9 @@ NUL-terminated buffer, so `set` persists in NV with no length beside it.
 | `fsFmt` | RO | times the file system was formatted on this node (`NV_KEY_FS_FORMATS`): one that did not mount, a core update that took its room, `fs format`; making a blank one is not counted |
 
 `bundle_mgr.c` drives `set` once a second while no install runs: a goal that is not `cur` is
-fetched as in §4.3 (in transit, §4.7, when the gateway has no signed form), after any firmware
-goal (§1), then checked (the bundle must be the app and version the goal names) and installed.
-A failure is latched against the goal:
+fetched as in §4.3 (as a delta, then in transit, §4.7, when the gateway has no signed form),
+after any firmware goal (§1), then checked (the bundle must be the app and version the goal
+names) and installed. A failure is latched against the goal:
 
 - One a download again may cure (no answer, a stall, a busy slot) is tried three times, 5 s
   apart, then reported failed and tried again after five minutes. One the gateway does not have
@@ -598,6 +600,38 @@ A goal whose `.fpz` the gateway does not have, or whose `.fpz` did not stage (a 
 a CRC that is not the header's, no heap for the dictionary), is fetched as the `.fpk` at once, in
 the same attempt, and as the `.fpk` from then on until the goal changes. A transfer that failed
 is tried again as the `.fpz`. Over USB (§7) a bundle goes whole.
+
+**As a delta.** A node running a bundle fetches the next one first (after a signed form, §4.2) as
+`<app>-<version>.<hash>.fpd`, where `<hash>` is `app.hash`: the new bundle as a patch from the one
+it runs. The application's image already holds that bundle's code, so the patch carries only what
+changed: for an application's point releases, typically a few percent of the bundle, against
+about half for the `.fpz`. The format is `bundle.h`, "A bundle as a delta": a
+transit file of method 2, whose header adds the base (the first 8 bytes of its bundle's SHA-256
+and its length) and whose LZMA stream expands to a sequential patch, records of bytes added to
+the base's, bytes as they are, and a move of the base offset. The gateway writes it
+(`gateway/gateway-server/src/core/firmware/rules/bundle_delta.py`, bsdiff's matching) when it
+sets the goal, from its copy of the node's bundle, and only when it is under half the `.fpz`.
+It keeps a copy of every bundle its library has held, by hash, in its TFTP root's `bases/`, so a
+version deleted from the library is still a base for the nodes that run it; deleting a bundle
+deletes its deltas. A
+delta rebuilds the bundle as uploaded, so a gateway that signs bundles serves the signed form,
+which crosses whole.
+
+The base is what the image holds of the bundle: the image's files in the image's order (each
+directory's entries by name), their bytes concatenated, without `bundle.json`, which the
+installer writes. Neither the safe hold nor the data files are in it (they are in LittleFS, which
+the core does not read); a delta carries them.
+
+The node places and checks the `.fpd` as a `.fpz`, as target 5, and patches in the same 1 KB
+steps: `bundle_z.c` walks the image's ROMFS records for the base's pieces, read in place, and
+rebuilds the bundle from the slot's start, its CRC-32 checked against the header's and then its
+SHA-256 as for any bundle. A delta whose base is not the image (another bundle runs, none does, or
+its length is not the header's), or whose bundle's CRC-32 fails, does not stage, and the goal
+fetches the `.fpz` at once, in the same attempt, then the `.fpk` as above. One the gateway does
+not have (no copy of that base, or not worth sending) costs one request. The base's table (512 B)
+comes from the C heap beside the decoder's, while the patch runs. The patcher and the walk add
+about 1.4 KB to the core.
+A delta fetched, patched, installed and run on a node is a board test, as a bundle in transit is.
 
 A multicast campaign sends the `.fpz` as target 5, with the bundle's tag, only when every node it
 enrolls runs a core that expands it (core 1.7 on); one older core in the campaign means the

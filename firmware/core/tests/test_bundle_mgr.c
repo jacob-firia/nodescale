@@ -1677,6 +1677,66 @@ static void a_goal_that_did_not_expand_is_fetched_whole(void)
   s_staged = true;
 }
 
+static const char *last_fetch(void)
+{
+  return s_fetches > 0 ? s_fetch_name[s_fetches - 1] : "";
+}
+
+// With a bundle running (app.hash) and no signed form on the gateway, a goal
+// fetches the delta from it first, <app>-<version>.<hash>.fpd: one the gateway
+// has not is fetched in transit at once, and one in transit that did not stage
+// whole, each in the same attempt and from then on for that goal. A new goal
+// starts from the delta again.
+static void a_goal_fetches_the_delta_first(void)
+{
+  boot("meter", "meter");
+  s_staged = false;
+  s_gateway = true;
+  s_fetches = 0;
+  (void)snprintf(s_app.hash, sizeof s_app.hash, "0123456789abcdef");
+  (void)snprintf(s_app.set, sizeof s_app.set, "envsensor@0.0.2-test");
+  tick_for(1000);
+  CHECK(fetched(0, "envsensor-0.0.2-test.sfpk", FW_IMAGE_APP));
+  fetch_ends(FW_FETCH_NOT_FOUND);
+  run_events();
+  CHECK(fetched(1, "envsensor-0.0.2-test.0123456789abcdef.fpd", FW_IMAGE_APP_Z));
+  fetch_ends(FW_FETCH_NET);   // a transfer that failed: tried again, the delta after the signed form
+  tick_for(6000);
+  CHECK(fetched(2, "envsensor-0.0.2-test.sfpk", FW_IMAGE_APP));
+  fetch_ends(FW_FETCH_NOT_FOUND);
+  run_events();
+  CHECK(fetched(3, "envsensor-0.0.2-test.0123456789abcdef.fpd", FW_IMAGE_APP_Z));
+  fetch_ends(FW_FETCH_NOT_FOUND);   // the gateway has no delta from this bundle
+  run_events();
+  CHECK(fetched(4, "envsensor-0.0.2-test.fpz", FW_IMAGE_APP_Z));
+  fetch_ends(FW_FETCH_VERIFY);   // did not expand
+  run_events();
+  CHECK(fetched(5, "envsensor-0.0.2-test.fpk", FW_IMAGE_APP));
+  fetch_ends(FW_FETCH_NET);
+  tick_for(6000);
+  CHECK(fetched(6, "envsensor-0.0.2-test.sfpk", FW_IMAGE_APP));
+  fetch_ends(FW_FETCH_NOT_FOUND);
+  run_events();
+  CHECK(fetched(7, "envsensor-0.0.2-test.fpk", FW_IMAGE_APP));
+  fetch_ends(FW_FETCH_NET);
+  // A delta that did not make the bundle (its base was not the image) is
+  // fetched in transit for a new goal, from the delta first again.
+  s_fetches = 0;
+  (void)snprintf(s_app.set, sizeof s_app.set, "envsensor@0.0.3-test");
+  tick_for(400000);
+  CHECK(strcmp(last_fetch(), "envsensor-0.0.3-test.sfpk") == 0);
+  fetch_ends(FW_FETCH_NOT_FOUND);
+  run_events();
+  CHECK(strcmp(last_fetch(), "envsensor-0.0.3-test.0123456789abcdef.fpd") == 0);
+  fetch_ends(FW_FETCH_VERIFY);
+  run_events();
+  CHECK(strcmp(last_fetch(), "envsensor-0.0.3-test.fpz") == 0);
+  fetch_ends(FW_FETCH_NET);
+  s_gateway = false;
+  s_staged = true;
+  s_app.hash[0] = '\0';
+}
+
 // While the VM task holds bundle_mgr's lock (a call of its moving NV records,
 // say), AppMain never waits for it: the tick skips its second, the console
 // answers busy, and a handler the VM task posted runs again once the lock is
@@ -1766,6 +1826,7 @@ int main(int argc, char **argv)
       {"a goal in its install is not shown failed", a_goal_in_its_install_is_not_shown_failed, NULL},
       {"a goal fetches in transit, then whole", a_goal_fetches_in_transit_then_whole, NULL},
       {"a goal that did not expand is fetched whole", a_goal_that_did_not_expand_is_fetched_whole, NULL},
+      {"a goal fetches the delta first", a_goal_fetches_the_delta_first, NULL},
       {"AppMain never waits for the VM task's lock", appmain_never_waits_for_the_vm_tasks_lock, NULL},
   };
   int failed = 0;

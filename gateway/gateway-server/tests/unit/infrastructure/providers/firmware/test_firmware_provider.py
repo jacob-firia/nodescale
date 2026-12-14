@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from src.core.firmware.rules.bundle_delta import base_hash, expand_delta, make_delta
 from src.core.firmware.rules.bundle_transit import expand_transit
 from src.core.firmware.use_cases.firmware_provider import InMemoryFirmwareProvider
 import src.infrastructure.providers.firmware.firmware_provider as provider_module
@@ -367,7 +368,8 @@ class TestTransitFiles:
         provider.sync_transit()
 
         assert provider.delete_firmware("app", "envsensor@0.3.0")
-        assert list(tmp_path.iterdir()) == []
+        # Only its copy among the bases stays, for deltas from it.
+        assert [p.name for p in tmp_path.iterdir()] == ["bases"]
 
     def test_no_tftp_root_is_no_error(self) -> None:
         FilesystemFirmwareProvider(tftp_root=Path("/nonexistent/directory/path")).sync_transit()
@@ -388,3 +390,106 @@ class TestTransitFiles:
         provider.sync_transit()
 
         assert not (tmp_path / "envsensor-0.3.0.fpz").exists()
+
+
+@pytest.mark.unit
+class TestDeltas:
+    """Bundles kept by hash, and the delta to a bundle from the one a node runs."""
+
+    @staticmethod
+    def _library(tmp_path: Path) -> tuple[FilesystemFirmwareProvider, bytes, bytes]:
+        from tests.unit.core.firmware.rules.test_bundle_delta import app_files, build_bundle
+
+        old, new = build_bundle(app_files(), "1.0.0"), build_bundle(app_files(edit=3), "1.0.1")
+        (tmp_path / "envsensor-1.0.0.fpk").write_bytes(old)
+        (tmp_path / "envsensor-1.0.1.fpk").write_bytes(new)
+        provider = FilesystemFirmwareProvider(tftp_root=tmp_path)
+        provider.sync_transit()
+        return provider, old, new
+
+    def test_each_bundle_is_kept_by_its_hash(self, tmp_path: Path) -> None:
+        _, old, new = self._library(tmp_path)
+        assert (tmp_path / "bases" / f"{base_hash(old)}.fpk").read_bytes() == old
+        assert (tmp_path / "bases" / f"{base_hash(new)}.fpk").read_bytes() == new
+
+    def test_the_bases_are_capped_but_keep_the_librarys(self, tmp_path: Path) -> None:
+        import os
+
+        from src.infrastructure.providers.firmware.firmware_provider import BASES_KEPT_BEYOND_LIBRARY
+
+        _, old, new = self._library(tmp_path)
+        bases = tmp_path / "bases"
+        # Copies of builds the library no longer holds, oldest first.
+        for i in range(BASES_KEPT_BEYOND_LIBRARY + 3):
+            gone = bases / f"{i:016x}.fpk"
+            gone.write_bytes(b"a build no longer in the library")
+            os.utime(gone, (1_000_000 + i, 1_000_000 + i))
+        FilesystemFirmwareProvider(tftp_root=tmp_path).sync_transit()
+        kept = {p.name for p in bases.glob("*.fpk")}
+        assert {f"{base_hash(old)}.fpk", f"{base_hash(new)}.fpk"} <= kept
+        assert len(kept) == 2 + BASES_KEPT_BEYOND_LIBRARY
+        assert f"{0:016x}.fpk" not in kept  # the oldest went first
+        assert f"{BASES_KEPT_BEYOND_LIBRARY + 2:016x}.fpk" in kept
+
+    def test_the_delta_from_a_nodes_bundle_is_written(self, tmp_path: Path) -> None:
+        provider, old, new = self._library(tmp_path)
+        name = provider.prepare_delta("envsensor@1.0.1", base_hash(old))
+
+        assert name == f"envsensor-1.0.1.{base_hash(old)}.fpd"
+        fpd = tmp_path / name
+        assert expand_delta(fpd.read_bytes(), old) == new
+        assert fpd.stat().st_mode & 0o777 == 0o644
+        assert len(fpd.read_bytes()) < len((tmp_path / "envsensor-1.0.1.fpz").read_bytes()) // 2
+        # Asked again, the same file, not made again.
+        mtime = fpd.stat().st_mtime_ns
+        assert provider.prepare_delta("envsensor@1.0.1", base_hash(old)) == name
+        assert fpd.stat().st_mtime_ns == mtime
+
+    def test_no_delta_without_a_copy_of_the_base_or_to_itself(self, tmp_path: Path) -> None:
+        provider, _, new = self._library(tmp_path)
+        assert provider.prepare_delta("envsensor@1.0.1", "0123456789abcdef") is None
+        assert provider.prepare_delta("envsensor@1.0.1", base_hash(new)) is None
+        assert provider.prepare_delta("envsensor@9.9.9", base_hash(new)) is None
+        assert provider.prepare_delta("envsensor@1.0.1", "../../etc/passwd") is None
+        assert not list(tmp_path.glob("*.fpd"))
+
+    def test_a_deleted_version_stays_a_base(self, tmp_path: Path) -> None:
+        provider, old, new = self._library(tmp_path)
+        assert provider.delete_firmware("app", "envsensor@1.0.0")
+        name = provider.prepare_delta("envsensor@1.0.1", base_hash(old))
+        assert name is not None and expand_delta((tmp_path / name).read_bytes(), old) == new
+
+    def test_deleting_a_bundle_removes_its_deltas(self, tmp_path: Path) -> None:
+        provider, old, _ = self._library(tmp_path)
+        name = provider.prepare_delta("envsensor@1.0.1", base_hash(old))
+        assert name is not None
+        (tmp_path / "envsensor-1.0.1.1.fpk").write_bytes(b"another version's")
+        (tmp_path / f"envsensor-1.0.1.1.{base_hash(old)}.fpd").write_bytes(b"another version's")
+        assert provider.delete_firmware("app", "envsensor@1.0.1")
+        assert not (tmp_path / name).exists()
+        assert (tmp_path / f"envsensor-1.0.1.1.{base_hash(old)}.fpd").exists()
+
+    def test_a_bundle_uploaded_again_drops_its_old_deltas(self, tmp_path: Path) -> None:
+        from tests.unit.core.firmware.rules.test_bundle_delta import app_files, build_bundle
+
+        provider, old, _ = self._library(tmp_path)
+        name = provider.prepare_delta("envsensor@1.0.1", base_hash(old))
+        assert name is not None
+        rebuilt = build_bundle(app_files(edit=5), "1.0.1")
+        (tmp_path / "envsensor-1.0.1.fpk").write_bytes(rebuilt)
+        provider.sync_transit()
+        assert not (tmp_path / name).exists()
+        assert provider.prepare_delta("envsensor@1.0.1", base_hash(old)) == name
+        assert expand_delta((tmp_path / name).read_bytes(), old) == rebuilt
+
+    def test_a_delta_from_another_base_under_its_name_is_made_again(self, tmp_path: Path) -> None:
+        from tests.unit.core.firmware.rules.test_bundle_delta import app_files, build_bundle
+
+        provider, old, new = self._library(tmp_path)
+        other = build_bundle(app_files(edit=1), "0.9.0")
+        name = f"envsensor-1.0.1.{base_hash(old)}.fpd"
+        wrong = make_delta(other, new)
+        assert wrong is not None
+        (tmp_path / name).write_bytes(wrong)
+        assert provider.prepare_delta("envsensor@1.0.1", base_hash(old)) == name
+        assert expand_delta((tmp_path / name).read_bytes(), old) == new

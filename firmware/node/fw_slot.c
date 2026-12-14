@@ -372,9 +372,9 @@ bool fw_slot_write_at(uint32_t offset, const uint8_t *buf, size_t len)
   // is refused there rather than after the whole download.
   if (s_target == FW_IMAGE_APP_Z && offset == 0) {
     bundle_z_t z;
-    if (len < BUNDLE_Z_HEADER_LEN || !bundle_z_parse(buf, s_image_size, &z) || z.size > s_write_base) {
+    if (!bundle_z_parse(buf, len < s_image_size ? len : s_image_size, &z) || z.size > s_write_base) {
       core_log(APP_LOG_LEVEL_WARNING, "Slot: a bundle in transit refused at its first block (%lu B to %lu B of room)\n",
-               (unsigned long)(len < BUNDLE_Z_HEADER_LEN ? 0u : z.size), (unsigned long)s_write_base);
+               (unsigned long)z.size, (unsigned long)s_write_base);
       report(s_target, 0, FW_OTA_ERROR, FW_OTA_ERR_WRITE);
       return false;
     }
@@ -710,12 +710,16 @@ static void check_step(void *arg)
         {
           const uint8_t *src = fw_slot_mapped();
           bundle_z_t z;
+          // A delta's base: the application's image, read in place.
+          uint32_t image_addr = 0;
+          uint32_t image_len = app_area_segment(0, &image_addr);
           s_expand.why = NULL;
           if (src == NULL || !bundle_z_parse(src + s_write_base, s_check.size, &z)) {
             s_expand.why = "not a bundle in transit this core expands";
           } else if (z.size > s_write_base) {
             s_expand.why = "no room for the bundle below it";
-          } else if (!bundle_z_begin(src + s_write_base, s_check.size, &z, fw_slot_write_at)) {
+          } else if (!bundle_z_begin(src + s_write_base, s_check.size, &z, fw_slot_write_at,
+                                     image_len != 0 ? (const uint8_t *)(uintptr_t)image_addr : NULL, image_len)) {
             s_expand.why = bundle_z_why();
           }
           if (s_expand.why != NULL) {
