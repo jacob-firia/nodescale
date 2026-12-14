@@ -303,7 +303,7 @@ who opens a change answers for all of it.
 | `gateway/apps/` | The agent host |
 | `gateway/mesh-condition/` | The mesh condition tool |
 | `shared/` | The data model shared by the firmware and the gateway software: feature sets, properties, keys |
-| `packs/` | Packs this repository carries, starting with the reference application's, whose console is `packs/demo/web/` |
+| `packs/` | Packs this repository carries: the reference application's, whose console is `packs/demo/web/`, and Zigbee (`packs/zigbee/`) |
 | `deploy/` | The gateway software's container images, its installer and its Compose services |
 | `docs/` | The architecture, adding a property, the site key (`docs/site-key.md`), release signing (`docs/release-signing.md`), connecting an AI assistant (`docs/agents/`), reporting to a receiver of your own (`docs/connector/`), and the logo (`docs/assets/logo/`) |
 | `agent-plugin/` | The Claude Code plugin for a gateway's agent endpoint |

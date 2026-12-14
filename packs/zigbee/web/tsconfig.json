@@ -1,0 +1,22 @@
+{
+  "extends": "../../../gateway/tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "jsx": "react-jsx",
+    // node for openapi-ts.config.ts, which reads the committed snapshot.
+    "types": ["vite/client", "@testing-library/jest-dom/vitest", "node"],
+    // The platform's relaxations (packages/core/web-platform/tsconfig.json):
+    // this package compiles @iot/web-platform from source.
+    "exactOptionalPropertyTypes": false,
+    "noPropertyAccessFromIndexSignature": false,
+    "verbatimModuleSyntax": false
+  },
+  // The platform's mutation-meta declaration: its sources compiled here read
+  // meta.successMessage and friends, which the declaration types.
+  "include": [
+    "src/**/*",
+    "*.ts",
+    "../../../gateway/packages/core/web-platform/src/tanstack-query.d.ts"
+  ],
+  "exclude": ["node_modules", "dist", "vitest.config.ts"]
+}

@@ -67,7 +67,7 @@ class TestInstalledCatalogs:
         installed(_entry("reference", REFERENCE, FRAMEWORK_DISTRIBUTION))
         assert product_ids() == ("demo",)
         assert product_distribution("demo") == FRAMEWORK_DISTRIBUTION
-        assert [p.id for p in product_packs("demo")] == ["demo"]
+        assert [p.id for p in product_packs("demo")] == ["demo", "zigbee"]
 
     def test_a_product_catalog_comes_before_the_frameworks(self, installed) -> None:
         marker = object()

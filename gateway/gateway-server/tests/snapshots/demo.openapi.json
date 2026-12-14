@@ -2854,6 +2854,22 @@
         "title": "ApiResponse[PeopleResponse]",
         "type": "object"
       },
+      "ApiResponse_PermitJoinResponse_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PermitJoinResponse"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "ApiResponse[PermitJoinResponse]",
+        "type": "object"
+      },
       "ApiResponse_PersonRemovedResponse_": {
         "properties": {
           "data": {
@@ -3355,6 +3371,70 @@
           "meta"
         ],
         "title": "ApiResponse[WsbrdDevStateResponse]",
+        "type": "object"
+      },
+      "ApiResponse_ZigbeeActionResult_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ZigbeeActionResult"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "ApiResponse[ZigbeeActionResult]",
+        "type": "object"
+      },
+      "ApiResponse_ZigbeeDeviceDetail_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ZigbeeDeviceDetail"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "ApiResponse[ZigbeeDeviceDetail]",
+        "type": "object"
+      },
+      "ApiResponse_ZigbeeDeviceList_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ZigbeeDeviceList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "ApiResponse[ZigbeeDeviceList]",
+        "type": "object"
+      },
+      "ApiResponse_ZigbeeNetwork_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ZigbeeNetwork"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "ApiResponse[ZigbeeNetwork]",
         "type": "object"
       },
       "ApiResponse_list_AuditEventResponse__": {
@@ -16193,6 +16273,26 @@
         "title": "PeopleResponse",
         "type": "object"
       },
+      "PermitJoinResponse": {
+        "description": "The network is open for joining until ``ends_at``.",
+        "properties": {
+          "endsAt": {
+            "format": "date-time",
+            "title": "Endsat",
+            "type": "string"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "endsAt",
+          "seconds"
+        ],
+        "title": "PermitJoinResponse",
+        "type": "object"
+      },
       "Person": {
         "description": "One person who can sign in to this gateway.",
         "properties": {
@@ -17554,6 +17654,36 @@
           }
         },
         "title": "RefreshAdvancedValuesRequest",
+        "type": "object"
+      },
+      "RemoveRequest": {
+        "description": "How to remove a device.",
+        "properties": {
+          "force": {
+            "default": false,
+            "description": "Remove it from Zigbee2MQTT without asking it to leave: for a device that is dead or gone. It stays joined to the network until it is reset",
+            "title": "Force",
+            "type": "boolean"
+          }
+        },
+        "title": "RemoveRequest",
+        "type": "object"
+      },
+      "RenameRequest": {
+        "description": "A device's new name.",
+        "properties": {
+          "name": {
+            "description": "Its new friendly name",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "RenameRequest",
         "type": "object"
       },
       "ResponseMeta": {
@@ -21877,6 +22007,532 @@
           "storedName"
         ],
         "title": "WsbrdDevStateResponse",
+        "type": "object"
+      },
+      "ZigbeeActionResult": {
+        "description": "What a device action did.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "ZigbeeActionResult",
+        "type": "object"
+      },
+      "ZigbeeDevice": {
+        "description": "One paired device, as Zigbee2MQTT lists it, with what its latest report says.",
+        "properties": {
+          "availability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "online or offline, when Zigbee2MQTT's availability check is on; null otherwise",
+            "title": "Availability"
+          },
+          "battery": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Battery percentage from its latest report",
+            "title": "Battery"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Zigbee2MQTT's description of the model",
+            "title": "Description"
+          },
+          "disabled": {
+            "default": false,
+            "description": "Whether it is disabled in Zigbee2MQTT",
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "friendlyName": {
+            "description": "Its name in Zigbee2MQTT, and its MQTT topic",
+            "title": "Friendlyname",
+            "type": "string"
+          },
+          "ieeeAddress": {
+            "description": "The device's IEEE address, 0x followed by 16 hex digits",
+            "title": "Ieeeaddress",
+            "type": "string"
+          },
+          "interviewState": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Zigbee2MQTT's interview state, such as SUCCESSFUL",
+            "title": "Interviewstate"
+          },
+          "lastSeen": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was last heard: Zigbee2MQTT's last_seen when it reports one, else when the gateway last had a report from it; null when neither is known",
+            "title": "Lastseen"
+          },
+          "linkQuality": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Link quality (0 to 255) from its latest report",
+            "title": "Linkquality"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model Zigbee2MQTT recognised it as",
+            "title": "Model"
+          },
+          "powerSource": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Battery, Mains (single phase), ...",
+            "title": "Powersource"
+          },
+          "supported": {
+            "description": "Whether Zigbee2MQTT has a definition for the model",
+            "title": "Supported",
+            "type": "boolean"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Router or EndDevice",
+            "title": "Type"
+          },
+          "vendor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its vendor, as Zigbee2MQTT names it",
+            "title": "Vendor"
+          }
+        },
+        "required": [
+          "availability",
+          "battery",
+          "description",
+          "disabled",
+          "friendlyName",
+          "ieeeAddress",
+          "interviewState",
+          "lastSeen",
+          "linkQuality",
+          "model",
+          "powerSource",
+          "supported",
+          "type",
+          "vendor"
+        ],
+        "title": "ZigbeeDevice",
+        "type": "object"
+      },
+      "ZigbeeDeviceDetail": {
+        "description": "One device, with its latest state and its features as Zigbee2MQTT gives them.",
+        "properties": {
+          "availability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "online or offline, when Zigbee2MQTT's availability check is on; null otherwise",
+            "title": "Availability"
+          },
+          "battery": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Battery percentage from its latest report",
+            "title": "Battery"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Zigbee2MQTT's description of the model",
+            "title": "Description"
+          },
+          "disabled": {
+            "default": false,
+            "description": "Whether it is disabled in Zigbee2MQTT",
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "exposes": {
+            "description": "Its features, as Zigbee2MQTT exposes them",
+            "items": {},
+            "title": "Exposes",
+            "type": "array"
+          },
+          "friendlyName": {
+            "description": "Its name in Zigbee2MQTT, and its MQTT topic",
+            "title": "Friendlyname",
+            "type": "string"
+          },
+          "ieeeAddress": {
+            "description": "The device's IEEE address, 0x followed by 16 hex digits",
+            "title": "Ieeeaddress",
+            "type": "string"
+          },
+          "interviewState": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Zigbee2MQTT's interview state, such as SUCCESSFUL",
+            "title": "Interviewstate"
+          },
+          "lastSeen": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was last heard: Zigbee2MQTT's last_seen when it reports one, else when the gateway last had a report from it; null when neither is known",
+            "title": "Lastseen"
+          },
+          "linkQuality": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Link quality (0 to 255) from its latest report",
+            "title": "Linkquality"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model Zigbee2MQTT recognised it as",
+            "title": "Model"
+          },
+          "powerSource": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Battery, Mains (single phase), ...",
+            "title": "Powersource"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its latest state message, raw; null until it reports while the gateway listens",
+            "title": "State"
+          },
+          "supported": {
+            "description": "Whether Zigbee2MQTT has a definition for the model",
+            "title": "Supported",
+            "type": "boolean"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Router or EndDevice",
+            "title": "Type"
+          },
+          "vendor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its vendor, as Zigbee2MQTT names it",
+            "title": "Vendor"
+          }
+        },
+        "required": [
+          "availability",
+          "battery",
+          "description",
+          "disabled",
+          "exposes",
+          "friendlyName",
+          "ieeeAddress",
+          "interviewState",
+          "lastSeen",
+          "linkQuality",
+          "model",
+          "powerSource",
+          "state",
+          "supported",
+          "type",
+          "vendor"
+        ],
+        "title": "ZigbeeDeviceDetail",
+        "type": "object"
+      },
+      "ZigbeeDeviceList": {
+        "description": "Every paired device; the coordinator is the network's, not listed.",
+        "properties": {
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/ZigbeeDevice"
+            },
+            "title": "Devices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "devices"
+        ],
+        "title": "ZigbeeDeviceList",
+        "type": "object"
+      },
+      "ZigbeeNetwork": {
+        "description": "The Zigbee network and the Zigbee2MQTT running it. Never the network key.",
+        "properties": {
+          "channel": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Zigbee2MQTT's commit",
+            "title": "Commit"
+          },
+          "coordinatorFirmware": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The coordinator's firmware revision",
+            "title": "Coordinatorfirmware"
+          },
+          "coordinatorIeeeAddress": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The coordinator's IEEE address; hidden from a viewer",
+            "title": "Coordinatorieeeaddress"
+          },
+          "coordinatorMeta": {
+            "additionalProperties": true,
+            "description": "Everything Zigbee2MQTT reports of the coordinator's firmware",
+            "title": "Coordinatormeta",
+            "type": "object"
+          },
+          "coordinatorType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The coordinator's stack, as Zigbee2MQTT names it",
+            "title": "Coordinatortype"
+          },
+          "extendedPanId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extendedpanid"
+          },
+          "online": {
+            "description": "Whether Zigbee2MQTT says it is online (bridge/state)",
+            "title": "Online",
+            "type": "boolean"
+          },
+          "panId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Panid"
+          },
+          "permitJoin": {
+            "default": false,
+            "description": "Whether the network is open for joining",
+            "title": "Permitjoin",
+            "type": "boolean"
+          },
+          "permitJoinEndsAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When joining closes, while it is open",
+            "title": "Permitjoinendsat"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Zigbee2MQTT's version",
+            "title": "Version"
+          }
+        },
+        "required": [
+          "channel",
+          "commit",
+          "coordinatorFirmware",
+          "coordinatorIeeeAddress",
+          "coordinatorMeta",
+          "coordinatorType",
+          "extendedPanId",
+          "online",
+          "panId",
+          "permitJoin",
+          "permitJoinEndsAt",
+          "version"
+        ],
+        "title": "ZigbeeNetwork",
         "type": "object"
       }
     }
@@ -31022,6 +31678,330 @@
           "Users"
         ],
         "x-min-role": "owner"
+      }
+    },
+    "/api/v1/zigbee/devices": {
+      "get": {
+        "description": "Every paired device, with its latest battery, link quality, last seen and availability.",
+        "operationId": "list_zigbee_devices_api_v1_zigbee_devices_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ZigbeeDeviceList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Zigbee Devices",
+        "tags": [
+          "Zigbee"
+        ],
+        "x-min-role": "viewer"
+      }
+    },
+    "/api/v1/zigbee/devices/{ieee}": {
+      "get": {
+        "description": "One device: its latest state as Zigbee2MQTT published it, and its exposes.",
+        "operationId": "get_zigbee_device_api_v1_zigbee_devices__ieee__get",
+        "parameters": [
+          {
+            "description": "The device's IEEE address",
+            "in": "path",
+            "name": "ieee",
+            "required": true,
+            "schema": {
+              "description": "The device's IEEE address",
+              "pattern": "^0x[0-9a-fA-F]{16}$",
+              "title": "Ieee",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ZigbeeDeviceDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Zigbee Device",
+        "tags": [
+          "Zigbee"
+        ],
+        "x-min-role": "viewer"
+      }
+    },
+    "/api/v1/zigbee/devices/{ieee}/interview": {
+      "post": {
+        "description": "Interview the device again: what it is and what it offers.",
+        "operationId": "interview_zigbee_device_api_v1_zigbee_devices__ieee__interview_post",
+        "parameters": [
+          {
+            "description": "The device's IEEE address",
+            "in": "path",
+            "name": "ieee",
+            "required": true,
+            "schema": {
+              "description": "The device's IEEE address",
+              "pattern": "^0x[0-9a-fA-F]{16}$",
+              "title": "Ieee",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ZigbeeActionResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Interview Zigbee Device",
+        "tags": [
+          "Zigbee"
+        ],
+        "x-min-role": "operator"
+      }
+    },
+    "/api/v1/zigbee/devices/{ieee}/reconfigure": {
+      "post": {
+        "description": "Run the device's configuration again: its bindings and reporting.",
+        "operationId": "reconfigure_zigbee_device_api_v1_zigbee_devices__ieee__reconfigure_post",
+        "parameters": [
+          {
+            "description": "The device's IEEE address",
+            "in": "path",
+            "name": "ieee",
+            "required": true,
+            "schema": {
+              "description": "The device's IEEE address",
+              "pattern": "^0x[0-9a-fA-F]{16}$",
+              "title": "Ieee",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ZigbeeActionResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reconfigure Zigbee Device",
+        "tags": [
+          "Zigbee"
+        ],
+        "x-min-role": "operator"
+      }
+    },
+    "/api/v1/zigbee/devices/{ieee}/remove": {
+      "post": {
+        "description": "Remove the device; ``force`` for one that is dead or gone.",
+        "operationId": "remove_zigbee_device_api_v1_zigbee_devices__ieee__remove_post",
+        "parameters": [
+          {
+            "description": "The device's IEEE address",
+            "in": "path",
+            "name": "ieee",
+            "required": true,
+            "schema": {
+              "description": "The device's IEEE address",
+              "pattern": "^0x[0-9a-fA-F]{16}$",
+              "title": "Ieee",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ZigbeeActionResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Zigbee Device",
+        "tags": [
+          "Zigbee"
+        ],
+        "x-min-role": "operator"
+      }
+    },
+    "/api/v1/zigbee/devices/{ieee}/rename": {
+      "post": {
+        "description": "Give the device a new friendly name (and so a new MQTT topic).",
+        "operationId": "rename_zigbee_device_api_v1_zigbee_devices__ieee__rename_post",
+        "parameters": [
+          {
+            "description": "The device's IEEE address",
+            "in": "path",
+            "name": "ieee",
+            "required": true,
+            "schema": {
+              "description": "The device's IEEE address",
+              "pattern": "^0x[0-9a-fA-F]{16}$",
+              "title": "Ieee",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ZigbeeActionResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename Zigbee Device",
+        "tags": [
+          "Zigbee"
+        ],
+        "x-min-role": "operator"
+      }
+    },
+    "/api/v1/zigbee/network": {
+      "get": {
+        "description": "The channel, PAN ID, coordinator and Zigbee2MQTT. Never the network key.\n\nA viewer is not given the coordinator's IEEE address: it is the\ngateway's own radio, a hardware address of the host.",
+        "operationId": "get_zigbee_network_api_v1_zigbee_network_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ZigbeeNetwork_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Zigbee Network",
+        "tags": [
+          "Zigbee"
+        ],
+        "x-min-role": "viewer"
+      }
+    },
+    "/api/v1/zigbee/permit-join": {
+      "post": {
+        "description": "Open the network for joining for 120 s.",
+        "operationId": "permit_zigbee_join_api_v1_zigbee_permit_join_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PermitJoinResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Permit Zigbee Join",
+        "tags": [
+          "Zigbee"
+        ],
+        "x-min-role": "operator"
       }
     }
   }

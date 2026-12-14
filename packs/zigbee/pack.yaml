@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# yaml-language-server: $schema=../../firmware/python/sdk/src/nodescale_sdk/pack.schema.json
+# The Zigbee pack: Zigbee on the gateway's 2.4 GHz radio, through Zigbee2MQTT.
+# Zigbee devices are never nodes: the pack adds a radio protocol with no
+# platform mesh, the /api/v1/zigbee routes over Zigbee2MQTT's MQTT bridge API,
+# and the listener that keeps each device's latest report. Its gateway code is
+# src/packs/zigbee in the gateway server, composed by src/composition/demo.py.
+# Its console page is web/, beside this file, which the reference console
+# composes (src/app/register-packs.ts).
+apiVersion: nodescale/v1alpha2
+kind: Pack
+metadata:
+  name: zigbee
+  title: Zigbee
+spec:
+  owner: NodeScale
+  gateway:
+    package: gateway/gateway-server/src/packs/zigbee
+    registration: src.packs.zigbee.registration:zigbee_registration
+  web:
+    package: packs/zigbee/web
+    export: zigbeeWebPack
+  agent:
+    path: packs/zigbee/agent

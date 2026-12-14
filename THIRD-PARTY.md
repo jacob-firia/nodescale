@@ -35,3 +35,13 @@ The firmware projects also keep the files they are built from: each project's `.
 the vendor toolchain. The vendor SDK, and the files the toolchain generates from it, are not in
 this repository: the firmware build fetches and generates them, and
 `scripts/release/check_silabs_files.py` fails if one is committed.
+
+The Zigbee overlay (`deploy/zigbee/compose.zigbee.yml`) runs two programs that are not in this
+repository and not built into NodeScale's images: each runs as its project's own container image,
+pulled from Docker Hub and pinned by digest, and NodeScale talks to it only over MQTT on the
+gateway's loopback. Nothing of either is vendored, linked or copied here.
+
+| Component | Image | Source | Licence |
+|---|---|---|---|
+| Zigbee2MQTT | `koenkk/zigbee2mqtt` | [github.com/Koenkk/zigbee2mqtt](https://github.com/Koenkk/zigbee2mqtt) | GPL-3.0 |
+| Eclipse Mosquitto | `eclipse-mosquitto` | [github.com/eclipse-mosquitto/mosquitto](https://github.com/eclipse-mosquitto/mosquitto) | EPL-2.0 or EDL-1.0 (BSD-3-Clause) |

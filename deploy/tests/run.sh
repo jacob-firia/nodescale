@@ -6,7 +6,8 @@
 # (and its self-test), build-images.sh against a stub docker, compose.yml's
 # config and overlay guard (which needs the docker CLI with compose, and skips
 # without it), the dev-defaults table, the border routers' scripts against
-# fakes, wsbrd/Dockerfile (no certificate or key left in the image), the Wi-SUN
+# fakes, the Zigbee entrypoint against a stand-in for Zigbee2MQTT's own,
+# wsbrd/Dockerfile (no certificate or key left in the image), the Wi-SUN
 # site CA (test_site_ca.sh, with openssl), the installer against stub commands
 # (test_install.sh), key statements against their rules (test_key_statements.sh, which
 # also checks deploy/sign-keys agrees where python3 has cryptography), the updater against a
@@ -30,7 +31,7 @@ status=0
 for t in "test_no_hosted_defaults.sh" "test_no_hosted_defaults.sh --self-test" "test_build_images.sh" \
   "test_compose_base.sh --self-test" "test_dev_defaults.sh" "test_wsbrd_entrypoint.sh" "test_wsbrd_dockerfile.sh" \
   "test_wsbrd_dockerfile.sh --self-test" "test_site_ca.sh" \
-  "test_entrypoint_filter.sh" "test_openthread_scripts.sh" "test_key_statements.sh" "test_update.sh" "it_update.sh" \
+  "test_entrypoint_filter.sh" "test_openthread_scripts.sh" "test_zigbee_entrypoint.sh" "test_key_statements.sh" "test_update.sh" "it_update.sh" \
   "test_install.sh" "test_socket_proxy.sh" "test_client_address.sh"; do
   echo "== $t"
   # shellcheck disable=SC2086

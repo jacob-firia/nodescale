@@ -88,6 +88,7 @@ has the rules for each.
 | `api/` | The HTTP routes, their roles and schemas |
 | `composition/` | Builds an app from the platform and a list of packs: `contract.py` is the pack contract, `demo.py` the reference application |
 | `packs/demo/` | The reference application's gateway code |
+| `packs/zigbee/` | The Zigbee pack's gateway code: the bridge to Zigbee2MQTT and the `/api/v1/zigbee` routes |
 | `simulation/` | The mock mesh: mock nodes that answer the same protocol, and the scenarios that place them |
 | `cli/` | The gateway's commands: serving, setup codes, the mock mesh |
 

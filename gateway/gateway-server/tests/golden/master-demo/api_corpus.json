@@ -13882,6 +13882,9 @@
           "GET /api/v1/system/updates",
           "GET /api/v1/system/version",
           "GET /api/v1/users",
+          "GET /api/v1/zigbee/devices",
+          "GET /api/v1/zigbee/devices/{ieee}",
+          "GET /api/v1/zigbee/network",
           "PATCH /api/v1/gateway/settings/cache",
           "PATCH /api/v1/nodes/{node_id}/advanced/properties/{feature_set}/{property_name}",
           "PATCH /api/v1/nodes/{node_id}/commissioned",
@@ -13960,6 +13963,11 @@
           "POST /api/v1/overlays",
           "POST /api/v1/users",
           "POST /api/v1/users/{username}/reset",
+          "POST /api/v1/zigbee/devices/{ieee}/interview",
+          "POST /api/v1/zigbee/devices/{ieee}/reconfigure",
+          "POST /api/v1/zigbee/devices/{ieee}/remove",
+          "POST /api/v1/zigbee/devices/{ieee}/rename",
+          "POST /api/v1/zigbee/permit-join",
           "PUT /api/v1/asset-tags/settings",
           "PUT /api/v1/asset-tags/{mac}/commission",
           "PUT /api/v1/connector/settings",
@@ -15170,6 +15178,21 @@
               "kind": "guide",
               "name": "environment-sensor",
               "summary": "What a temperature and humidity node reports in its envsns set, its settings and their ranges, and its five alarms in words."
+            }
+          ]
+        },
+        {
+          "id": "zigbee",
+          "topics": [
+            {
+              "kind": "operation",
+              "name": "pair-a-zigbee-device",
+              "summary": "Open the Zigbee network for a new device, confirm it joined, and name it; or remove one."
+            },
+            {
+              "kind": "guide",
+              "name": "zigbee-devices",
+              "summary": "What the gateway knows of its Zigbee devices, how to read them and the network, and what each answer means."
             }
           ]
         }
@@ -52768,6 +52791,10 @@
           {
             "id": "demo",
             "version": "0.7.0"
+          },
+          {
+            "id": "zigbee",
+            "version": "0.7.0"
           }
         ],
         "version": "0.7.0"
@@ -52802,5 +52829,35 @@
     ],
     "path": "/api/v1/users",
     "status": 200
+  },
+  {
+    "body": {
+      "detail": "No Zigbee broker is configured (ZIGBEE_MQTT_URL is not set).",
+      "request_id": "«id-167»",
+      "status": 503,
+      "title": "Zigbee Unavailable",
+      "type": "urn:problem-type:zigbee-unavailable"
+    },
+    "corpus_key": "D7-final-sweep GET /api/v1/zigbee/devices",
+    "packs": [
+      "core"
+    ],
+    "path": "/api/v1/zigbee/devices",
+    "status": 503
+  },
+  {
+    "body": {
+      "detail": "No Zigbee broker is configured (ZIGBEE_MQTT_URL is not set).",
+      "request_id": "«id-168»",
+      "status": 503,
+      "title": "Zigbee Unavailable",
+      "type": "urn:problem-type:zigbee-unavailable"
+    },
+    "corpus_key": "D7-final-sweep GET /api/v1/zigbee/network",
+    "packs": [
+      "core"
+    ],
+    "path": "/api/v1/zigbee/network",
+    "status": 503
   }
 ]
