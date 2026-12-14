@@ -225,6 +225,15 @@ network's `OT_NETWORK_NAME` and `OT_NETWORK_KEY` in `.env`, and copy `deploy/ope
 docker compose -f compose.yml -f openthread/compose.thread.yml up -d
 ```
 
+The channel is chosen once, when the network is formed; a stored network keeps its channel.
+`OT_CHANNEL` wins: set, the network forms on exactly that channel, with no scan, whether or not
+it is in `OT_CHANNELS`. Unset, the entrypoint takes the quietest of `OT_CHANNELS` (default
+`15 20 25`) by an energy scan. Either way it reads the channel back from the daemon before Thread
+starts and refuses a network on any other (it clears the storage and exits, and the restart forms
+again), and its `Thread started on channel N` line is the channel the daemon holds. The control
+socket opens to gateway-server only once Thread has started: ot-daemon serves one session at a
+time, and gateway-server's polls would cut the forming commands short.
+
 **Zigbee.** Zigbee runs with no mesh of the gateway's: Zigbee2MQTT drives the coordinator, and
 the zigbee pack's API and console page read its devices over MQTT
 ([`packs/zigbee/README.md`](../packs/zigbee/README.md)). Add `zigbee/compose.zigbee.yml`, copy
