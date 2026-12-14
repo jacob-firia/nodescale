@@ -8,7 +8,9 @@ network read never carries the key). Every action needs an operator:
 interview, reconfigure and rename are device work (a rename moves the device's
 MQTT topic, so anything listening on the old one must follow), and permit join
 and remove change the network. Zigbee2MQTT out of reach is 503, a request it
-does not answer in time 504, and one it refuses 502 with its own words.
+does not answer in time 504, and one it refuses 502 with its own words. A
+new name that cannot be a topic is 422, and one another device has 409, both
+before Zigbee2MQTT is asked.
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ from src.packs.zigbee.schemas import (
     ZigbeeDeviceDetail,
     ZigbeeDeviceList,
     ZigbeeNetwork,
+    friendly_name_problem,
 )
 
 if TYPE_CHECKING:
@@ -219,8 +222,24 @@ def build_router(bridge: ZigbeeBridge) -> APIRouter:
         body: RenameRequest, ieee: str = _IEEE, _operator: dict[str, Any] = Depends(require_role(Role.OPERATOR))
     ) -> ApiResponse[ZigbeeActionResult]:
         """Give the device a new friendly name (and so a new MQTT topic)."""
+        problem = friendly_name_problem(body.name)
+        if problem is not None:
+            raise ApiError(
+                status=422,
+                title="Not a Zigbee Device Name",
+                detail=f"{body.name!r} cannot be a device's name: {problem}.",
+                type_uri="urn:problem-type:zigbee-bad-name",
+            )
         async with _answering():
             raw = await _find(bridge, ieee)
+            for other in await bridge.devices():
+                if body.name in (other.get("friendly_name"), other.get("ieee_address")):
+                    raise ApiError(
+                        status=409,
+                        title="Zigbee Device Name In Use",
+                        detail=f"{body.name} is already the name of the device {other.get('ieee_address')}.",
+                        type_uri="urn:problem-type:zigbee-name-in-use",
+                    )
             await bridge.request(
                 "device/rename", {"from": raw.get("friendly_name"), "to": body.name, "homeassistant_rename": False}
             )

@@ -321,19 +321,33 @@ check "another gateway gets another key" '! grep -qx "OT_NETWORK_KEY=$key" "$H/r
 run
 check "a re-run without --radio leaves the radio as it was" 'grep -qx BORDER_ROUTER=openthread "$H/root$G/.env" && grep -q "no change" <<< "$out"'
 
-host zigbee debian 13 arm64; run --radio zigbee
+host zigbee-absent debian 13 arm64; run --radio zigbee
+check "--radio zigbee with no coordinator at ZIGBEE_SERIAL_PORT: exit 1, saying where it looked and what to do" \
+  '[ "$code" = 1 ] && grep -q "no Zigbee coordinator at /dev/ttyACM0: plug it in, or set ZIGBEE_SERIAL_PORT" <<< "$out"'
+
+host zigbee debian 13 arm64
+mkdir -p "$H/root/dev" && : > "$H/root/dev/ttyACM0"
+run --radio zigbee
 Z="$H/root$G/zigbee"
+zpw="$(sed -n 's/^ZIGBEE_MQTT_PASSWORD=//p' "$H/root$G/.env")"
+gpw="$(sed -n 's/^ZIGBEE_MQTT_GATEWAY_PASSWORD=//p' "$H/root$G/.env")"
 check "--radio zigbee: the zigbee overlay and its files, no border router, no radio profile" \
   '[ "$code" = 0 ] && grep -qx "COMPOSE_FILE=compose.yml:zigbee/compose.zigbee.yml" "$H/root$G/.env" && grep -qx BORDER_ROUTER= "$H/root$G/.env" &&
    grep -qx COMPOSE_PROFILES= "$H/root$G/.env" && cmp -s "$Z/compose.zigbee.yml" "$DEPLOY/zigbee/compose.zigbee.yml" && [ -x "$Z/entrypoint.sh" ] &&
+   [ -x "$Z/mosquitto-entrypoint.sh" ] && cmp -s "$Z/mosquitto-entrypoint.sh" "$DEPLOY/zigbee/mosquitto-entrypoint.sh" &&
    cmp -s "$Z/configuration.yaml" "$DEPLOY/zigbee/configuration.yaml" && cmp -s "$Z/mosquitto.conf" "$DEPLOY/zigbee/mosquitto.conf"'
+check "the broker passwords: random (48 hex digits), different, in .env only, never printed" \
+  '[[ "$zpw" =~ ^[0-9a-f]{48}$ ]] && [[ "$gpw" =~ ^[0-9a-f]{48}$ ]] && [ "$zpw" != "$gpw" ] &&
+   ! grep -qF -e "$zpw" -e "$gpw" <<< "$out" && ! grep -rqF -e "$zpw" -e "$gpw" "$Z"'
 check "Zigbee2MQTT's data folder, which will hold the network key, is root's alone" '[ "$(file_mode "$Z/data")" = 700 ]'
 check "a radio file: the 2.4 GHz radio runs Zigbee on channel 25" \
   '[ "$(cat "$H/root$G/radio/2p4ghz.conf")" = "$(printf "PROTOCOL=zigbee\nCHANNEL=25")" ] && grep -q "the 2.4 GHz radio runs zigbee" <<< "$out"'
 check "the seed leaves the network key and PAN IDs for Zigbee2MQTT to generate" \
   '[ "$(grep -cE "^  (network_key|pan_id|ext_pan_id): GENERATE$" "$Z/configuration.yaml")" = 3 ]'
 run --radio zigbee
-check "and again: no change" '[ "$code" = 0 ] && grep -q "no change" <<< "$out"'
+check "and again: no change, the same passwords" \
+  '[ "$code" = 0 ] && grep -q "no change" <<< "$out" && grep -qx "ZIGBEE_MQTT_PASSWORD=$zpw" "$H/root$G/.env" &&
+   grep -qx "ZIGBEE_MQTT_GATEWAY_PASSWORD=$gpw" "$H/root$G/.env"'
 printf 'PROTOCOL=thread\n' > "$H/root$G/radio/2p4ghz.conf"
 run --radio zigbee
 check "a radio file already there is kept" '[ "$code" = 0 ] && grep -qx PROTOCOL=thread "$H/root$G/radio/2p4ghz.conf"'

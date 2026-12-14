@@ -18,7 +18,8 @@ starts on the device itself (a button held, or a power cycle), as its maker's in
    `interviewState` reads `SUCCESSFUL`. `supported: false` means Zigbee2MQTT has no definition
    for the model: it joined, but its reports may not be decoded.
 4. Name it: `POST /api/v1/zigbee/devices/{ieee}/rename` with `{"name": "hall_motion"}`. The name
-   is also its MQTT topic, so anything that listens for the device by name must follow a rename.
+   is also its MQTT topic, so anything that listens for the device by name must follow a rename;
+   it may not hold `/`, `+` or `#` (422), nor be another device's name (409).
 
 When the interview did not finish, `POST /api/v1/zigbee/devices/{ieee}/interview` runs it again;
 when a device joined but sends no reports, `POST .../reconfigure` sets up its reporting again.

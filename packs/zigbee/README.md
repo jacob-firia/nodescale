@@ -61,14 +61,23 @@ built.
 A device's battery, link quality and last seen are its latest report since the gateway server
 started: after a restart, a sleeping sensor shows none until it next reports.
 
-## The network key never leaves
+The cache holds only the devices Zigbee2MQTT lists. Each new `bridge/devices` drops every name it
+does not give (a removed device, one that left, a topic that is no device), a device's messages go
+as soon as its removal is answered, so a new device given its name starts with none, and between
+two lists at most 1,024 names are kept, names the list does not give going first.
+
+## No secret leaves: the network key, passwords, PINs and codes
 
 `bridge/info` carries Zigbee2MQTT's configuration, which holds the network key (and the broker's
-password). The network read is built field by field and never passes the configuration, and
-everything else passed through (device state, exposes, the coordinator's firmware details, request
-answers) has every `network_key` and `password` key removed at any depth (`scrub`). The tests check
-every route's answer for the key. A keypad's `action_code`, the code a person typed on it, is
-removed the same way, for every role.
+password), and a device's own messages can carry codes a person set or typed: a lock's user PINs
+(`users: {<slot>: {status, pin_code}}`), a keypad's `action_code`. The network read is built field
+by field and never passes the configuration, and everything else passed through (device state,
+exposes, the coordinator's firmware details, request answers) has every key that names a secret
+removed at any depth, for every role, owners included (`scrub`). A key names a secret when one of
+its words (snake_case, kebab-case or camelCase, singular or plural) is `key`, `password`,
+`passwd`, `passphrase`, `secret`, `token`, `credential` or `rfid`, or ends in `code` or `pin`: a
+pattern, not a list, since each Zigbee2MQTT converter names its codes its own way. The tests check every route's answer, for each role, for
+the key and for a lock's PINs.
 
 ## API
 
@@ -84,7 +93,7 @@ does not answer in 10 s is 504, one it refuses is 502 with its own words.
 | `GET /devices/{ieee}` | | `ZigbeeDevice` plus `state` (raw JSON, or null) and `exposes` (as Zigbee2MQTT gives them); 404 for an address no device has |
 | `GET /network` | | `online`, `version`, `commit`, `coordinatorType`, `coordinatorIeeeAddress`, `coordinatorFirmware`, `coordinatorMeta`, `channel`, `panId`, `extendedPanId`, `permitJoin`, `permitJoinEndsAt` |
 | `POST /permit-join` | | `{seconds: 120, endsAt}`: joining opens for a fixed 120 s |
-| `POST /devices/{ieee}/rename` | `{name}` | `{message}` |
+| `POST /devices/{ieee}/rename` | `{name}` | `{message}`; 422 for a name that cannot be a topic, 409 for one a device has |
 | `POST /devices/{ieee}/remove` | `{force}` | `{message}`; `force` drops a dead device without asking it to leave |
 | `POST /devices/{ieee}/interview` | | `{message}` |
 | `POST /devices/{ieee}/reconfigure` | | `{message}` |
@@ -98,12 +107,23 @@ Each write is one Zigbee2MQTT request on `<base>/bridge/request/<name>` (`permit
 `device/rename`, `device/remove`, `device/interview`, `device/configure`) with a fresh
 `transaction`, answered on `bridge/response/<name>` with the same one.
 
+A device's name is its MQTT topic under the base topic, so a rename is refused with 422
+(`urn:problem-type:zigbee-bad-name`), before Zigbee2MQTT is asked, when the name holds `/`
+(Zigbee2MQTT takes one, but this API keeps each name a single topic level, so it can never end in
+`/set`, `/availability` or an endpoint number), `+` or `#`
+(MQTT's wildcards), a control character or a Unicode noncharacter (as Zigbee2MQTT refuses), or a
+leading or trailing space, or is `bridge`. A name another device already has, or another
+device's IEEE address, is 409 (`urn:problem-type:zigbee-name-in-use`).
+
 ## Running Zigbee2MQTT
 
 [`deploy/zigbee/compose.zigbee.yml`](../../deploy/zigbee/compose.zigbee.yml) is a compose overlay
 with two services beside the gateway's: `zigbee2mqtt`, and `mosquitto`, a broker on
-`127.0.0.1:1883` that only the gateway's own processes reach. It points gateway-server at the
-broker (`ZIGBEE_MQTT_URL`) and at the radio files (`RADIO_DIR`). `install.sh --radio zigbee` sets
+`127.0.0.1:1883` that takes only two users, each by its own password: `zigbee2mqtt`, which reads
+and writes the base topic, and `gateway-server`, which reads it and publishes only Zigbee2MQTT's
+requests (`<base>/bridge/request/#`). So no other process on the gateway reads `bridge/info`,
+which carries the network key, or sends Zigbee2MQTT a request past the gateway's roles. It points
+gateway-server at the broker as its user (`ZIGBEE_MQTT_URL`) and at the radio files (`RADIO_DIR`). `install.sh --radio zigbee` sets
 it up (the deploy [README](../../deploy/README.md), "Zigbee").
 
 zigbee2mqtt runs while the 2.4 GHz radio's file (`/opt/nodescale/radio/2p4ghz.conf` on an
@@ -113,7 +133,8 @@ Zigbee2MQTT:
 
 | Variable | Default | What it is |
 |---|---|---|
-| `ZIGBEE_SERIAL_PORT` | `/dev/ttyACM0` | The coordinator's serial device; a `/dev/serial/by-id/` name works too. With nothing there, the service idles |
+| `ZIGBEE_SERIAL_PORT` | `/dev/ttyACM0` | The coordinator's serial device; a `/dev/serial/by-id/` name works too. It is the only device of the host's the container is given, and it must be there whenever the container starts |
+| `ZIGBEE_MQTT_PASSWORD`, `ZIGBEE_MQTT_GATEWAY_PASSWORD` | none | The broker's passwords for Zigbee2MQTT and for gateway-server; without both the broker idles. `install.sh --radio zigbee` sets random ones |
 | `ZIGBEE_ADAPTER` | `ember` | Zigbee2MQTT's adapter type for the coordinator: `ember`, `zstack`, `deconz`, `zigate` or `zboss` |
 | `ZIGBEE_BAUD` | `115200` | The serial port's baud rate |
 | `ZIGBEE_RTSCTS` | `false` | Hardware flow control on the serial port |
@@ -137,4 +158,5 @@ linked or copied into NodeScale ([`THIRD-PARTY.md`](../../THIRD-PARTY.md)).
 (cd gateway/gateway-server && uv run pytest tests/unit/packs/zigbee)
 (cd packs/zigbee/web && pnpm typecheck && pnpm lint && pnpm test)
 bash deploy/tests/test_zigbee_entrypoint.sh
+bash deploy/tests/test_mosquitto_entrypoint.sh
 ```

@@ -32,7 +32,7 @@
       "note": "txPwrCoproc (key 39) takes -20 to 10 dBm, its default, instead of -20 to 20, so the setting never runs Thread above the power a device is certified at; txPwrMain keeps -20 to 20, its default being 20. Every node's schema, properties and settings routes in api_corpus show key 39's max as 10. Nothing else moves; db_end_state is unchanged."
     }
   ],
-  "openapi_snapshot_sha256": "80ea883fb7b2aabf6ddc21bf3081a2632c60a1ae0ed795df76c098c38eb524a6",
+  "openapi_snapshot_sha256": "ec66f7dbf424abe55d7fcadad08f2fa6edeb788b285e3cb701e33f5c9ba373b6",
   "platform": {
     "cc": "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
     "cmake": "cmake version 4.2.3",
