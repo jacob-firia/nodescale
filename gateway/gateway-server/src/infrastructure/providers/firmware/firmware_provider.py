@@ -9,6 +9,7 @@ FilesystemFirmwareProvider is defined here because it performs real I/O
 (directory scanning, file reads) that belongs in the infrastructure layer.
 """
 
+import logging
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,11 +17,20 @@ from typing import Optional
 
 from src.core.firmware.constants import (
     APP_PROCESSOR,
+    BUNDLE_FILE_EXTENSION,
     BUNDLE_FILENAME_PATTERN,
     FIRMWARE_FILENAME_PATTERN,
 )
 from src.core.firmware.rules.bundle_rules import signed_form_path
+from src.core.firmware.rules.bundle_transit import (
+    TRANSIT_EXTENSION,
+    compress_bundle,
+    transit_filename,
+    transit_names,
+)
 from src.core.firmware.rules.library_kinds import LIBRARY_KINDS
+
+log = logging.getLogger(__name__)
 
 
 class FilesystemFirmwareProvider:
@@ -151,6 +161,47 @@ class FilesystemFirmwareProvider:
             return None
         return datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
 
+    def sync_transit(self) -> None:
+        """Keep each bundle's transit file (``.fpz``, bundle_transit.py) beside it, and none without one.
+
+        A ``.fpz`` is written when missing or when it no longer expands to its
+        ``.fpk`` (one uploaded again over it), and removed when its ``.fpk``
+        is gone or compression would save too little. Best-effort: a node with
+        no ``.fpz`` to fetch fetches the ``.fpk``.
+        """
+        if not self._tftp_root.exists():
+            return
+        for fpk in sorted(self._tftp_root.glob("*" + BUNDLE_FILE_EXTENSION)):
+            if not BUNDLE_FILENAME_PATTERN.match(fpk.name):
+                continue
+            fpz = fpk.with_name(transit_filename(fpk.name))
+            try:
+                bundle = fpk.read_bytes()
+                if fpz.exists():
+                    if transit_names(fpz.read_bytes(), bundle):
+                        continue
+                    # Another build's (a bundle uploaded again over it): gone
+                    # before anything else, so no node is served the old build
+                    # while the new one is compressed, or if that fails.
+                    fpz.unlink()
+                transit = compress_bundle(bundle)
+                if transit is None:
+                    fpz.unlink(missing_ok=True)
+                    continue
+                tmp = fpz.with_name(f".{fpz.name}.tmp")
+                tmp.write_bytes(transit)
+                tmp.chmod(0o644)
+                tmp.replace(fpz)
+                log.info("Bundle in transit: %s, %d B for %d B", fpz.name, len(transit), len(bundle))
+            except OSError as exc:
+                log.warning("Bundle in transit: %s not written: %s", fpz.name, exc)
+        for fpz in self._tftp_root.glob("*" + TRANSIT_EXTENSION):
+            if not fpz.with_name(fpz.name[: -len(TRANSIT_EXTENSION)] + BUNDLE_FILE_EXTENSION).exists():
+                try:
+                    fpz.unlink(missing_ok=True)
+                except OSError as exc:
+                    log.warning("Bundle in transit: %s not removed: %s", fpz.name, exc)
+
     def invalidate_scan_cache(self) -> None:
         """Drop the cached directory scan so the next read re-scans the TFTP root.
 
@@ -179,6 +230,9 @@ class FilesystemFirmwareProvider:
         if signed is not None:
             # The signed form the upload wrote beside it goes with it.
             signed.unlink(missing_ok=True)
+        if processor == APP_PROCESSOR:
+            # So does the bundle's transit file.
+            path.with_name(transit_filename(path.name)).unlink(missing_ok=True)
         # Invalidate the scan cache so the deletion is reflected immediately.
         self.invalidate_scan_cache()
         return True

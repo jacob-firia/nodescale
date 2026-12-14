@@ -29,7 +29,8 @@
 # - VM: the MicroPython VM and what the core runs it with (the application
 #   supervisor and area, bundles, the port, `sys`, the VM's own sources);
 # - debug builds at -Os for what is not stepped through (QCBOR, the portable
-#   OTA modules, the generated data model, the generated project's output, the SDK, MicroPython),
+#   OTA modules, the shared core's and the node's own C but the port and network glue, the generated
+#   data model, the generated project's output, the SDK, MicroPython),
 #   so the debug image fits (TheoryOfOps.md 6.1);
 # - the checkout's path mapped out of assert() strings.
 #
@@ -243,6 +244,10 @@ macro(nodescale_core _nc_target)
             ${_fw}/core/ota/bundle_sig.c
             ${_node}/site_key.c
             ${_fw}/core/ota/sha256.c
+            # A bundle in transit, expanded in the slot (bundle_z.c), through
+            # the LZMA SDK's decoder, which the vendor SDK's bootloader carries
+            ${_node}/bundle_z.c
+            ${SISDK_DIR}/bootloader/platform/bootloader/parser/compression/lzma/LzmaDec.c
             # machine.ADC (mp/machine_adc_port.c)
             ${SISDK_DIR}/platform_core/platform/emlib/src/em_iadc.c
             # machine.Counter (mp/machine_counter.c)
@@ -251,22 +256,33 @@ macro(nodescale_core _nc_target)
         list(APPEND _nc_sdk_extra
             ${SISDK_DIR}/platform_core/platform/emlib/src/em_iadc.c
             ${SISDK_DIR}/platform_core/platform/emlib/src/em_pcnt.c
+            ${SISDK_DIR}/bootloader/platform/bootloader/parser/compression/lzma/LzmaDec.c
         )
+        set(_nc_lzma_dir ${SISDK_DIR}/bootloader/platform/bootloader/parser/compression/lzma)
+        set_property(SOURCE ${_node}/bundle_z.c APPEND PROPERTY INCLUDE_DIRECTORIES ${_nc_lzma_dir})
+        # The decoder in its smaller form (rolled loops, a little slower).
+        set_property(SOURCE ${_nc_lzma_dir}/LzmaDec.c APPEND PROPERTY COMPILE_DEFINITIONS _LZMA_SIZE_OPT)
         nodescale_core_vm_(${_nc_target})
     endif()
 
     # Debug builds at -Os for what a debugger is not wanted in, so the debug
-    # image fits its region (TheoryOfOps.md 6.1); the core's own C stays
-    # at -Og. The SDK's sources (the generated target's and the drivers above),
-    # QCBOR (vendored; its decoder is the core's largest object at -Og), the
-    # portable OTA modules (each stepped through on the host, under its test
-    # in core/tests), the generated project sources and the generated data model.
+    # image fits its region (TheoryOfOps.md 6.1). The SDK's sources (the
+    # generated target's and the drivers above), QCBOR (vendored; its decoder
+    # is the core's largest object at -Og), the portable OTA modules (each
+    # stepped through on the host, under its test in core/tests), the
+    # generated project sources and data model, the shared core's own C (the
+    # data model, the gateway protocol, the coprocessor link and its RPC), and
+    # the node's own C but its port and network glue (port_core.c, net_core.c). The VM's bridge, the
+    # network and the runtime stay at -Og, where a debugger is most wanted; to
+    # step through one of the others, drop it from this list locally.
     sisdk_sources(_nc_slc_sdk_src slc)
     file(GLOB _nc_qcbor_src ${_fw}/core/cbor/src/*.c)
     file(GLOB _nc_core_ota_src ${_fw}/core/ota/*.c)
     file(GLOB _nc_autogen_src ${CMAKE_CURRENT_LIST_DIR}/../autogen/*.c)
+    file(GLOB _nc_node_os_src ${_node}/*.c ${_fw}/core/*.c ${_fw}/core/coproc_link/*.c ${_fw}/core/uart_rpc/*.c)
+    list(REMOVE_ITEM _nc_node_os_src ${_node}/port_core.c ${_node}/net_core.c)
     set_property(SOURCE ${_nc_slc_sdk_src} ${_nc_sdk_extra} ${_nc_qcbor_src} ${_nc_core_ota_src}
-        ${_nc_autogen_src} ${_dm_gen}/features.c
+        ${_nc_autogen_src} ${_dm_gen}/features.c ${_nc_node_os_src}
         APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:debug>:-Os>")
 
     # Keep build paths out of assert() strings, so the image's size does not

@@ -1204,6 +1204,12 @@ async def _init_firmware(
             log.info("Using mock firmware provider (DEV_USE_MOCK_FIRMWARE=true)")
         else:
             firmware_provider = FilesystemFirmwareProvider()
+            # Each bundle's transit file (.fpz), for one uploaded before the
+            # gateway wrote them. Best-effort: without them nodes fetch the .fpk.
+            try:
+                await asyncio.to_thread(firmware_provider.sync_transit)
+            except OSError as e:
+                log.warning("Bundles in transit not written: %s", e)
 
         # TFTP writability preflight. Firmware uploads write .gbl
         # files into FIRMWARE_TFTP_ROOT; if the dir is not writable the failure

@@ -345,11 +345,11 @@ A bundle is staged in the image slot as its third target, beside the core and co
 so it arrives the way they do and survives a reboot staged; an armed core image outranks it, and
 staging an image displaces it (§5).
 
-1. **Into the slot**: the unicast download (`core/ota/fw_fetch.c`) of `<app>-<version>.sfpk`, or
-   `<app>-<version>.fpk` when the gateway has no signed form (§4.2), from the gateway (the goal in
-   `app.set`, or `app install <app> <version>`); ahead of time, a multicast campaign the node is
-   enrolled in (§4.6); or over USB (§7). A goal naming the bundle the slot already holds skips the
-   download.
+1. **Into the slot**: the unicast download (`core/ota/fw_fetch.c`) of `<app>-<version>.sfpk`, or,
+   when the gateway has no signed form (§4.2), of `<app>-<version>.fpz`, the bundle in transit
+   (§4.7), then `<app>-<version>.fpk`, from the gateway (the goal in `app.set`, or
+   `app install <app> <version>`); ahead of time, a multicast campaign the node is enrolled in
+   (§4.6); or over USB (§7). A goal naming the bundle the slot already holds skips the download.
 2. **Check**, on AppMain (`firmware/node/bundle_mgr.c`): the CRC as for any image, then the header
    against this core (`api` at most `nodescale.API_VERSION`, `mpy` this MicroPython's `.mpy`
    version and, for a bundle with native code, its native architecture and sub-version,
@@ -484,8 +484,9 @@ NUL-terminated buffer, so `set` persists in NV with no length beside it.
 | `fsFmt` | RO | times the file system was formatted on this node (`NV_KEY_FS_FORMATS`): one that did not mount, a core update that took its room, `fs format`; making a blank one is not counted |
 
 `bundle_mgr.c` drives `set` once a second while no install runs: a goal that is not `cur` is
-fetched as in §4.3, after any firmware goal (§1), then checked (the bundle must be the app and
-version the goal names) and installed. A failure is latched against the goal:
+fetched as in §4.3 (in transit, §4.7, when the gateway has no signed form), after any firmware
+goal (§1), then checked (the bundle must be the app and version the goal names) and installed.
+A failure is latched against the goal:
 
 - One a download again may cure (no answer, a stall, a busy slot) is tried three times, 5 s
   apart, then reported failed and tried again after five minutes. One the gateway does not have
@@ -547,8 +548,9 @@ learned data is best effort.
 
 `set = "-<app>@<version>"` enrolls the node, as a negative `fwMainSet` does for an image:
 `bundle_mgr.c` hands the receiver the CRC-32 of `<app>@<version>` (`mfota_rx_set_app_tag`), which
-takes a target-3 campaign carrying that tag and stages the bundle in the slot (the campaign sends
-the `.sfpk` when the gateway signed one, §4.2, as a fetch takes it); nothing is
+takes a target-3 campaign carrying that tag, or a target-5 one carrying it in transit (§4.7),
+and stages the bundle in the slot (the campaign sends the `.sfpk` when the gateway signed one,
+§4.2, as a fetch takes it); nothing is
 installed and nothing is latched. The wire format and the receiver's side are
 [`MulticastUpdate.md`](MulticastUpdate.md). While enrolled, `sta` is `downloading`
 (with `pct`) while the image assembles, `staged` once the slot holds that bundle, `failed` while
@@ -556,6 +558,57 @@ its last image failed (`slot` or `bad_bundle`; the next pass begins it again), a
 running application's. The staged record survives a reboot as an image's does. Applying is the
 ordinary goal: `set = "<app>@<version>"` finds the bundle staged and goes straight to the check
 and the trial, with no download.
+
+### 4.7 In transit
+
+A bundle crosses the mesh compressed: `<app>-<version>.fpz`, its *transit file*, which the node
+expands into the bundle in the slot. Everything after the slot (the CRC, the header check, the
+SHA-256, the install, the trial and the rollback) sees the bundle itself, and the SHA-256 is the
+bundle's, never the transit file's. A bundle of Python bytecode typically crosses at about half
+its size. A gateway that signs bundles (§4.2) serves the signed form, which a node fetches first
+and which crosses whole; transit files serve the bundles a gateway does not sign.
+
+The format is `firmware/core/ota/bundle.h`, "A bundle in transit": a 20-byte header (`FPZ1`, the
+method, 1 for LZMA, its properties byte, the dictionary's size, and the bundle's size and CRC-32)
+and a raw LZMA stream. The gateway writes it
+(`gateway/gateway-server/src/core/firmware/rules/bundle_transit.py`) beside each `.fpk` in its
+TFTP root, at startup and after each upload, and removes it with its `.fpk`. It writes none when it
+would save less than a tenth. The dictionary is the bundle's size, from 4 KB to 64 KB, and the
+literal and position bits are 0, so the decoder's tables are about 6 KB.
+
+The node:
+
+1. Fetches `<app>-<version>.fpz` once the gateway has no `.sfpk`, as target 5 (`FW_IMAGE_APP_Z`). The slot places it at
+   the top of the pages below the application's area, so the bundle can expand from the slot's
+   start beneath it. One that does not fit beside the rollback copy takes the copy's pages, as
+   the bundle sent whole would (never during a trial). Its first block names the bundle's size:
+   a bundle with no room beneath it, or a header this core does not expand, is refused there,
+   before the rest crosses the mesh, and the goal fetches the `.fpk`.
+2. Checks it on AppMain: the CRC of what arrived, then expands it in 1 KB steps of output
+   (`firmware/node/bundle_z.c`, over the LZMA SDK's decoder `LzmaDec.c`, which the port
+   supplies), each step a slice of the check like the SHA-256's, then reads the bundle back for
+   its CRC-32 against the header's. The decoder's tables and dictionary come from the C heap,
+   never MicroPython's, and are freed when it ends.
+3. Stages the bundle: the staged record names target 3, the bundle's CRC and size, and keeps the
+   transit file's CRC so a campaign that sent it knows the node already holds it. A record with
+   no transit file keeps the 16 bytes older cores write and read, so an older core installed
+   from this one still reads it.
+
+A goal whose `.fpz` the gateway does not have, or whose `.fpz` did not stage (a corrupt stream,
+a CRC that is not the header's, no heap for the dictionary), is fetched as the `.fpk` at once, in
+the same attempt, and as the `.fpk` from then on until the goal changes. A transfer that failed
+is tried again as the `.fpz`. Over USB (§7) a bundle goes whole.
+
+A multicast campaign sends the `.fpz` as target 5, with the bundle's tag, only when every node it
+enrolls runs a core that expands it (core 1.7 on); one older core in the campaign means the
+whole campaign sends the `.fpk` as target 3, since an older core drops a target it does not know
+without a word. A node is sized for the `.fpz` at its first block and for the bundle it expands
+to only once the header arrives: one whose pages below the application's area hold the bundle
+but not the bundle and the `.fpz` together refuses the campaign's first block on every pass,
+where by unicast it would fetch the `.fpk`.
+
+**On a board.** The expansion's 20 ms slices, and a bundle in transit fetched,
+expanded, installed and run on a node, are board tests.
 
 ---
 
@@ -590,7 +643,11 @@ the rule for who may write which pages:
   coprocessor DFU or to the installer unpacking a bundle.
 - **The USB update session holds the slot** (§7) from its start to its end: no other writer
   begins meanwhile.
-- **The staged record** (`NV_KEY_FW_STAGED_IMAGE`: target, version, `image_id`, size) survives a
+- **A bundle in transit** (§4.7) is written at the top of the room below the area, taking the
+  rollback copy's pages only when it does not fit beside them, and expanded from the slot's
+  start; the bundle it expands to must fit beneath it, which its first block shows.
+- **The staged record** (`NV_KEY_FW_STAGED_IMAGE`: target, version, `image_id`, size, and the
+  transit file's CRC for a bundle that arrived in transit) survives a
   reboot, and the slot is checked against it again 5 s after boot. It is cleared once the image it
   names runs (`fw_slot_retire_coproc_if_running()` for the coprocessor).
 

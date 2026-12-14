@@ -36,7 +36,7 @@ static int32_t s_data_pct;  /* a data file's, which data_fetch reports */
 static int32_t *pct_of(fw_image_target_t target)
 {
   node_properties_t *w = features_get_node();
-  if (target == FW_IMAGE_APP) {
+  if (target == FW_IMAGE_APP || target == FW_IMAGE_APP_Z) {
     return &s_app_pct;
   }
   if (target == FW_IMAGE_DATA) {
@@ -179,7 +179,8 @@ bool fw_fetch_start(fw_image_target_t target, float version, const net_addr_t *g
 {
   char name[TFTP_GET_FILENAME_MAX];
   fw_fetch_filename(name, sizeof name, target, version);
-  return fw_fetch_start_file(target, name, version, gateway, done);
+  // Only a table's target has a file name of its own.
+  return name[0] != '\0' && fw_fetch_start_file(target, name, version, gateway, done);
 }
 
 bool fw_fetch_start_file(fw_image_target_t target, const char *name, float version, const net_addr_t *gateway,
@@ -188,7 +189,8 @@ bool fw_fetch_start_file(fw_image_target_t target, const char *name, float versi
   if (s.active || tftp_get_active()) {
     return false;
   }
-  if (target != FW_IMAGE_APP && target != FW_IMAGE_DATA && fw_target_find(target) == NULL) {
+  bool bundle = target == FW_IMAGE_APP || target == FW_IMAGE_APP_Z;
+  if (!bundle && target != FW_IMAGE_DATA && fw_target_find(target) == NULL) {
     return false;
   }
   memset(&s, 0, sizeof s);

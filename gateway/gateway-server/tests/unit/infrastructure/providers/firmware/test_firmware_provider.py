@@ -6,12 +6,15 @@
 Tests for InMemoryFirmwareProvider and FilesystemFirmwareProvider.
 """
 
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from src.core.firmware.rules.bundle_transit import expand_transit
 from src.core.firmware.use_cases.firmware_provider import InMemoryFirmwareProvider
+import src.infrastructure.providers.firmware.firmware_provider as provider_module
 from src.infrastructure.providers.firmware.firmware_provider import FilesystemFirmwareProvider
 
 
@@ -314,3 +317,74 @@ class TestFilesystemFirmwareProvider:
         assert provider.get_firmware_mtime("main", "2.0") is None
         assert provider.get_firmware_mtime("coproc", "1.0") is None
         assert provider.get_firmware_mtime("unknown", "1.0") is None
+
+
+def _bundle_bytes(tag: bytes = b"") -> bytes:
+    """A bundle's bytes as far as its transit file cares: ones that compress."""
+    return b"FPK1" + tag + b"sensor value report mesh node " * 1500
+
+
+@pytest.mark.unit
+class TestTransitFiles:
+    """Each bundle's .fpz beside its .fpk, and none without one."""
+
+    def test_a_bundle_gets_its_transit_file(self, tmp_path: Path) -> None:
+        (tmp_path / "envsensor-0.3.0.fpk").write_bytes(_bundle_bytes())
+        FilesystemFirmwareProvider(tftp_root=tmp_path).sync_transit()
+
+        fpz = tmp_path / "envsensor-0.3.0.fpz"
+        assert expand_transit(fpz.read_bytes()) == _bundle_bytes()
+        assert fpz.stat().st_mode & 0o777 == 0o644
+        assert not list(tmp_path.glob(".*.tmp"))
+
+    def test_one_uploaded_again_is_rewritten(self, tmp_path: Path) -> None:
+        fpk = tmp_path / "envsensor-0.3.0.fpk"
+        fpk.write_bytes(_bundle_bytes(b"old"))
+        provider = FilesystemFirmwareProvider(tftp_root=tmp_path)
+        provider.sync_transit()
+        fpk.write_bytes(_bundle_bytes(b"new"))
+        provider.sync_transit()
+
+        assert expand_transit((tmp_path / "envsensor-0.3.0.fpz").read_bytes()) == _bundle_bytes(b"new")
+
+    def test_one_that_saves_too_little_has_none(self, tmp_path: Path) -> None:
+        (tmp_path / "envsensor-0.3.0.fpk").write_bytes(os.urandom(4000))
+        (tmp_path / "envsensor-0.3.0.fpz").write_bytes(b"stale")
+        FilesystemFirmwareProvider(tftp_root=tmp_path).sync_transit()
+
+        assert not (tmp_path / "envsensor-0.3.0.fpz").exists()
+
+    def test_a_transit_file_without_its_bundle_is_removed(self, tmp_path: Path) -> None:
+        (tmp_path / "envsensor-0.3.0.fpz").write_bytes(b"orphan")
+        (tmp_path / "main-v1_0.gbl").write_bytes(b"\x00" * 256)
+        FilesystemFirmwareProvider(tftp_root=tmp_path).sync_transit()
+
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["main-v1_0.gbl"]
+
+    def test_deleting_a_bundle_deletes_its_transit_file(self, tmp_path: Path) -> None:
+        (tmp_path / "envsensor-0.3.0.fpk").write_bytes(_bundle_bytes())
+        provider = FilesystemFirmwareProvider(tftp_root=tmp_path)
+        provider.sync_transit()
+
+        assert provider.delete_firmware("app", "envsensor@0.3.0")
+        assert list(tmp_path.iterdir()) == []
+
+    def test_no_tftp_root_is_no_error(self) -> None:
+        FilesystemFirmwareProvider(tftp_root=Path("/nonexistent/directory/path")).sync_transit()
+
+    def test_a_stale_transit_file_is_gone_even_when_its_rewrite_fails(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fpk = tmp_path / "envsensor-0.3.0.fpk"
+        fpk.write_bytes(_bundle_bytes(b"old"))
+        provider = FilesystemFirmwareProvider(tftp_root=tmp_path)
+        provider.sync_transit()
+        fpk.write_bytes(_bundle_bytes(b"new"))
+
+        def no_room(bundle: bytes) -> bytes:
+            raise OSError("no space left on device")
+
+        monkeypatch.setattr(provider_module, "compress_bundle", no_room)
+        provider.sync_transit()
+
+        assert not (tmp_path / "envsensor-0.3.0.fpz").exists()

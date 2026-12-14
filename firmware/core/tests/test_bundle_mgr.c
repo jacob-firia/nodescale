@@ -389,15 +389,35 @@ void app_area_get(slot_area_t *out)
 static uint32_t s_reset_cause;
 uint32_t reset_cause(void) { return s_reset_cause; }
 bool ota_mgr_busy(void) { return false; }
-bool net_core_gateway(net_addr_t *out) { (void)out; return false; }
+// A gateway to fetch from only when a case wants one; each fetch it starts is
+// recorded, and finished by the case through s_fetch_done.
+static bool s_gateway;
+bool net_core_gateway(net_addr_t *out) { memset(out, 0, sizeof *out); return s_gateway; }
 const char *net_core_name(void) { return "wisun"; }
 int32_t fw_fetch_app_pct(void) { return 0; }
 const char *fw_fetch_result_name(fw_fetch_result_t r) { (void)r; return "?"; }
+static char s_fetch_name[8][64];
+static fw_image_target_t s_fetch_target[8];
+static int s_fetches;
+static fw_fetch_done_fn s_fetch_done;
 bool fw_fetch_start_file(fw_image_target_t target, const char *filename, float version, const net_addr_t *gateway,
                          fw_fetch_done_fn done)
 {
-  (void)target; (void)filename; (void)version; (void)gateway; (void)done;
-  return false;
+  (void)version; (void)gateway;
+  if (!s_gateway || s_fetch_done != NULL || s_fetches == 8) {
+    return false;
+  }
+  (void)snprintf(s_fetch_name[s_fetches], sizeof s_fetch_name[0], "%s", filename);
+  s_fetch_target[s_fetches++] = target;
+  s_fetch_done = done;
+  return true;
+}
+
+static void fetch_ends(fw_fetch_result_t r)
+{
+  fw_fetch_done_fn done = s_fetch_done;
+  s_fetch_done = NULL;
+  done(r);
 }
 void mfota_asm_get_status(mfota_asm_status_t *st) { memset(st, 0, sizeof *st); }
 void mfota_rx_set_app_tag(uint32_t tag) { (void)tag; }
@@ -1591,6 +1611,72 @@ static void a_goal_in_its_install_is_not_shown_failed(void)
   CHECK(s_app.sta != APP_STA_FAILED && s_app.err == APP_ERR_NONE);
 }
 
+static bool fetched(int i, const char *name, fw_image_target_t target)
+{
+  return s_fetches == i + 1 && strcmp(s_fetch_name[i], name) == 0 && s_fetch_target[i] == target;
+}
+
+// A goal fetches the signed form (.sfpk) first and, with none on the gateway,
+// the bundle in transit (.fpz); a transfer that failed is tried again from the
+// signed form. A .fpz the gateway has not is fetched whole (.fpk) at once, in
+// the same attempt, and installs the same way.
+static void a_goal_fetches_in_transit_then_whole(void)
+{
+  boot("meter", "meter");
+  s_staged = false;
+  s_gateway = true;
+  s_fetches = 0;
+  (void)snprintf(s_app.set, sizeof s_app.set, "envsensor@0.0.0-test");
+  tick_for(1000);
+  CHECK(fetched(0, "envsensor-0.0.0-test.sfpk", FW_IMAGE_APP));
+  fetch_ends(FW_FETCH_NOT_FOUND);   // no site key on the gateway: unsigned, in transit
+  run_events();
+  CHECK(fetched(1, "envsensor-0.0.0-test.fpz", FW_IMAGE_APP_Z));
+  fetch_ends(FW_FETCH_NET);   // a transfer that failed: tried again
+  CHECK(s_fetches == 2);
+  tick_for(6000);
+  CHECK(fetched(2, "envsensor-0.0.0-test.sfpk", FW_IMAGE_APP));
+  fetch_ends(FW_FETCH_NOT_FOUND);
+  run_events();
+  CHECK(fetched(3, "envsensor-0.0.0-test.fpz", FW_IMAGE_APP_Z));
+  fetch_ends(FW_FETCH_NOT_FOUND);   // no transit file on the gateway: whole, at once
+  run_events();
+  CHECK(fetched(4, "envsensor-0.0.0-test.fpk", FW_IMAGE_APP));
+  s_staged = true;
+  fetch_ends(FW_FETCH_OK);
+  tick_for(1000);
+  CHECK(s_restarts > 0 && vm_installs());
+  s_gateway = false;
+}
+
+// One in transit that did not stage (it did not expand) is fetched whole at
+// once, and whole again after a transfer that failed.
+static void a_goal_that_did_not_expand_is_fetched_whole(void)
+{
+  boot("meter", "meter");
+  s_staged = false;
+  s_gateway = true;
+  s_fetches = 0;
+  (void)snprintf(s_app.set, sizeof s_app.set, "envsensor@0.0.1-test");
+  tick_for(1000);
+  CHECK(fetched(0, "envsensor-0.0.1-test.sfpk", FW_IMAGE_APP));
+  fetch_ends(FW_FETCH_NOT_FOUND);
+  run_events();
+  CHECK(fetched(1, "envsensor-0.0.1-test.fpz", FW_IMAGE_APP_Z));
+  fetch_ends(FW_FETCH_VERIFY);
+  run_events();
+  CHECK(fetched(2, "envsensor-0.0.1-test.fpk", FW_IMAGE_APP));
+  fetch_ends(FW_FETCH_NET);
+  tick_for(6000);
+  CHECK(fetched(3, "envsensor-0.0.1-test.sfpk", FW_IMAGE_APP));
+  fetch_ends(FW_FETCH_NOT_FOUND);
+  run_events();
+  CHECK(fetched(4, "envsensor-0.0.1-test.fpk", FW_IMAGE_APP));
+  fetch_ends(FW_FETCH_NET);
+  s_gateway = false;
+  s_staged = true;
+}
+
 // While the VM task holds bundle_mgr's lock (a call of its moving NV records,
 // say), AppMain never waits for it: the tick skips its second, the console
 // answers busy, and a handler the VM task posted runs again once the lock is
@@ -1678,6 +1764,8 @@ int main(int argc, char **argv)
       {"a reset at each step of a pass resolves", a_reset_at_each_step_of_a_pass_resolves, NULL},
       {"a dev app with no pack keeps the installed pack", a_dev_app_with_no_pack_keeps_the_installed_pack, NULL},
       {"a goal in its install is not shown failed", a_goal_in_its_install_is_not_shown_failed, NULL},
+      {"a goal fetches in transit, then whole", a_goal_fetches_in_transit_then_whole, NULL},
+      {"a goal that did not expand is fetched whole", a_goal_that_did_not_expand_is_fetched_whole, NULL},
       {"AppMain never waits for the VM task's lock", appmain_never_waits_for_the_vm_tasks_lock, NULL},
   };
   int failed = 0;

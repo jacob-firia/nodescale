@@ -94,6 +94,18 @@ slot_dl_t app_area_admit(uint32_t pages, bool core, bool held_image);
  *  as it is, or it is refused; it never gives up the copy or the image. */
 slot_dl_t app_area_admit_data(uint32_t pages);
 
+/** A bundle in transit of @p pages pages (fw_slot.h, FW_IMAGE_APP_Z) may
+ *  start: it lies at the top of the pages below the area as it is, so the
+ *  bundle it expands into has the room beneath it. Claims every page below
+ *  the area, whose count goes to @p below. One that does not fit there takes
+ *  the rollback copy's pages too (SLOT_DL_DROPS_COPY), as the bundle sent
+ *  whole would, never during a trial; it never gives up the image. */
+slot_dl_t app_area_admit_top(uint32_t pages, uint32_t *below);
+
+/** What the slot holds from page 0 is now @p pages: a bundle in transit has
+ *  expanded into the bundle, and its own pages above are free again. */
+void app_area_low(uint32_t pages);
+
 /** A download may write page @p page now. Near the application's pages after
  *  a TAKES_APP, this gives them up: the record drops the image and the VM
  *  restarts without the application; the pages are writable once it has. */

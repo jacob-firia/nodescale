@@ -318,6 +318,39 @@ slot_dl_t app_area_admit_data(uint32_t pages)
   return admit(pages, false, false, true);
 }
 
+slot_dl_t app_area_admit_top(uint32_t pages, uint32_t *below)
+{
+  int32_t l = lock();
+  uint32_t area = slot_area_pages(&s_area);
+  uint32_t image = s_area.image;
+  bool busy = s_busy;
+  if (s_busy && s_reserve > area) {
+    area = s_reserve;
+  }
+  unlock(l);
+  *below = SLOT_PAGES - area;
+  if (pages <= *below) {
+    // The area may have grown since: admit() then answers other than FITS,
+    // and a fits-only admission refuses.
+    return admit(*below, false, false, true);
+  }
+  // One that does not fit beside the rollback copy takes the copy's pages, as
+  // the bundle sent whole would (slot_plan_download), never during a trial.
+  if (busy || pages > SLOT_PAGES - image) {
+    return SLOT_DL_REFUSED;
+  }
+  *below = SLOT_PAGES - image;
+  slot_dl_t d = admit(*below, false, false, false);
+  return d == SLOT_DL_DROPS_COPY ? d : SLOT_DL_REFUSED;
+}
+
+void app_area_low(uint32_t pages)
+{
+  int32_t l = lock();
+  s_low = (uint16_t)pages;
+  unlock(l);
+}
+
 static slot_dl_t admit(uint32_t pages, bool core, bool held_image, bool fits_only)
 {
   vm_status_t vm;

@@ -202,8 +202,9 @@ endif
 .PHONY: all test clean
 all: test
 
-test: $(TESTS) $(BUILD)/envsensor-0.0.0-test.fpk
-	@set -e; for t in $(filter-out $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_bundle_mgr $(BUILD)/test_gbl_verify $(BUILD)/test_utc_sync,$(TESTS)); do ./$$t; done
+test: $(TESTS) $(BUILD)/envsensor-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz
+	@set -e; for t in $(filter-out $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_bundle_mgr $(BUILD)/test_gbl_verify $(BUILD)/test_utc_sync $(BUILD)/test_app_area,$(TESTS)); do ./$$t; done
+	@./$(BUILD)/test_app_area $(BUILD)/bulk-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz
 	@./$(BUILD)/test_bundle $(BUILD)/envsensor-0.0.0-test.fpk $(SHARED)/bundle/vectors
 	@./$(BUILD)/test_bundle_secure $(BUILD)/envsensor-0.0.0-test.fpk $(SHARED)/bundle/vectors
 	@./$(BUILD)/test_bundle_mgr $(BUILD)/envsensor-0.0.0-test.fpk
@@ -458,10 +459,27 @@ $(BUILD)/test_fw_target: test_fw_target.c ../ota/fw_fetch.c ../ota/fw_fetch.h ..
 APP_AREA_INC := -iquote host/btl -iquote host -iquote $(NODE) -iquote $(BOARD) -iquote $(NODE)/mp -iquote ../../runtime -iquote $(GEN) \
                 -iquote .. -iquote ../ota -DFLASH_PAGE_SIZE=8192
 
+# A bundle in transit expands through the LZMA SDK's decoder (public domain), the
+# same LzmaDec API the reference port links from its vendor SDK. host/lzma holds
+# the upstream copy, so the tests need no vendor SDK.
+LZMA_DIR := host/lzma
+
 $(BUILD)/test_app_area: test_app_area.c $(NODE)/app_area.c $(NODE)/app_area.h $(NODE)/slot_plan.h $(NODE)/fw_slot.c \
                         $(BOARD)/fw_slot_owner.h $(BOARD)/fw_targets.c ../ota/fw_target.h $(NODE)/data_fetch.c \
-                        $(NODE)/data_fetch.h ../ota/fw_fetch.h $(GEN)/features.h $(wildcard host/*.h host/btl/*.h) | $(BUILD)
-	$(CC) $(DM_FLAGS) $(SAN) $(APP_AREA_INC) -o $@ test_app_area.c ../ota/crc32.c $(BOARD)/fw_targets.c
+                        $(NODE)/data_fetch.h ../ota/fw_fetch.h $(NODE)/bundle_z.c $(NODE)/bundle_z.h \
+                        ../ota/bundle.c ../ota/bundle.h $(GEN)/features.h $(wildcard host/*.h host/btl/*.h) | $(BUILD)
+	$(CC) $(DM_FLAGS) $(SAN) $(APP_AREA_INC) -iquote $(LZMA_DIR) -iquote ../cbor/inc -o $@ test_app_area.c \
+	    ../ota/crc32.c ../ota/bundle.c $(BOARD)/fw_targets.c $(LZMA_DIR)/LzmaDec.c $(QCBOR_SRC) -lm
+
+# A test application's bundle, past the decoder's 64 KB window, and its transit
+# file as the gateway writes it.
+$(BUILD)/bulk-0.0.0-test.fpk: host/test_app.py ../../python/tools/bundle.py | $(BUILD)
+	rm -rf $(BUILD)/apps && python3 host/test_app.py $(BUILD)/apps
+	python3 ../../python/tools/bundle.py build bulk --apps $(BUILD)/apps --version 0.0.0-test --out $(BUILD) >/dev/null
+
+$(BUILD)/bulk-0.0.0-test.fpz: $(BUILD)/bulk-0.0.0-test.fpk host/transit_vector.py \
+                              ../../../gateway/gateway-server/src/core/firmware/rules/bundle_transit.py
+	python3 host/transit_vector.py $< $@
 
 # A dev build's signature check (bundle_sig.c) with no site key stored
 # (host/site_key_host.c): every bundle is accepted.

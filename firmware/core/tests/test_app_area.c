@@ -28,6 +28,7 @@
 #include "../../node/app_area.c"
 #include "../../node/fw_slot.c"
 #include "../../node/data_fetch.c"
+#include "../../node/bundle_z.c"
 
 static int s_failures;
 static int s_checks;
@@ -524,6 +525,9 @@ static void boot(bool keep_nv)
   memset(&s_area, 0, sizeof s_area);
   s_busy = s_running = s_released = false;
   s_take_at = s_low = s_reserve = 0;
+  s_write_base = 0;
+  bundle_z_end();
+  memset(&s_expand, 0, sizeof s_expand);
   app_area_init();
 }
 
@@ -1551,7 +1555,197 @@ static void random_writers(void)
   }
 }
 
-int main(void)
+// ---------------------------------------- a bundle in transit (bundle_z.c)
+//
+// A test application's bundle (host/test_app.py) and its transit file as the
+// gateway writes it (gateway/gateway-server's bundle_transit.py, by
+// host/transit_vector.py): 115 KB, past the 64 KB dictionary, so the decoder's window wraps.
+
+static uint8_t s_fpk[200 * 1024];
+static uint32_t s_fpk_len;
+static uint8_t s_fpz[200 * 1024];
+static uint32_t s_fpz_len;
+
+static uint32_t read_file(const char *path, uint8_t *buf, size_t size)
+{
+  FILE *f = fopen(path, "rb");
+  if (f == NULL) {
+    return 0;
+  }
+  size_t n = fread(buf, 1, size, f);
+  fclose(f);
+  return (uint32_t)n;
+}
+
+static uint32_t pages_of(uint32_t bytes)
+{
+  return (bytes + PAGE - 1u) / PAGE;
+}
+
+// The transit file through the slot as a fetch writes it, then the check,
+// which expands it: the outcome. s_dl_touched holds every page it wrote.
+static fw_slot_check_result_t transit_in(const uint8_t *file, uint32_t len)
+{
+  memset(s_dl_touched, 0, sizeof s_dl_touched);
+  memcpy(s_file, file, len);
+  s_file_len = len;
+  s_checked = FW_SLOT_CHECK_CRC_MISMATCH;
+  if (!fw_slot_begin(FW_IMAGE_APP_Z, len)) {
+    return (fw_slot_check_result_t)-1;
+  }
+  for (uint32_t at = 0; at < len; at += 1024) {
+    uint8_t buf[1024];
+    uint32_t n = len - at < 1024 ? len - at : 1024;
+    memcpy(buf, file + at, n);
+    uint32_t w = (n + 3u) & ~3u;
+    memset(buf + n, 0xFF, w - n);
+    CHECK(fw_slot_write_at(at, buf, w));
+  }
+  CHECK(fw_slot_check_start(FW_IMAGE_APP_Z, 0.0f, len, crc32_update(0, file, len), on_checked));
+  drain_timer();
+  return s_checked;
+}
+
+// Staged beneath an application and its copy, which it never touches: the
+// transit file at the top of the pages below them, the bundle at the slot's
+// start, the record naming the bundle and the file it came from.
+static void a_bundle_in_transit_expands_beneath_the_application(void)
+{
+  boot(false);
+  install(13, false, 0xA1);
+  CHECK(install(13, true, 0xB2) == APP_AREA_OK);
+  slot_area_t before = area();
+  uint32_t below = P - slot_area_pages(&before);
+  uint32_t fpz_pages = pages_of(s_fpz_len);
+
+  CHECK(transit_in(s_fpz, s_fpz_len) == FW_SLOT_CHECK_ARMED);
+  CHECK(memcmp(SLOT, s_fpk, s_fpk_len) == 0);
+  for (uint32_t p = 0; p < P; p++) {
+    bool bundle = p < pages_of(s_fpk_len);
+    bool transit = p >= below - fpz_pages && p < below;
+    CHECK(s_dl_touched[p] == (bundle || transit));
+  }
+  slot_area_t after = area();
+  CHECK(area_eq(&after, before.image, before.copy, before.copy_top) && image_is(0xB2));
+
+  uint32_t fpk_crc = crc32_update(0, s_fpk, s_fpk_len), fpz_crc = crc32_update(0, s_fpz, s_fpz_len);
+  fw_slot_stage_record(FW_IMAGE_APP_Z, 0.0f, fpz_crc, s_fpz_len);
+  CHECK(s_staged.target == FW_IMAGE_APP && s_staged.image_id == fpk_crc && s_staged.size == s_fpk_len);
+  CHECK(fw_slot_app_staged_size() == s_fpk_len && fw_slot_low_pages() == pages_of(s_fpk_len));
+  CHECK(fw_slot_holds_staged(FW_IMAGE_APP_Z, 0.0f, fpz_crc));   // a campaign of it is staged
+  CHECK(fw_slot_holds_staged(FW_IMAGE_APP, 0.0f, fpk_crc));
+  CHECK(!fw_slot_holds_staged(FW_IMAGE_APP_Z, 0.0f, fpk_crc));
+  // An install now places its image beside the bundle alone, the transit
+  // file's pages free again.
+  CHECK(app_area_fits(pages_of(s_fpk_len) * PAGE, true) == APP_AREA_OK);
+
+  // A reset: the record restores the bundle.
+  boot(true);
+  memset(&s_staged, 0, sizeof s_staged);
+  s_staged_len = sizeof(staged_nv_t);
+  fw_slot_restore_staged();
+  drain_timer();
+  CHECK(fw_slot_app_staged_size() == s_fpk_len && fw_slot_holds_staged(FW_IMAGE_APP_Z, 0.0f, fpz_crc));
+  CHECK(s_staged_len == sizeof(staged_nv_t));
+}
+
+// One that does not expand leaves nothing staged, and says why: a stream
+// corrupted under a good CRC-32, one cut short, a bundle whose CRC-32 is not
+// its header's. A dictionary past the node's bound is refused at its first
+// block.
+static void a_bundle_in_transit_that_does_not_expand(void)
+{
+  static uint8_t bad[sizeof s_fpz];
+  struct {
+    const char *why;
+    uint32_t at;       // the byte changed, or 0
+    uint8_t xor_with;
+    uint32_t len;      // the length sent
+  } cases[] = {
+    // LZMA may decode a changed byte without an error: then the CRC-32 says so.
+    { "", BUNDLE_Z_HEADER_LEN + 200, 0x5A, s_fpz_len },
+    { "ends before", 0, 0, s_fpz_len / 2 },
+    { "CRC-32", 16, 0x01, s_fpz_len },
+  };
+  for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    boot(false);
+    install(13, false, 0xA1);
+    memcpy(bad, s_fpz, s_fpz_len);
+    if (cases[i].at != 0) {
+      bad[cases[i].at] ^= cases[i].xor_with;
+    }
+    fw_slot_check_result_t r = transit_in(bad, cases[i].len);
+    if (r != FW_SLOT_CHECK_VERIFY_FAILED || strstr(fw_slot_expand_why(), cases[i].why) == NULL) {
+      printf("  transit case %zu: result %d, why \"%s\"\n", i, (int)r, fw_slot_expand_why());
+    }
+    CHECK(r == FW_SLOT_CHECK_VERIFY_FAILED && strstr(fw_slot_expand_why(), cases[i].why) != NULL &&
+          fw_slot_expand_why()[0] != '\0');
+    CHECK(fw_slot_app_staged_size() == 0 && !fw_slot_check_pending() && !s_z.active);
+    CHECK(image_is(0xA1) && fw_slot_begin(FW_IMAGE_APP, PAGE));   // the slot takes writers again
+  }
+  boot(false);
+  install(13, false, 0xA1);
+  memcpy(bad, s_fpz, s_fpz_len);
+  bad[10] ^= 0x10;   // a dictionary of 1 MB
+  CHECK(fw_slot_begin(FW_IMAGE_APP_Z, s_fpz_len) && !fw_slot_write_at(0, bad, 1024));
+  CHECK(fw_slot_app_staged_size() == 0 && image_is(0xA1) && fw_slot_begin(FW_IMAGE_APP, PAGE));
+}
+
+// Where the transit file does not fit below the area as it is, it is
+// refused, and never takes the copy; where it fits but its bundle would not
+// fit beneath it, the expansion is refused. The copy stays either way.
+static void a_bundle_in_transit_without_room_is_refused_at_its_first_block(void)
+{
+  boot(false);
+  install(30, false, 0xA1);
+  CHECK(install(30, true, 0xB2) == APP_AREA_OK);   // 60 of 80 pages
+  slot_area_t before = area();
+  uint32_t below = P - slot_area_pages(&before);
+  static uint8_t big[sizeof s_fpz];
+  memcpy(big, s_fpz, s_fpz_len);
+  // Fits, but leaves too little beneath for the bundle: padded to the pages
+  // below, less one, so the 14-page bundle has one. Refused at its first
+  // block, before the rest is sent.
+  uint32_t len = (below - 1) * PAGE;
+  memset(big + s_fpz_len, 0, len - s_fpz_len);
+  CHECK(fw_slot_begin(FW_IMAGE_APP_Z, len));
+  CHECK(!fw_slot_write_at(0, big, 1024));
+  slot_area_t a = area();
+  CHECK(area_eq(&a, before.image, before.copy, before.copy_top) && image_is(0xB2));
+}
+
+// One too big to fit beside the rollback copy takes the copy's pages, as the
+// bundle sent whole would; the application's own stay.
+static void a_bundle_in_transit_too_big_beside_the_copy_takes_it(void)
+{
+  boot(false);
+  install(30, false, 0xA1);
+  CHECK(install(30, true, 0xB2) == APP_AREA_OK);   // 60 of 80 pages
+  slot_area_t before = area();
+  uint32_t below = P - slot_area_pages(&before);
+  CHECK(fw_slot_begin(FW_IMAGE_APP_Z, (below + 1) * PAGE));
+  slot_area_t a = area();
+  CHECK(a.image == before.image && a.copy == 0 && image_is(0xB2));
+  CHECK(!fw_slot_begin(FW_IMAGE_APP_Z, (P - before.image + 1) * PAGE));
+}
+
+// A record a core before transit files wrote (no src_id) is still read: the
+// staged image it names is restored, and a commit's reset still claimed.
+static void a_record_before_transit_files_is_read(void)
+{
+  boot(false);
+  CHECK(download(FW_IMAGE_APP, 3, false) == 3);
+  CHECK(check(FW_IMAGE_APP, 0.0f, 3));
+  fw_slot_stage_record(FW_IMAGE_APP, 0.0f, crc32_update(0, SLOT, 3 * PAGE), 3 * PAGE);
+  CHECK(s_staged_len == STAGED_NV_V1_LEN);   // no transit file: the older cores' record
+  s_staged_len = STAGED_NV_V1_LEN;   // as the older core wrote it
+  memset(&s_staged, 0, sizeof s_staged);
+  fw_slot_restore_staged();
+  drain_timer();
+  CHECK(fw_slot_app_staged_size() == 3 * PAGE);
+}
+
+int main(int argc, char *argv[])
 {
   void *at = mmap(SLOT, LAYOUT_SLOT_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1,
                   0);
@@ -1581,6 +1775,18 @@ int main(void)
   a_staged_record_not_yet_restored_refuses_a_data_file();
   a_data_file_over_usb_is_read_as_fetched();
   a_usb_data_file_is_refused_only_by_others();
+  a_record_before_transit_files_is_read();
+  if (argc == 3) {
+    s_fpk_len = read_file(argv[1], s_fpk, sizeof s_fpk);
+    s_fpz_len = read_file(argv[2], s_fpz, sizeof s_fpz);
+    CHECK(s_fpk_len > 64 * 1024 && s_fpz_len > BUNDLE_Z_HEADER_LEN && s_fpz_len < sizeof s_fpz);
+    a_bundle_in_transit_expands_beneath_the_application();
+    a_bundle_in_transit_that_does_not_expand();
+    a_bundle_in_transit_without_room_is_refused_at_its_first_block();
+    a_bundle_in_transit_too_big_beside_the_copy_takes_it();
+  } else {
+    printf("test_app_area: no bundle and transit file given; their cases skipped\n");
+  }
   printf("test_app_area: %d checks, %d failed\n", s_checks, s_failures);
   return s_failures != 0;
 }

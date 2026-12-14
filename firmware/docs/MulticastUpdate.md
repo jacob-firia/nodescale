@@ -261,6 +261,11 @@ line. The staged record is deleted once the new version runs.
 The core stages an application bundle (`.fpk`, `FirmwareUpdate.md` §4) by the same
 rules, so one campaign updates a fleet's application as it does its core.
 
+Target 5 is the same bundle in transit (`.fpz`, `FirmwareUpdate.md` §4.7), with the same tag
+in the version bytes: the receiver assembles it as it does target 3, and the slot owner expands
+it into the bundle before it is staged. A core before 1.7 drops target 5, so the gateway sends it
+only when every enrolled node's core takes it.
+
 | | an image | a bundle |
 |---|---|---|
 | Enroll | `fwMainSet` / `fwCoprocSet` = `-v` | `app.set = "-<app>@<version>"` |

@@ -42,10 +42,20 @@ static inline bool fw_version_eq(float a, float b)
  * version a float can name, so its record carries 0. A data file (data_fetch.h,
  * such as another chip's firmware image an application sends on) is fetched here
  * only when nothing else is staged, armed or wanted, and never staged: it is
- * the lowest writer, which any other displaces. Never on the multicast wire. */
+ * the lowest writer, which any other displaces. Never on the multicast wire.
+ *
+ * A bundle in transit (bundle.h, FPZ1: <app>-<version>.fpz) arrives as
+ * FW_IMAGE_APP_Z, by unicast or multicast, and the owner places it at the top
+ * of the pages below the application's area, its offsets from there. Its
+ * check, once the CRC-32 passes, expands it into the slot's start as the
+ * bundle itself, and the outcome is that bundle's: staged as FW_IMAGE_APP,
+ * which every reader after takes as if it had arrived whole. Its staged
+ * record names the bundle and remembers the transit file it came from, so
+ * fw_slot_holds_staged(FW_IMAGE_APP_Z, ...) answers for a campaign of it. */
 typedef enum {
-  FW_IMAGE_APP  = 3,
-  FW_IMAGE_DATA = 4,
+  FW_IMAGE_APP   = 3,
+  FW_IMAGE_DATA  = 4,
+  FW_IMAGE_APP_Z = 5,
 } fw_image_target_t;
 
 /* Outcome of fw_slot_check_start(). */
@@ -55,8 +65,12 @@ typedef enum {
                                    against its enrollment */
   FW_SLOT_CHECK_CRC_MISMATCH,   /* the slot's CRC-32 is not the expected one; nothing reported */
   FW_SLOT_CHECK_VERIFY_FAILED,  /* the image was rejected (the bootloader's verify, or it is
-                                   not built for this board); reported ERROR/VERIFY */
+                                   not built for this board); reported ERROR/VERIFY. A bundle
+                                   in transit that did not expand (fw_slot_expand_why()) */
 } fw_slot_check_result_t;
+
+/** Why the last bundle in transit did not expand, or "". */
+const char *fw_slot_expand_why(void);
 
 /* Called on the application task with the outcome of a check. */
 typedef void (*fw_slot_check_done_fn)(fw_slot_check_result_t result);
@@ -117,7 +131,9 @@ bool fw_slot_check_start(fw_image_target_t target, float version, uint32_t size,
                          fw_slot_check_done_fn done);
 
 /** Record the armed image as staged, so the hold survives a reboot. Called
- *  once a check reports FW_SLOT_CHECK_ARMED. Any later begin deletes it. */
+ *  once a check reports FW_SLOT_CHECK_ARMED. Any later begin deletes it. For
+ *  a bundle in transit, @p image_id and @p size are the transit file's, and
+ *  the record names the bundle it expanded into. */
 void fw_slot_stage_record(fw_image_target_t target, float version, uint32_t image_id, uint32_t size);
 
 /** Whether the slot holds this image, staged and checked. */

@@ -80,6 +80,7 @@ extern "C" {
 #define BUNDLE_SIG_LEN      64         /* its length after the hash */
 #define BUNDLE_EXT          "fpk"      /* <app>-<version>.fpk: the bundle as built */
 #define BUNDLE_SIGNED_EXT   "sfpk"     /* <app>-<version>.sfpk: the form a gateway signed */
+#define BUNDLE_Z_EXT        "fpz"      /* <app>-<version>.fpz: the bundle in transit, below */
 #define BUNDLE_HEADER_MAX   4096       /* 64 paths of 47 characters, and the rest */
 #define BUNDLE_MAX_FILES    64
 #define BUNDLE_APP_MAX      24         /* with the NUL */
@@ -142,6 +143,44 @@ bundle_err_t bundle_parse(const uint8_t *header, uint32_t header_len, uint32_t s
 bool bundle_path_ok(const char *path);
 
 const char *bundle_err_name(bundle_err_t err);
+
+/* A bundle in transit: <app>-<version>.fpz, the bundle compressed for the
+ * mesh. The gateway writes it beside each .fpk; a node expands it into the
+ * slot as the bundle itself before anything reads it, so the bundle's hash,
+ * header, install, trial and rollback are the .fpk's exactly.
+ *
+ *   0   "FPZ1"
+ *   4   method: 1, LZMA (a raw LZMA stream, with or without an end mark)
+ *   5   the LZMA properties byte, (pb * 5 + lp) * 9 + lc; lc + lp at most 3
+ *   6   0, 0
+ *   8   the dictionary's size, 32-bit little-endian, 4 KB to 64 KB
+ *   12  the bundle's size N
+ *   16  the bundle's CRC-32 (crc32.h)
+ *   20  the stream, which expands to exactly N bytes
+ *
+ * The bounds are the node's memory: the dictionary and the decoder's
+ * probabilities (6 KB to 16 KB as lc + lp goes 0 to 3) are allocated only
+ * while a bundle expands, from the C heap.
+ */
+#define BUNDLE_Z_MAGIC      "FPZ1"
+#define BUNDLE_Z_HEADER_LEN 20
+#define BUNDLE_Z_LZMA       1
+#define BUNDLE_Z_DICT_MIN   4096
+#define BUNDLE_Z_DICT_MAX   65536
+#define BUNDLE_Z_LCLP_MAX   3
+
+typedef struct {
+  uint8_t method;
+  uint8_t props;       /* the LZMA properties byte */
+  uint32_t dict;       /* the dictionary's size */
+  uint32_t size;       /* the bundle's */
+  uint32_t crc;        /* the bundle's CRC-32 */
+} bundle_z_t;
+
+/** Parse a transit header, @p len bytes from the file's start. False when
+ *  they are not one this node can expand: another magic or method, bounds
+ *  past the ones above, or a bundle too short to be one. */
+bool bundle_z_parse(const uint8_t *head, uint32_t len, bundle_z_t *out);
 
 #ifdef __cplusplus
 }

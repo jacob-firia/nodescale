@@ -28,7 +28,9 @@
 #include "em_msc.h"
 #else
 #include "app_area.h"
+#include "bundle_z.h"
 #endif
+#include "bundle.h"
 #include "crc32.h"
 #include "features.h"
 #include "fw_target.h"
@@ -82,6 +84,7 @@ static bool s_leased;               /* a fed chip's update or a bundle install r
 static uint32_t s_gen;              /* fw_slot_generation() */
 static fw_image_target_t s_target;  /* the last begin's */
 static uint32_t s_image_size;       /* the last begin's, exact */
+static uint32_t s_write_base;       /* where it lies: the slot's start, or a bundle in transit's place */
 static uint32_t s_base;             /* the slot's address, from the bootloader */
 static uint32_t s_erased[SLOT_MAX_PAGES / 32];
 static fw_slot_stats_t s_stats;
@@ -95,8 +98,22 @@ typedef struct {
   float    version;
   uint32_t image_id;    /* CRC-32 of the image, checked against the slot at boot */
   uint32_t size;
+  uint32_t src_id;      /* a bundle expanded from a transit file: that file's CRC-32; else 0 */
 } staged_nv_t;
 static staged_nv_t s_staged;
+
+/* A core before bundles in transit wrote the record without src_id. */
+#define STAGED_NV_V1_LEN offsetof(staged_nv_t, src_id)
+
+static bool read_record(staged_nv_t *rec)
+{
+  uint32_t type;
+  size_t len;
+  memset(rec, 0, sizeof *rec);
+  return nvm3_getObjectInfo(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE, &type, &len) == ECODE_NVM3_OK &&
+         (len == sizeof *rec || len == STAGED_NV_V1_LEN) &&
+         nvm3_readData(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE, rec, len) == ECODE_NVM3_OK;
+}
 
 // ------------------------------------------------------------ state words
 
@@ -154,7 +171,11 @@ static void report_self(int32_t pct, fw_ota_state_t sta, fw_ota_err_t err)
 static const char *target_name(fw_image_target_t target)
 {
   const fw_target_t *t = fw_target_find(target);
-  return t != NULL ? t->name : target == FW_IMAGE_APP ? "bundle" : target == FW_IMAGE_DATA ? "data" : "?";
+  return t != NULL                   ? t->name
+         : target == FW_IMAGE_APP   ? "bundle"
+         : target == FW_IMAGE_APP_Z ? "bundle in transit"
+         : target == FW_IMAGE_DATA  ? "data"
+                                    : "?";
 }
 
 static const char *self_name(void)
@@ -205,6 +226,7 @@ static int32_t write_storage(uint32_t offset, const uint8_t *buf, size_t len)
 
 bool fw_slot_read_at(uint32_t offset, uint8_t *buf, size_t len)
 {
+  offset += s_write_base;
   if ((uint64_t)offset + len > FW_SLOT_RAW_SIZE) {
     return false;
   }
@@ -237,7 +259,7 @@ static int32_t write_storage(uint32_t offset, const uint8_t *buf, size_t len)
 
 bool fw_slot_read_at(uint32_t offset, uint8_t *buf, size_t len)
 {
-  return bootloader_readStorage(SLOT_ID, offset, buf, len) == BOOTLOADER_OK;
+  return bootloader_readStorage(SLOT_ID, s_write_base + offset, buf, len) == BOOTLOADER_OK;
 }
 
 #endif
@@ -292,13 +314,26 @@ static bool begin(fw_image_target_t target, uint32_t image_size)
                   (unsigned long)image_size, (unsigned long)capacity);
     return false;
   }
+  uint32_t base = 0;
 #if !defined(FW_SLOT_RAW_BASE)
   // The application's area at the slot's top: the download fits below it, or
-  // takes the rollback copy's pages, or (a core image) the application's.
+  // takes the rollback copy's pages, or (a core image) the application's. A
+  // bundle in transit lies at the top of the pages below it, leaving the room
+  // beneath for the bundle it expands into.
   uint32_t pages = (image_size + FLASH_PAGE_SIZE - 1u) / FLASH_PAGE_SIZE;
-  slot_dl_t d = target == FW_IMAGE_DATA ? app_area_admit_data(pages)
-                                        : app_area_admit(pages, fw_target_is(target, FW_APPLY_SELF), held_image);
+  uint32_t below = 0;
+  slot_dl_t d = target == FW_IMAGE_DATA    ? app_area_admit_data(pages)
+                : target == FW_IMAGE_APP_Z ? app_area_admit_top(pages, &below)
+                                           : app_area_admit(pages, fw_target_is(target, FW_APPLY_SELF), held_image);
   if (d == SLOT_DL_REFUSED) {
+    return false;
+  }
+  if (target == FW_IMAGE_APP_Z) {
+    base = (below - pages) * FLASH_PAGE_SIZE;
+  }
+#else
+  // A coprocessor dev kit stages images to measure a campaign; it expands nothing.
+  if (target == FW_IMAGE_APP_Z) {
     return false;
   }
 #endif
@@ -307,6 +342,7 @@ static bool begin(fw_image_target_t target, uint32_t image_size)
   // record goes with it, and the arm property stops naming an image.
   set_armed_prop(0.0f);
   s_image_size = image_size;
+  s_write_base = base;
   memset(s_erased, 0, sizeof s_erased);
   s_gen++;
   s_target = target;
@@ -330,6 +366,21 @@ bool fw_slot_write_at(uint32_t offset, const uint8_t *buf, size_t len)
   if (len == 0 || (offset & 3u) || (len & 3u) || (uint64_t)offset + len > limit) {
     return false;
   }
+#if !defined(FW_SLOT_RAW_BASE)
+  // A bundle in transit names its bundle in its first block: one that is not
+  // a transit file this core expands, or whose bundle has no room beneath it,
+  // is refused there rather than after the whole download.
+  if (s_target == FW_IMAGE_APP_Z && offset == 0) {
+    bundle_z_t z;
+    if (len < BUNDLE_Z_HEADER_LEN || !bundle_z_parse(buf, s_image_size, &z) || z.size > s_write_base) {
+      core_log(APP_LOG_LEVEL_WARNING, "Slot: a bundle in transit refused at its first block (%lu B to %lu B of room)\n",
+               (unsigned long)(len < BUNDLE_Z_HEADER_LEN ? 0u : z.size), (unsigned long)s_write_base);
+      report(s_target, 0, FW_OTA_ERROR, FW_OTA_ERR_WRITE);
+      return false;
+    }
+  }
+#endif
+  offset += s_write_base;   // a page multiple
   for (uint32_t page = offset / FLASH_PAGE_SIZE; page <= (offset + len - 1u) / FLASH_PAGE_SIZE; page++) {
     if (page >= SLOT_MAX_PAGES) {
       return false;
@@ -384,7 +435,27 @@ typedef enum {
 #if defined(NODESCALE_SECURE_BUILD)
   CHECK_SIGNATURE,
 #endif
+  CHECK_EXPAND_INIT,
+  CHECK_EXPAND,
 } check_phase_t;
+
+/* A bundle in transit expands this much of its bundle per call, inside the
+ * slice's time. */
+#define EXPAND_STEP_BYTES 1024u
+
+/* The bundle the last transit file expanded into, for its staged record, and
+ * the transit file's end while it expands, which the slot still holds. */
+static struct {
+  uint32_t crc;
+  uint32_t size;
+  uint32_t transit_end;
+  const char *why;
+} s_expand;
+
+const char *fw_slot_expand_why(void)
+{
+  return s_expand.why != NULL ? s_expand.why : "";
+}
 
 static struct {
   check_phase_t phase;
@@ -394,6 +465,7 @@ static struct {
   uint32_t expect_crc;
   uint32_t offset;
   uint32_t crc;
+  uint32_t from;        /* a bundle expanded from a transit file: that file's size */
   fw_slot_check_done_fn done;
   uint32_t slices;
   uint32_t longest_ms;
@@ -469,6 +541,12 @@ static void check_finish(fw_slot_check_result_t result, int32_t ret)
 
   switch (result) {
     case FW_SLOT_CHECK_ARMED:
+      if (s_check.target == FW_IMAGE_APP && s_check.from != 0) {
+        app_log_info("Bundle staged in the slot (%lu B, expanded from %lu B in %lu slices, longest %lu ms)\n",
+                     (unsigned long)s_check.size, (unsigned long)s_check.from, (unsigned long)s_check.slices,
+                     (unsigned long)s_check.longest_ms);
+        break;
+      }
       if (s_check.target == FW_IMAGE_APP) {
         app_log_info("Bundle staged in the slot (%lu B)\n", (unsigned long)s_check.size);
         break;
@@ -498,6 +576,11 @@ static void check_finish(fw_slot_check_result_t result, int32_t ret)
                     (unsigned long)s_check.crc, (unsigned long)s_check.expect_crc);
       break;
     case FW_SLOT_CHECK_VERIFY_FAILED:
+      if (s_check.target == FW_IMAGE_APP_Z) {
+        core_log(APP_LOG_LEVEL_WARNING, "The bundle in transit (%lu B) did not expand: %s\n",
+                 (unsigned long)s_check.size, fw_slot_expand_why());
+        break;
+      }
       core_log(APP_LOG_LEVEL_ERROR, "ERROR: %s image v%.1f rejected (%s, 0x%lx)\n", what,
                     (double)s_check.version, ret == 0 ? "built for another board" : "bootloader verify",
                     (unsigned long)ret);
@@ -509,6 +592,10 @@ static void check_finish(fw_slot_check_result_t result, int32_t ret)
   }
   s_stats.slices = s_check.slices;
   s_stats.longest_ms = s_check.longest_ms;
+#if !defined(FW_SLOT_RAW_BASE)
+  bundle_z_end();
+#endif
+  s_expand.transit_end = 0;
   s_check.phase = CHECK_IDLE;
   s_check_pending = false;
   if (done != NULL) {
@@ -537,7 +624,7 @@ static void check_step(void *arg)
             check_finish(FW_SLOT_CHECK_CRC_MISMATCH, 0);
             return;
           }
-          s_check.phase = CHECK_PRODUCT;
+          s_check.phase = s_check.target == FW_IMAGE_APP_Z ? CHECK_EXPAND_INIT : CHECK_PRODUCT;
           break;
         }
         {
@@ -616,6 +703,65 @@ static void check_step(void *arg)
         s_check.phase = CHECK_VERIFY;
         break;
 
+#if !defined(FW_SLOT_RAW_BASE)
+      case CHECK_EXPAND_INIT:
+        // The transit file passed its CRC: expand it into the slot's start,
+        // below it, as the bundle, then check that like any bundle.
+        {
+          const uint8_t *src = fw_slot_mapped();
+          bundle_z_t z;
+          s_expand.why = NULL;
+          if (src == NULL || !bundle_z_parse(src + s_write_base, s_check.size, &z)) {
+            s_expand.why = "not a bundle in transit this core expands";
+          } else if (z.size > s_write_base) {
+            s_expand.why = "no room for the bundle below it";
+          } else if (!bundle_z_begin(src + s_write_base, s_check.size, &z, fw_slot_write_at)) {
+            s_expand.why = bundle_z_why();
+          }
+          if (s_expand.why != NULL) {
+            check_finish(FW_SLOT_CHECK_VERIFY_FAILED, 0);
+            return;
+          }
+          s_expand.crc = z.crc;
+          s_expand.size = z.size;
+          s_expand.transit_end = s_write_base + s_check.size;
+          s_target = FW_IMAGE_APP;
+          s_write_base = 0;
+          s_image_size = z.size;
+          s_check.phase = CHECK_EXPAND;
+        }
+        break;
+
+      case CHECK_EXPAND:
+        switch (bundle_z_step(EXPAND_STEP_BYTES)) {
+          case BUNDLE_Z_MORE:
+            break;
+          case BUNDLE_Z_DONE:
+            // Read back what was written, as any image is checked.
+            app_area_low((s_expand.size + FLASH_PAGE_SIZE - 1u) / FLASH_PAGE_SIZE);
+            s_expand.transit_end = 0;
+            s_check.from = s_check.size;
+            s_check.target = FW_IMAGE_APP;
+            s_check.size = s_expand.size;
+            s_check.expect_crc = s_expand.crc;
+            s_check.offset = 0;
+            s_check.crc = 0;
+            s_check.phase = CHECK_CRC;
+            break;
+          case BUNDLE_Z_FAILED:
+            s_expand.why = bundle_z_why();
+            s_check.target = FW_IMAGE_APP_Z;
+            check_finish(FW_SLOT_CHECK_VERIFY_FAILED, 0);
+            return;
+        }
+        break;
+#else
+      case CHECK_EXPAND_INIT:
+      case CHECK_EXPAND:
+        check_finish(FW_SLOT_CHECK_VERIFY_FAILED, 0);
+        return;
+#endif
+
       case CHECK_VERIFY:
         ret = bootloader_continueVerifyImage(s_verify_ctx, NULL);
         if (ret == BOOTLOADER_ERROR_PARSE_SUCCESS) {
@@ -680,7 +826,16 @@ bool fw_slot_check_start(fw_image_target_t target, float version, uint32_t size,
 void fw_slot_stage_record(fw_image_target_t target, float version, uint32_t image_id, uint32_t size)
 {
   staged_nv_t rec = { .target = (uint8_t)target, .version = version, .image_id = image_id, .size = size };
-  Ecode_t ec = nvm3_writeData(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE, &rec, sizeof rec);
+  if (target == FW_IMAGE_APP_Z) {
+    // What is staged is the bundle it expanded into; the transit file is
+    // remembered so a campaign of it finds it staged (fw_slot_holds_staged()).
+    rec = (staged_nv_t){ .target = FW_IMAGE_APP, .version = version, .image_id = s_expand.crc,
+                         .size = s_expand.size, .src_id = image_id };
+  }
+  // Without a transit file the record keeps its older 16 bytes, so an older
+  // core installed from it still reads it (its commit's reset reason).
+  Ecode_t ec = nvm3_writeData(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE, &rec,
+                              rec.src_id != 0 ? sizeof rec : STAGED_NV_V1_LEN);
   if (ec != ECODE_NVM3_OK) {
     // Held for this boot; it just will not survive one.
     core_log(APP_LOG_LEVEL_ERROR, "ERROR: the staged record did not write (0x%08lX)\n", (unsigned long)ec);
@@ -690,6 +845,11 @@ void fw_slot_stage_record(fw_image_target_t target, float version, uint32_t imag
 
 bool fw_slot_holds_staged(fw_image_target_t target, float version, uint32_t image_id)
 {
+  if (target == FW_IMAGE_APP_Z) {
+    // The bundle a transit file expanded into.
+    return s_staged.image_id != 0 && s_staged.src_id == image_id && s_staged.target == FW_IMAGE_APP &&
+           fw_version_eq(s_staged.version, version);
+  }
   return s_staged.image_id != 0 && s_staged.image_id == image_id && s_staged.target == target &&
          fw_version_eq(s_staged.version, version);
 }
@@ -799,7 +959,7 @@ void fw_slot_restore_staged(void)
   if (nvm3_getObjectInfo(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE, &type, &len) != ECODE_NVM3_OK) {
     return;
   }
-  if (len != sizeof rec || nvm3_readData(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE, &rec, sizeof rec) != ECODE_NVM3_OK ||
+  if (!read_record(&rec) ||
       (fw_target_find((fw_image_target_t)rec.target) == NULL && rec.target != FW_IMAGE_APP)) {
     fw_slot_forget_staged();
     return;
@@ -818,6 +978,7 @@ void fw_slot_restore_staged(void)
   // Trust the record only while the slot still holds the bytes it describes.
   s_restore = rec;
   s_image_size = rec.size;
+  s_write_base = 0;
   if (!fw_slot_check_start((fw_image_target_t)rec.target, rec.version, rec.size, rec.image_id, restore_done)) {
     core_log(APP_LOG_LEVEL_WARNING, "The staged record v%.1f was not re-checked: the slot is busy\n",
                   (double)rec.version);
@@ -830,8 +991,8 @@ void fw_slot_claim_commit_reset(void)
 {
   staged_nv_t rec;
   char reason[40];
-  if (nvm3_readData(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE, &rec, sizeof rec) != ECODE_NVM3_OK ||
-      !fw_target_is((fw_image_target_t)rec.target, FW_APPLY_SELF) || !fw_version_eq(rec.version, self_cur())) {
+  if (!read_record(&rec) || !fw_target_is((fw_image_target_t)rec.target, FW_APPLY_SELF) ||
+      !fw_version_eq(rec.version, self_cur())) {
     return;
   }
   (void)snprintf(reason, sizeof reason, "OTA: commit %s v%.1f", self_name(), (double)rec.version);
@@ -945,9 +1106,15 @@ void fw_slot_disarm_for(float goal)
 
 uint32_t fw_slot_low_pages(void)
 {
-  // s_image_size is the size of what the slot holds (begin, or a boot restore, sets it).
+  // s_image_size is the size of what the slot holds (begin, or a boot restore,
+  // sets it), from s_write_base: a bundle in transit lies above the slot's
+  // start, and while it expands the slot holds it and the bundle beneath.
   bool holds = s_staged.image_id != 0 || s_check_pending || s_leased || s_armed_version > 0.0f || s_committing;
-  return holds ? (s_image_size + FLASH_PAGE_SIZE - 1u) / FLASH_PAGE_SIZE : 0u;
+  uint32_t end = s_write_base + s_image_size;
+  if (s_expand.transit_end > end) {
+    end = s_expand.transit_end;
+  }
+  return holds ? (end + FLASH_PAGE_SIZE - 1u) / FLASH_PAGE_SIZE : 0u;
 }
 
 void fw_slot_get_stats(fw_slot_stats_t *out)

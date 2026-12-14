@@ -470,7 +470,7 @@ static void restore(void *arg)
 static const char *target_name(uint8_t target)
 {
   const fw_target_t *t = fw_target_find((fw_image_target_t)target);
-  return t != NULL ? t->name : target == FW_IMAGE_APP ? "bundle" : "?";
+  return t != NULL ? t->name : target == FW_IMAGE_APP || target == FW_IMAGE_APP_Z ? "bundle" : "?";
 }
 
 static void cmd_mfota(int argc, char *argv[])

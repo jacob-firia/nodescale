@@ -421,35 +421,69 @@ static void verify(void)
 // ----------------------------------------------------------------- fetch
 
 static net_addr_t s_fetch_gateway;
-static bool s_fetch_signed;  // the download asks for the signed form (bundle.h)
 static fw_fetch_result_t s_fetch_result;   // fetch_done()'s, while the lock was held
+
+// The bundle is fetched in the first form the gateway serves: signed,
+// <app>-<version>.sfpk, which a gateway with a site key writes (bundle.h); then
+// in transit, .fpz; then whole, .fpk, when the gateway has no .fpz or the one it
+// sent did not stage: not found, refused by the slot (no room at the top for
+// it), or one that failed its CRC-32 or did not expand. A transfer that failed
+// is tried again as it was. The bundle that runs is the same in every form.
+typedef enum {
+  FETCH_SIGNED,
+  FETCH_TRANSIT,
+  FETCH_WHOLE,
+} fetch_form_t;
+
+static fetch_form_t s_fetch_form;          // the form the download running asks for
+static char s_whole_for[APP_ID_CHARS];     // "<app>@<version>" to fetch whole: its transit file failed
 
 static void fetch_done(fw_fetch_result_t result);
 
-static bool fetch_form(bool signed_form)
+static bool fetch_form(fetch_form_t form)
 {
+  static const char *const ext[] = { BUNDLE_SIGNED_EXT, BUNDLE_Z_EXT, BUNDLE_EXT };
   char name[TFTP_GET_FILENAME_MAX];
-  if (snprintf(name, sizeof name, "%s-%s.%s", s_info.app, s_info.version,
-               signed_form ? BUNDLE_SIGNED_EXT : BUNDLE_EXT) >= (int)sizeof name ||
-      !fw_fetch_start_file(FW_IMAGE_APP, name, 0.0f, &s_fetch_gateway, fetch_done)) {
+  if (snprintf(name, sizeof name, "%s-%s.%s", s_info.app, s_info.version, ext[form]) >= (int)sizeof name ||
+      !fw_fetch_start_file(form == FETCH_TRANSIT ? FW_IMAGE_APP_Z : FW_IMAGE_APP, name, 0.0f, &s_fetch_gateway,
+                           fetch_done)) {
     return false;
   }
-  s_fetch_signed = signed_form;
+  s_fetch_form = form;
   app_log_info("Bundle: downloading %s\n", name);
   return true;
 }
 
-// The gateway has no signed form (it does not sign): ask for the bundle as built.
+// The gateway has no signed form (it holds no site key), or the transit file
+// did not serve: ask for the bundle unsigned, in transit unless that failed.
 static void fetch_unsigned(void *arg)
 {
   (void)arg;
   if (!handler_lock(fetch_unsigned)) {
     return;
   }
-  if (s_state == ST_FETCHING && !fetch_form(false)) {
+  char id[APP_ID_CHARS];
+  (void)snprintf(id, sizeof id, "%s@%s", s_info.app, s_info.version);
+  if (s_state == ST_FETCHING && !fetch_form(strcmp(id, s_whole_for) == 0 ? FETCH_WHOLE : FETCH_TRANSIT)) {
     fail(APP_ERR_NET, "the download did not start");
   }
   unlock();
+}
+
+// A transit file that did not serve: fetch the bundle whole at once, in the
+// same attempt.
+static bool fetch_whole_instead(fw_fetch_result_t result)
+{
+  if (s_fetch_form != FETCH_TRANSIT || result == FW_FETCH_NET) {
+    return false;
+  }
+  (void)snprintf(s_whole_for, sizeof s_whole_for, "%s@%s", s_info.app, s_info.version);
+  app_log_info("Bundle: %s in transit %s; fetching it whole\n", s_whole_for,
+               result == FW_FETCH_NOT_FOUND ? "is not on the gateway" : fw_fetch_result_name(result));
+  if (!post_event_handler(fetch_unsigned, NULL)) {
+    post_event_handler_delayed(fetch_unsigned, NULL, 10);
+  }
+  return true;
 }
 
 static void fetch_again(void *arg)
@@ -463,11 +497,13 @@ static void fetch_done_locked(fw_fetch_result_t result)
   if (s_state != ST_FETCHING) {
     return;
   }
-  if (result == FW_FETCH_NOT_FOUND && s_fetch_signed) {
-    s_fetch_signed = false;
+  if (result == FW_FETCH_NOT_FOUND && s_fetch_form == FETCH_SIGNED) {
     if (!post_event_handler(fetch_unsigned, NULL)) {
       post_event_handler_delayed(fetch_unsigned, NULL, 10);
     }
+    return;
+  }
+  if (result != FW_FETCH_OK && fetch_whole_instead(result)) {
     return;
   }
   if (result != FW_FETCH_OK) {
@@ -1258,7 +1294,7 @@ static void report_enrolled(app_properties_t *a)
     a->sta = APP_STA_STAGED;
     a->err = APP_ERR_NONE;
     a->pct = 100;
-  } else if (img.in_progress && img.target == FW_IMAGE_APP) {
+  } else if (img.in_progress && (img.target == FW_IMAGE_APP || img.target == FW_IMAGE_APP_Z)) {
     a->sta = APP_STA_DOWNLOADING;
     a->err = APP_ERR_NONE;
     a->pct = img.app_pct;
@@ -1278,7 +1314,7 @@ static bool start_fetch(const char *app, const char *version, const net_addr_t *
   strncpy(s_info.version, version, sizeof s_info.version - 1);
   s_last[0] = '\0';
   s_fetch_gateway = *gateway;
-  if (!fetch_form(true)) {
+  if (!fetch_form(FETCH_SIGNED)) {
     return false;
   }
   set_state(ST_FETCHING);

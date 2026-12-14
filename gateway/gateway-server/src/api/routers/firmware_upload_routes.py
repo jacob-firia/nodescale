@@ -96,6 +96,10 @@ async def upload_firmware(
     # confirm — reflects the new firmware. Symmetric with delete_firmware.
     if hasattr(firmware_provider, "invalidate_scan_cache"):
         firmware_provider.invalidate_scan_cache()
+    # A bundle's transit file (.fpz) goes beside it, for the cores that fetch
+    # it; compressing takes a second or two, so off the event loop.
+    if result.processor == "app" and hasattr(firmware_provider, "sync_transit"):
+        await asyncio.to_thread(firmware_provider.sync_transit)
 
     if result.filename.endswith(".fpk"):
         node_log_service = getattr(request.app.state, "node_log_service", None)

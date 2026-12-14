@@ -41,6 +41,7 @@ from src.core.firmware.rules.bundle_rules import (
     validate_bundle_prefix,
 )
 from src.core.firmware.rules.bundle_schemas import LearnError
+from src.core.firmware.rules.bundle_transit import transit_filename
 from src.core.firmware.rules.image_targets import image_processors
 from src.core.firmware.rules.library_kinds import LIBRARY_KINDS, LibraryKind
 from src.core.firmware.rules.upload_rules import (
@@ -256,6 +257,12 @@ def _temp_removed_on_error(temp_path: Path) -> Iterator[None]:
     except OSError as e:
         temp_path.unlink(missing_ok=True)
         raise FirmwareStorageError(f"Cannot write firmware file: {e}") from e
+
+
+def _drop_made_from(bundle_path: Path) -> None:
+    """Remove the files the gateway made from the bundle at *bundle_path*: its transit file (.fpz)."""
+    with contextlib.suppress(OSError):
+        bundle_path.with_name(transit_filename(bundle_path.name)).unlink(missing_ok=True)
 
 
 def _compute_file_sha256(file_path: Path) -> str:
@@ -612,6 +619,11 @@ async def upload_firmware(  # noqa: C901
                         checksum=checksum,
                         message="Firmware already up to date (identical file)",
                     )
+
+            # A bundle uploaded again over another build: the files made from
+            # the old one go first, so no node or campaign is served them.
+            if is_bundle and target_path.exists():
+                _drop_made_from(target_path)
 
             # Atomic rename: temp → target
             temp_path.replace(target_path)
