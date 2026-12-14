@@ -321,6 +321,32 @@ check "another gateway gets another key" '! grep -qx "OT_NETWORK_KEY=$key" "$H/r
 run
 check "a re-run without --radio leaves the radio as it was" 'grep -qx BORDER_ROUTER=openthread "$H/root$G/.env" && grep -q "no change" <<< "$out"'
 
+host zigbee debian 13 arm64; run --radio zigbee
+Z="$H/root$G/zigbee"
+check "--radio zigbee: the zigbee overlay and its files, no border router, no radio profile" \
+  '[ "$code" = 0 ] && grep -qx "COMPOSE_FILE=compose.yml:zigbee/compose.zigbee.yml" "$H/root$G/.env" && grep -qx BORDER_ROUTER= "$H/root$G/.env" &&
+   grep -qx COMPOSE_PROFILES= "$H/root$G/.env" && cmp -s "$Z/compose.zigbee.yml" "$DEPLOY/zigbee/compose.zigbee.yml" && [ -x "$Z/entrypoint.sh" ] &&
+   cmp -s "$Z/configuration.yaml" "$DEPLOY/zigbee/configuration.yaml" && cmp -s "$Z/mosquitto.conf" "$DEPLOY/zigbee/mosquitto.conf"'
+check "Zigbee2MQTT's data folder, which will hold the network key, is root's alone" '[ "$(file_mode "$Z/data")" = 700 ]'
+check "a radio file: the 2.4 GHz radio runs Zigbee on channel 25" \
+  '[ "$(cat "$H/root$G/radio/2p4ghz.conf")" = "$(printf "PROTOCOL=zigbee\nCHANNEL=25")" ] && grep -q "the 2.4 GHz radio runs zigbee" <<< "$out"'
+check "the seed leaves the network key and PAN IDs for Zigbee2MQTT to generate" \
+  '[ "$(grep -cE "^  (network_key|pan_id|ext_pan_id): GENERATE$" "$Z/configuration.yaml")" = 3 ]'
+run --radio zigbee
+check "and again: no change" '[ "$code" = 0 ] && grep -q "no change" <<< "$out"'
+printf 'PROTOCOL=thread\n' > "$H/root$G/radio/2p4ghz.conf"
+run --radio zigbee
+check "a radio file already there is kept" '[ "$code" = 0 ] && grep -qx PROTOCOL=thread "$H/root$G/radio/2p4ghz.conf"'
+radio_images; run --radio thread
+check "from zigbee to thread: the thread overlay in its place" \
+  '[ "$code" = 0 ] && grep -qx "COMPOSE_FILE=compose.yml:openthread/compose.thread.yml" "$H/root$G/.env" && grep -qx BORDER_ROUTER=openthread "$H/root$G/.env"'
+run --radio zigbee; run --radio wisun
+check "from zigbee to wisun: the zigbee overlay dropped, the radio profile on" \
+  '[ "$code" = 0 ] && grep -qx COMPOSE_FILE= "$H/root$G/.env" && grep -qx COMPOSE_PROFILES=radio "$H/root$G/.env" && grep -qx BORDER_ROUTER=wsbrd "$H/root$G/.env"'
+run --radio zigbee
+check "from wisun to zigbee: the radio profile off, wsbrd no longer the border router" \
+  '[ "$code" = 0 ] && grep -qx COMPOSE_PROFILES= "$H/root$G/.env" && grep -qx BORDER_ROUTER= "$H/root$G/.env"'
+
 host no-br debian 13 arm64; run --radio wisun
 check "--radio with no border router image: exit 1, saying how to build one" '[ "$code" = 1 ] && grep -q "build-images.sh --border-routers" <<< "$out"'
 
@@ -681,7 +707,7 @@ check "one a live run holds aside: the tree's root-less set is still never writt
 # ------------------------------------------------------------------ usage
 
 host usage debian 13 arm64
-for args in "--bundle a --registry b" "--manifest file:///r.json" "--bundle a --manifest file:///r.json" "--radio zigbee" \
+for args in "--bundle a --registry b" "--manifest file:///r.json" "--bundle a --manifest file:///r.json" "--radio lora" \
   "--frobnicate" "--bundle" "--release-key" "--release-key $keys/k1.pub.pem --unsigned" "--unsigned --release-key $keys/k1.pub.pem"; do
   # shellcheck disable=SC2086
   run $args

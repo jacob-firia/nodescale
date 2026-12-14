@@ -49,7 +49,7 @@ async def test_the_version_probe_names_the_core_the_contract_and_the_packs(demo_
     data = resp.json()["data"]
     assert data["coreVersion"] == metadata.version(FRAMEWORK_DISTRIBUTION)
     assert data["packContract"] == PACK_API_VERSION
-    assert [p["id"] for p in data["packs"]] == ["demo"]
+    assert [p["id"] for p in data["packs"]] == ["demo", "zigbee"]
     assert all(p["version"] == data["version"] for p in data["packs"])
 
 

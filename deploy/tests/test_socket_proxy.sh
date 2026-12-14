@@ -14,7 +14,7 @@
 #   the loopback alone, and allows paths by exact pattern; compose.yml runs HAProxy on the
 #   mounted file and no compose file turns on the image's own switches (POST, CONTAINERS, ...).
 # - A live proxy, when a Docker daemon answers and has the proxy's image (it is never pulled
-#   here): two stand-in containers for wsbrd and openthread, and the proxy in a network
+#   here): stand-in containers for wsbrd, openthread and zigbee2mqtt, and the proxy in a network
 #   namespace of its own, running this configuration with the stand-ins' names. A client on
 #   the proxy's loopback sends each call, and the answers are checked. Without a daemon or the
 #   image the live part says SKIP and why.
@@ -52,7 +52,7 @@ check "it listens on 127.0.0.1:2375 alone" \
   '[ "$(grep -E "^[[:space:]]*bind[[:space:]]" "$cfg" | xargs)" = "bind 127.0.0.1:2375" ]'
 # Each path pattern: the optional API version, then /containers/ and literal names, verbs and
 # alternatives, anchored at the end. No wildcard can widen it.
-patterns_ok=1 version='^(/v[0-9]+[.][0-9]+)?' literal='^/containers/[a-z/()|_]+[$]$'
+patterns_ok=1 version='^(/v[0-9]+[.][0-9]+)?' literal='^/containers/[a-z0-9/()|_]+[$]$'
 while read -r p; do
   [[ "$p" == "$version"* && "${p#"$version"}" =~ $literal ]] || { patterns_ok=0; echo "  pattern: $p"; }
 done < <(awk '$1 == "acl" && $3 == "path" { print $6 }' "$cfg")
@@ -64,13 +64,13 @@ undefined_acls() {
     <(awk '$1 == "http-request" && $2 == "allow" && $3 == "if" { for (i = 4; i <= NF; i++) print $i }' "$1" | sort -u) \
     <(awk '$1 == "acl" { print $2 }' "$1" | sort -u)
 }
-# live_cfg <wsbrd name> <openthread name>: the configuration with other container names in its
+# live_cfg <wsbrd name> <openthread name> <zigbee2mqtt name>: the configuration with other container names in its
 # path patterns, and nothing else changed: the acl names stay, so every rule still finds its acl.
 live_cfg() {
-  awk -v w="$1" -v o="$2" '$1 == "acl" && $3 == "path" { gsub(/wsbrd/, w, $6); gsub(/openthread/, o, $6) } { print }' "$cfg"
+  awk -v w="$1" -v o="$2" -v z="$3" '$1 == "acl" && $3 == "path" { gsub(/wsbrd/, w, $6); gsub(/openthread/, o, $6); gsub(/zigbee2mqtt/, z, $6) } { print }' "$cfg"
 }
 check "every acl a rule names is defined" '[ -z "$(undefined_acls "$cfg")" ]'
-live_cfg check-wsbrd check-openthread > "${TMPDIR:-/tmp}/socket-proxy-check-$$.cfg"
+live_cfg check-wsbrd check-openthread check-zigbee > "${TMPDIR:-/tmp}/socket-proxy-check-$$.cfg"
 check "the live test's renamed configuration still defines every acl its rules name" \
   '[ -z "$(undefined_acls "${TMPDIR:-/tmp}/socket-proxy-check-$$.cfg")" ] && grep -qF "/containers/check-wsbrd/json" "${TMPDIR:-/tmp}/socket-proxy-check-$$.cfg"'
 rm -f "${TMPDIR:-/tmp}/socket-proxy-check-$$.cfg"
@@ -105,7 +105,7 @@ else
     exit 2
   fi
   read -r -a labels <<< "${NODESCALE_LABELS:---label nodescale-test=1}"
-  wsbrd="$prefix-wsbrd" ot="$prefix-openthread" proxy="$prefix-proxy"
+  wsbrd="$prefix-wsbrd" ot="$prefix-openthread" zb="$prefix-zigbee" proxy="$prefix-proxy"
   marker="proxy-test-marker-$$-$RANDOM"
   made=()
   tmp="$(mktemp -d)"
@@ -121,11 +121,12 @@ else
       made+=("$name")
   }
 
-  live_cfg "$wsbrd" "$ot" > "$tmp/haproxy.cfg"
+  live_cfg "$wsbrd" "$ot" "$zb" > "$tmp/haproxy.cfg"
 
   up=1
   run_sleeper "$wsbrd" || up=0
   run_sleeper "$ot" -e "PROXY_TEST_SECRET=$marker" || up=0
+  run_sleeper "$zb" || up=0
   if [ "$up" = 1 ] &&
     docker create "${labels[@]}" --name "$proxy" -v /var/run/docker.sock:/var/run/docker.sock:ro \
       --entrypoint haproxy "$image" -W -db -f /usr/local/etc/haproxy/haproxy.cfg > /dev/null; then
@@ -157,7 +158,7 @@ else
     docker logs "$proxy" 2>&1 | grep -E '\[(ALERT|WARNING)\]' | sed 's/^/  docker logs: /'
     docker logs "$proxy" 2>&1 | tail -n 3 | sed 's/^/  docker logs: /'
   else
-    echo "live: a proxy on this Docker ($(docker version --format '{{.Server.Version}}' 2>/dev/null)), stand-ins $wsbrd and $ot"
+    echo "live: a proxy on this Docker ($(docker version --format '{{.Server.Version}}' 2>/dev/null)), stand-ins $wsbrd, $ot and $zb"
     refused() { # refused <method> <path>
       local code; code="$(call "$1" "$2")"
       if [ "$code" = 403 ]; then ok "403 for $1 $2"; else fail "403 for $1 $2 (got ${code:-no answer})"; fi
@@ -180,6 +181,10 @@ else
     refused GET "/containers/$wsbrd/archive?path=/etc"
     refused POST "/containers/$wsbrd/kill"
     refused POST "/containers/$ot/restart"
+    refused GET "/containers/$zb/json"
+    refused POST "/containers/$zb/exec"
+    refused POST "/containers/$zb/restart"
+    refused GET "/containers/$zb/logs?stdout=1"
     refused GET "/containers/$proxy/json"
     refused POST "/containers/$proxy/stop"
     refused GET /_ping
@@ -208,6 +213,9 @@ else
     answered POST "/containers/$ot/stop?t=1" 204
     answered POST "/containers/$ot/start" 204
     check "openthread runs again" '[ "$(docker inspect --format "{{.State.Status}}" "$ot")" = running ]'
+    answered POST "/containers/$zb/stop?t=1" 204
+    answered POST "/v1.47/containers/$zb/start" 204
+    check "zigbee2mqtt runs again" '[ "$(docker inspect --format "{{.State.Status}}" "$zb")" = running ]'
   fi
 fi
 

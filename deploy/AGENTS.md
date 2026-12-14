@@ -30,7 +30,8 @@ here or the gateway-server image's `gateway/gateway-server/Dockerfile`.
   in the console's code; `tests/test_no_egress.sh` loads every console page from built images on
   a network with no route out and fails on any request to another host.
 - **Loopback unless it must be reached.** Only caddy listens beyond the loopback; gateway-server
-  (8080) and docker-proxy (2375) listen on 127.0.0.1. `tests/test_base_on_linux.sh` checks it.
+  (8080) and docker-proxy (2375) listen on 127.0.0.1, which `tests/test_base_on_linux.sh` checks,
+  and so does the Zigbee overlay's mosquitto (1883, `zigbee/mosquitto.conf`).
 - **Insecure defaults are named and loud.** A default that weakens security (a published key or
   certificate) is named with `DEV_`, logs a warning whenever it is used, and has a row in
   README.md's dev-defaults table. `tests/test_dev_defaults.sh` fails on one that has no row.
@@ -92,6 +93,7 @@ gateway; see the file's header. Overlays given after it:
 |---|---|
 | `tls/compose.tls.yml` | HTTPS with the owner's certificate (README.md) |
 | `openthread/compose.thread.yml` | The Thread border router, and gateway-server's share of its control socket |
+| `zigbee/compose.zigbee.yml` | Zigbee2MQTT and its loopback broker, both their projects' own images pinned by digest (Zigbee2MQTT is GPL-3.0, so it is never built into an image here), and gateway-server's radio files and broker URL |
 | `agent/compose.agent.yml` | The agent host (MCP at `/mcp`; the token's role decides its writes) and caddy's route to it. Kept out of `compose.yml` so a product composed from the base has it only by asking |
 | `tests/compose.mac-test.yml` | Test only: runs the stack on Docker Desktop, which has no host networking or journald. Every change is named in its header |
 | `tests/compose.agent.mac-test.yml` | Test only: the same for the agent overlay, given after both |

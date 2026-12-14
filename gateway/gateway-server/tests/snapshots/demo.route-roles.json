@@ -1713,5 +1713,53 @@
     "method": "POST",
     "path": "/api/v1/users/{username}/reset",
     "role": "owner"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/zigbee/devices",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/zigbee/devices/{ieee}",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/zigbee/devices/{ieee}/interview",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/zigbee/devices/{ieee}/reconfigure",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/zigbee/devices/{ieee}/remove",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/zigbee/devices/{ieee}/rename",
+    "role": "operator"
+  },
+  {
+    "in_schema": true,
+    "method": "GET",
+    "path": "/api/v1/zigbee/network",
+    "role": "viewer"
+  },
+  {
+    "in_schema": true,
+    "method": "POST",
+    "path": "/api/v1/zigbee/permit-join",
+    "role": "operator"
   }
 ]

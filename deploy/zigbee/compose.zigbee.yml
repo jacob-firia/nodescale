@@ -1,0 +1,114 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Zigbee: Zigbee2MQTT and its MQTT broker, beside compose.yml's services. Give it after
+# compose.yml:
+#
+#   docker compose -f compose.yml -f zigbee/compose.zigbee.yml up -d
+#
+# with this folder's entrypoint.sh, configuration.yaml and mosquitto.conf copied to zigbee/
+# beside compose.yml, and the 2.4 GHz radio's file, 2p4ghz.conf in radio/ beside it, saying
+# PROTOCOL=zigbee (README.md, "Zigbee"). install.sh --radio zigbee does all of it.
+#
+# Zigbee is a radio protocol with no mesh of the gateway's: Zigbee devices are never nodes,
+# twins or CoAP peers. Zigbee2MQTT drives the coordinator on a serial port and publishes its
+# devices on a broker only the gateway's own processes reach, and the zigbee pack's API and
+# console page read them there.
+#
+# zigbee2mqtt runs while the 2.4 GHz radio's file says PROTOCOL=zigbee and idles, holding no
+# serial port, otherwise (entrypoint.sh). gateway-server reads the radio files (RADIO_DIR), so
+# the console shows the radio's protocol and the Zigbee page while it runs Zigbee, and a change
+# made there rewrites the file and restarts this service.
+#
+# Images. Both are their projects' own, pulled from Docker Hub and pinned by digest; each reads
+# its whole reference from its own variable. Zigbee2MQTT is GPL-3.0 and runs as its own
+# container, never built into NodeScale's images (THIRD-PARTY.md).
+#
+#   service      pin variable        default
+#   mosquitto    MOSQUITTO_IMAGE     eclipse-mosquitto 2
+#   zigbee2mqtt  ZIGBEE2MQTT_IMAGE   Zigbee2MQTT 2.14.3
+
+services:
+  mosquitto:
+    image: ${MOSQUITTO_IMAGE:-docker.io/library/eclipse-mosquitto:2@sha256:467ee25e5b6aaaa5562e1f64c60f723274ebb2dbad62cbb89f981d051eb7c6b7}
+    container_name: mosquitto
+    restart: unless-stopped
+    logging:
+      driver: journald
+      options:
+        tag: "{{.Name}}"
+    # It listens on 127.0.0.1 only (mosquitto.conf): in the host's network namespace that is the
+    # gateway's own processes, and nothing beyond the gateway.
+    network_mode: host
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./zigbee/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+
+  zigbee2mqtt:
+    image: ${ZIGBEE2MQTT_IMAGE:-docker.io/koenkk/zigbee2mqtt:2.14.3@sha256:fb4a6b0f6868ad1cd6a9996479802b2420e599c3463b62bbff8c8cd9a908f43a}
+    container_name: zigbee2mqtt
+    restart: unless-stopped
+    logging:
+      driver: journald
+      options:
+        tag: "{{.Name}}"
+    network_mode: host
+    depends_on:
+      - mosquitto
+    security_opt:
+      - no-new-privileges:true
+    # The coordinator's serial device, whichever path it has. The host's /dev is mounted
+    # read-only at /host/dev, so a device plugged in later, or a /dev/serial/by-id name, is seen,
+    # and the entrypoint opens ZIGBEE_SERIAL_PORT there. Empty file systems cover the host's pts,
+    # shm and mqueue under it, so no terminal or shared memory of the host's is reachable. The
+    # rules let it open only serial devices beyond Docker's defaults: USB ACM (166), USB serial
+    # (188) and on-board UARTs (204). A device listed under `devices:` instead, and absent,
+    # would stop Docker creating the container at all.
+    device_cgroup_rules:
+      - "c 166:* rw"
+      - "c 188:* rw"
+      - "c 204:* rw"
+    entrypoint: ["/usr/local/bin/zigbee-entrypoint.sh"]
+    command: []
+    volumes:
+      - type: bind
+        source: /dev
+        target: /host/dev
+        read_only: true
+      - type: tmpfs
+        target: /host/dev/pts
+      - type: tmpfs
+        target: /host/dev/shm
+      - type: tmpfs
+        target: /host/dev/mqueue
+      - ./radio:/radio:ro
+      # Mounted from outside the image, so start-up logic ships with the compose files.
+      - ./zigbee/entrypoint.sh:/usr/local/bin/zigbee-entrypoint.sh:ro
+      - ./zigbee/configuration.yaml:/usr/local/share/zigbee/configuration.yaml:ro
+      # The network (its key and PAN IDs) and the paired devices, kept across restarts and image
+      # updates so devices stay paired.
+      - ./zigbee/data:/app/data
+    environment:
+      - RADIO=2p4ghz
+      - ZIGBEE_HOST_DEV=/host/dev
+      - ZIGBEE_SERIAL_PORT=${ZIGBEE_SERIAL_PORT:-}
+      - ZIGBEE_ADAPTER=${ZIGBEE_ADAPTER:-}
+      - ZIGBEE_BAUD=${ZIGBEE_BAUD:-}
+      - ZIGBEE_RTSCTS=${ZIGBEE_RTSCTS:-}
+      - ZIGBEE_BASE_TOPIC=${ZIGBEE_BASE_TOPIC:-}
+      - TZ=${TZ:-UTC}
+
+  gateway-server:
+    # gateway-server reads and writes the radio files: the console's radio settings, and the
+    # zigbee pack's page, shown while a radio runs Zigbee. It reaches Zigbee2MQTT through the
+    # broker.
+    volumes:
+      - ./radio:/radio
+    environment:
+      - RADIO_DIR=/radio
+      - ZIGBEE_MQTT_URL=mqtt://127.0.0.1:1883
+      # The overlay's pins, blanked: a pin set in .env for one of its services must not
+      # recreate gateway-server.
+      - MOSQUITTO_IMAGE=
+      - ZIGBEE2MQTT_IMAGE=

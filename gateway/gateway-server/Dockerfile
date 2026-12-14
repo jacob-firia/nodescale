@@ -25,13 +25,15 @@ WORKDIR /src/gateway
 # The web workspace's manifests first, so the install layer is reused while only sources change.
 COPY gateway/package.json gateway/pnpm-lock.yaml gateway/pnpm-workspace.yaml gateway/.npmrc gateway/tsconfig.base.json gateway/turbo.json ./
 # The console is the demo pack's web side, outside gateway/; the workspace lists it as
-# ../packs/demo/web.
+# ../packs/demo/web, and the Zigbee pack's page it composes as ../packs/zigbee/web.
 COPY packs/demo/web/package.json /src/packs/demo/web/
+COPY packs/zigbee/web/package.json /src/packs/zigbee/web/
 COPY gateway/packages/core/web-platform/package.json packages/core/web-platform/
 COPY gateway/shared/package.json shared/
 COPY gateway/mesh-condition/package.json mesh-condition/
 RUN pnpm install --frozen-lockfile --ignore-scripts --filter "@iot/demo-gateway-web..."
 COPY packs/demo/web/ /src/packs/demo/web/
+COPY packs/zigbee/web/ /src/packs/zigbee/web/
 COPY gateway/packages/ packages/
 COPY gateway/shared/ shared/
 COPY gateway/mesh-condition/ mesh-condition/

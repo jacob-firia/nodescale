@@ -133,6 +133,10 @@ Out of the box the gateway is set up for a bench, not a site:
   Keep `wsbrd/site-ca/` as safe as `.env`: whoever holds `ca.key` can admit any node. To use an
   authority of your own instead, put its three files in `wsbrd/config/` before installing; they
   are kept.
+- **An open broker on the loopback (Zigbee).** The Zigbee overlay's Mosquitto takes any client
+  without credentials, on 127.0.0.1 only: every process on the gateway can read the Zigbee
+  devices' messages and send Zigbee2MQTT requests, as it can reach docker-proxy. Nothing beyond
+  the gateway reaches it.
 
 ### HTTPS with your own certificate
 
@@ -218,8 +222,29 @@ network's `OT_NETWORK_NAME` and `OT_NETWORK_KEY` in `.env`, and copy `deploy/ope
 docker compose -f compose.yml -f openthread/compose.thread.yml up -d
 ```
 
-With no radio device at the configured path, either border router logs `no radio device at
-<path>; idle` and waits, rather than restart in a loop. A gateway with more than one radio can
+**Zigbee.** Zigbee runs with no mesh of the gateway's: Zigbee2MQTT drives the coordinator, and
+the zigbee pack's API and console page read its devices over MQTT
+([`packs/zigbee/README.md`](../packs/zigbee/README.md)). Add `zigbee/compose.zigbee.yml`, copy
+`deploy/zigbee/` to `zigbee/` beside compose.yml, and write the 2.4 GHz radio's file
+(`/opt/nodescale/radio/2p4ghz.conf` on an installed gateway), owned by uid 1000 since
+gateway-server rewrites it from the console:
+
+```bash
+printf 'PROTOCOL=zigbee\nCHANNEL=25\n' > radio/2p4ghz.conf
+docker compose -f compose.yml -f zigbee/compose.zigbee.yml up -d
+```
+
+`install.sh --radio zigbee` does all of it. The coordinator's port, adapter type, baud rate and
+flow control are `ZIGBEE_SERIAL_PORT`, `ZIGBEE_ADAPTER`, `ZIGBEE_BAUD` and `ZIGBEE_RTSCTS` in
+`.env` (default: an `ember` coordinator on `/dev/ttyACM0` at 115200, no flow control). The two
+images, Zigbee2MQTT (GPL-3.0) and Eclipse Mosquitto, are their projects' own, pulled from Docker
+Hub and pinned by digest (`THIRD-PARTY.md`), so the first start needs the network. Pick
+`CHANNEL` once, clear of the site's Wi-Fi: a new channel makes every device join again. The
+overlay runs no Thread border router, so the console's switch of the 2.4 GHz radio to Thread
+needs the Thread overlay given as well.
+
+With no radio device at the configured path, the border routers and zigbee2mqtt log `no radio
+device at <path>; idle` and wait, rather than restart in a loop. A gateway with more than one radio can
 name each one's settings in a radio file (`radio/radio-config.sh` says how) and give the
 service its radio's name in `RADIO`.
 
@@ -377,6 +402,8 @@ only once you turn that on.
 | agent-host | 127.0.0.1:8090 (agent overlay) | The MCP endpoint for AI assistants, at /mcp through caddy |
 | wisun-br | (radio) | The Wi-SUN border router |
 | openthread | (Thread overlay) | The Thread border router |
+| zigbee2mqtt | (Zigbee overlay) | Zigbee2MQTT, on the Zigbee coordinator |
+| mosquitto | 127.0.0.1:1883 (Zigbee overlay) | The MQTT broker between Zigbee2MQTT and gateway-server |
 | tftpd-hpa | UDP 69 (radio) | Firmware images for nodes |
 
 Every service is host-networked and logs to journald (`journalctl CONTAINER_NAME=caddy`).

@@ -1,7 +1,7 @@
 {
   "act_script_version": 1,
   "artifact_sha256": {
-    "api_corpus": "9cfb02754a188f6dc7835af6cf3340e7e61d6c5cb278d3978310daaf09e7479c",
+    "api_corpus": "9c8d7f2ac41ee7d9af914f9a5c7ab20cb3fa5c5aa094035e651cfa3b594e6477",
     "db_end_state": "1d1051537ec1b0615bf3d817dda1138c856dfa3915d781f1f26b562a99eb5b5f"
   },
   "captured_at": "2026-11-24T02:17:45.202692+00:00",
@@ -24,12 +24,12 @@
       "note": "The gateway's node record is renamed: the nodes table, node_id and the /api/v1/nodes routes, with the database migrated to the rename revisions' head. Auto-commissioned nodes get ids node-<device_id> and default names N-<n>, and the audit actions say node. The connector payload schema is nodescale.connector/1. Every move in api_corpus and db_end_state is one of these renames; no reading, position or alarm moves."
     }
   ],
-  "openapi_snapshot_sha256": "b8bfab19415a73bb175d9add04534d8419ae433f0481ea6570bca5fd04f89231",
+  "openapi_snapshot_sha256": "80ea883fb7b2aabf6ddc21bf3081a2632c60a1ae0ed795df76c098c38eb524a6",
   "platform": {
-    "cc": "cc (Debian 12.2.0-14+deb12u1) 12.2.0",
-    "cmake": "cmake version 3.25.1",
-    "os": "Linux-7.0.0-43-generic-x86_64-with-glibc2.36",
-    "python": "3.11.2"
+    "cc": "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+    "cmake": "cmake version 4.2.3",
+    "os": "Linux-7.0.0-44-generic-x86_64-with-glibc2.43",
+    "python": "3.11.16"
   },
   "product": "demo",
   "repro_gate_runs": 2,

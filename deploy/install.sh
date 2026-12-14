@@ -5,7 +5,7 @@
 # install.sh — turn a stock Raspberry Pi OS (64-bit) or Debian 13 host into a running gateway.
 #
 #   sudo deploy/install.sh [--bundle DIR | --registry REGISTRY --manifest URL]
-#                          [--radio wisun|thread] [--release-key PEM | --unsigned]
+#                          [--radio wisun|thread|zigbee] [--release-key PEM | --unsigned]
 #                          [--ntp "SERVER ..."]
 #
 #   --bundle DIR      take the images from a release bundle (build-images.sh --bundle): DIR's
@@ -22,12 +22,15 @@
 #                     by it.
 #                     With neither --bundle nor --registry, the images built on this host by
 #                     build-images.sh (localhost/...) are run.
-#   --radio wisun|thread
+#   --radio wisun|thread|zigbee
 #                     run a border router for a radio: wisun runs the radio profile (wisun-br and
 #                     tftpd-hpa) with wsbrd's config, and a network name and credentials (a
 #                     site CA, wsbrd/site-ca.sh) of this gateway's own; thread the openthread
 #                     overlay with a network name and a random network key of its own. A name,
-#                     key or credential already set is kept; the nodes need the same.
+#                     key or credential already set is kept; the nodes need the same. zigbee
+#                     runs the zigbee overlay (Zigbee2MQTT and its broker, pulled from Docker
+#                     Hub) on a coordinator at ZIGBEE_SERIAL_PORT, with a radio file saying the
+#                     2.4 GHz radio runs Zigbee; Zigbee2MQTT makes the network's key itself.
 #                     Without it the gateway runs the reference application's mock fleet, and a
 #                     radio set up before is left as it is. The border routers' images come from
 #                     build-images.sh --border-routers.
@@ -114,7 +117,7 @@ parse_args() {
   done
   [ -n "$BUNDLE" ] && [ -n "$REGISTRY" ] && { echo "$PROG: give --bundle or --registry, not both" >&2; exit 2; }
   [ -z "$MANIFEST_URL" ] || [ -n "$REGISTRY" ] || { echo "$PROG: --manifest goes with --registry" >&2; exit 2; }
-  case "$RADIO" in "" | wisun | thread) ;; *) echo "$PROG: --radio is wisun or thread" >&2; exit 2 ;; esac
+  case "$RADIO" in "" | wisun | thread | zigbee) ;; *) echo "$PROG: --radio is wisun, thread or zigbee" >&2; exit 2 ;; esac
   [ -n "$RELEASE_KEY" ] && [ "$UNSIGNED" = 1 ] && { echo "$PROG: give --release-key or --unsigned, not both" >&2; exit 2; }
   return 0
 }
@@ -521,6 +524,7 @@ step_command() {
 }
 
 THREAD_FILE=compose.yml:openthread/compose.thread.yml
+ZIGBEE_FILE=compose.yml:zigbee/compose.zigbee.yml
 
 # host_name: this host's name, lowercased, from /etc/hostname (uname -n without one); empty when
 # it is not a plain DNS name.
@@ -554,7 +558,7 @@ step_radio() {
       fi
       env_set COMPOSE_PROFILES radio || ok "COMPOSE_PROFILES=radio"
       env_set BORDER_ROUTER wsbrd || ok "BORDER_ROUTER=wsbrd"
-      [ "$(env_get COMPOSE_FILE)" != "$THREAD_FILE" ] || env_set COMPOSE_FILE ""
+      case "$(env_get COMPOSE_FILE)" in "$THREAD_FILE" | "$ZIGBEE_FILE") env_set COMPOSE_FILE "" ;; esac
       say "  the Wi-SUN network is $name (network_name in $DIR/wsbrd/config/wsbrd.conf): the nodes need the same name"
       ;;
     thread)
@@ -569,6 +573,26 @@ step_radio() {
       [ -n "$(env_get OT_NETWORK_NAME)" ] || env_set OT_NETWORK_NAME "nodescale-$(openssl rand -hex 2)"
       [ -n "$(env_get OT_NETWORK_KEY)" ] || env_set OT_NETWORK_KEY "$(openssl rand -hex 16)" secret
       say "  the Thread network is $(env_get OT_NETWORK_NAME), its key OT_NETWORK_KEY in $DIR/.env: the nodes need both"
+      ;;
+    zigbee)
+      put_file "$DIR/zigbee/compose.zigbee.yml" 644 < "$HERE/zigbee/compose.zigbee.yml" || ok "$DIR/zigbee/compose.zigbee.yml"
+      put_file "$DIR/zigbee/entrypoint.sh" 755 < "$HERE/zigbee/entrypoint.sh" || ok "$DIR/zigbee/entrypoint.sh"
+      for f in configuration.yaml mosquitto.conf; do put_file "$DIR/zigbee/$f" 644 < "$HERE/zigbee/$f" || ok "$DIR/zigbee/$f"; done
+      # Zigbee2MQTT's data holds the network key: root's alone, like the Thread storage.
+      mkdir -p "$R$DIR/zigbee/data"; chmod 700 "$R$DIR/zigbee/data"
+      # The radio files are gateway-server's (uid 1000), which rewrites them from the console.
+      mkdir -p "$R$DIR/radio"
+      if [ -f "$R$DIR/radio/2p4ghz.conf" ]; then ok "$DIR/radio/2p4ghz.conf kept"; else
+        printf 'PROTOCOL=zigbee\nCHANNEL=25\n' | put_file "$DIR/radio/2p4ghz.conf" 644
+      fi
+      if [ -z "$R" ] && [ -n "$(find "$DIR/radio" \( ! -uid 1000 -o ! -gid 1000 \) -print -quit)" ]; then
+        chown -R 1000:1000 "$DIR/radio" || fail "chown $DIR/radio"; changed "$DIR/radio owned by 1000:1000"
+      fi
+      env_set COMPOSE_FILE "$ZIGBEE_FILE" || ok "COMPOSE_FILE=$ZIGBEE_FILE"
+      # The radio file names the protocol; gateway-server reads it, and runs no mesh for Zigbee.
+      [ -z "$(env_get BORDER_ROUTER)" ] || env_set BORDER_ROUTER ""
+      [ "$(env_get COMPOSE_PROFILES)" != radio ] || env_set COMPOSE_PROFILES ""
+      say "  the 2.4 GHz radio runs $(sed -n 's/^PROTOCOL=//p' "$R$DIR/radio/2p4ghz.conf" | tail -n 1) ($DIR/radio/2p4ghz.conf); the coordinator is at $(env_get ZIGBEE_SERIAL_PORT | grep . || echo /dev/ttyACM0) (ZIGBEE_SERIAL_PORT in $DIR/.env)"
       ;;
   esac
 }

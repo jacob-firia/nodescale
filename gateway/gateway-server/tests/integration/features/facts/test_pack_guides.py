@@ -34,16 +34,21 @@ async def demo_harness() -> AsyncIterator[E2EHarness]:
         NodeFactory.reset_templates()
 
 
-async def test_the_index_lists_the_demo_packs_topics(demo_harness: E2EHarness) -> None:
+async def test_the_index_lists_the_reference_packs_topics(demo_harness: E2EHarness) -> None:
     resp = await demo_harness.client.get("/api/v1/facts/packs")
     assert resp.status_code == 200, resp.text
-    [demo] = resp.json()["data"]
+    [demo, zigbee] = resp.json()["data"]
     assert demo["id"] == "demo"
     assert [(t["name"], t["kind"]) for t in demo["topics"]] == [
         ("change-an-alarm-threshold", "operation"),
         ("environment-sensor", "guide"),
     ]
-    assert all(t["summary"] for t in demo["topics"])
+    assert zigbee["id"] == "zigbee"
+    assert [(t["name"], t["kind"]) for t in zigbee["topics"]] == [
+        ("pair-a-zigbee-device", "operation"),
+        ("zigbee-devices", "guide"),
+    ]
+    assert all(t["summary"] for t in (*demo["topics"], *zigbee["topics"]))
 
 
 async def test_a_topic_is_served_whole(demo_harness: E2EHarness) -> None:

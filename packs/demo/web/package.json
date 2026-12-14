@@ -19,6 +19,7 @@
   "dependencies": {
     "@iot/ui": "workspace:^",
     "@iot/web-platform": "workspace:^",
+    "@iot/zigbee-web": "workspace:^",
     "@mantine/core": "^8.3.18",
     "@mantine/hooks": "^8.3.18",
     "@mantine/modals": "^8.3.18",

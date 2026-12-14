@@ -3,6 +3,7 @@
 
 packages:
   - '../packs/demo/web'
+  - '../packs/zigbee/web'
   - 'apps/agent-host'
   - 'mesh-condition'
   - 'shared'

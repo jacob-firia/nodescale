@@ -4,14 +4,14 @@
 """demo = the reference application's composition root.
 
 The reference application boots the core baseline (``src.app``) and its own
-pack, nothing else: ``create_app(packs=packs())`` mounts the core baseline
-routers and the demo pack's, so a route no composed pack serves returns 404 by
+packs, nothing else: ``create_app(packs=packs())`` mounts the core baseline
+routers and the demo and Zigbee packs', so a route no composed pack serves returns 404 by
 construction. It is the boot target a test uses to prove the framework stands
 up cleanly with no product's packs:
 
 * **Lifespan.** Every pack contribution (ORM models, exception handlers,
   seeds, routers, mock templates, telemetry emitters) rides a
-  ``PackRegistration``, so this compose wires only the demo pack's.
+  ``PackRegistration``, so this compose wires only its own packs'.
 * **Service roster.** The services a clean boot starts are a fixed roster,
   pinned by the unit tests.
 
@@ -27,6 +27,11 @@ rather than the generic variant, and its
 serves the sensor's temperature and humidity series. A product that does not
 compose the pack serves an envsns node as the generic variant with no trend
 route.
+
+**The Zigbee pack.** ``zigbee_registration`` (``src/packs/zigbee/``) adds Zigbee
+as a protocol the 2.4 GHz radio can run, with no platform mesh, and the
+``/api/v1/zigbee`` routes over Zigbee2MQTT. It shows how a radio module plugs
+in through the pack contract alone.
 """
 
 from __future__ import annotations
@@ -36,6 +41,7 @@ from typing import TYPE_CHECKING, Any
 from src.app import create_app as _core_create_app
 from src.composition.reference_catalog import BORDER_ROUTER_DEFAULT
 from src.packs.demo.registration import demo_registration
+from src.packs.zigbee.registration import zigbee_registration
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -44,16 +50,20 @@ if TYPE_CHECKING:
 
 
 def packs() -> list[PackRegistration]:
-    """The packs the reference application composes on top of the core: the demo pack.
+    """The packs the reference application composes on top of the core: the demo pack and Zigbee.
+
+    The Zigbee pack costs nothing until a radio runs it: with no broker named
+    (``ZIGBEE_MQTT_URL``) nothing listens, its routes answer 503, and the
+    console shows its page only while the 2.4 GHz radio runs Zigbee.
 
     A repository that builds the reference application with packs of its own
     composes them after these, from its own composition root.
     """
-    return [demo_registration()]
+    return [demo_registration(), zigbee_registration()]
 
 
 def create_app() -> FastAPI:
-    """Build the demo FastAPI app: the core baseline and the demo pack."""
+    """Build the demo FastAPI app: the core baseline and the reference application's packs."""
     # Compose the mock-template registry for the demo's packs. It registers the
     # core baseline and marks the registry composed, so a demo scenario naming
     # another pack's template fails loud at NodeFactory.create_node with the

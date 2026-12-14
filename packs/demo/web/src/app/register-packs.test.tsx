@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * The app composes its own environment pack, then the extra packs
- * `@extra-web-packs` gives it, in order, and hands them how to reach the
- * gateway and who is signed in. A fixture module stands in for a repository's
+ * The app composes its own packs, the environment sensor's and Zigbee's, then
+ * the extra packs `@extra-web-packs` gives it, in order, and hands them how to
+ * reach the gateway and who is signed in. A fixture module stands in for a repository's
  * extra packs.
  */
 import { describe, expect, it, vi } from 'vitest'
@@ -38,10 +38,17 @@ vi.mock('@iot/web-platform', async importOriginal => ({
 describe('register-packs', () => {
   // It imports the app module and the whole web platform cold, under jsdom: on a loaded
   // machine that alone has taken over 5 s, vitest's default.
-  it('composes its own pack, then each extra pack once, in order, with the gateway it reaches', async () => {
+  it('composes its own packs, then each extra pack once, in order, with the gateway it reaches', async () => {
     await import('./register-packs')
 
-    expect(seen.composed).toEqual([environmentWebPack, ACME, WIDGETS])
+    expect(seen.composed.map(pack => pack.id)).toEqual([
+      environmentWebPack.id,
+      'zigbee',
+      'acme',
+      'widgets',
+    ])
+    expect(seen.composed[0]).toBe(environmentWebPack)
+    expect(seen.composed.slice(2)).toEqual([ACME, WIDGETS])
     expect(seen.contexts).toHaveLength(1)
     expect(seen.contexts[0]?.apiBase()).toBe('/api')
   }, 30_000)

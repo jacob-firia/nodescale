@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Zigbee2MQTT's configuration as first seeded (entrypoint.sh copies it to /app/data on the first
+# start). The serial port, the adapter, the MQTT base topic, and the radio file's CHANNEL and
+# TX_POWER reach Zigbee2MQTT from the environment at every start, over the values here.
+# Zigbee2MQTT replaces each GENERATE with a generated value on the first start and keeps it in
+# its copy, so the network key never leaves the gateway's data folder.
+homeassistant:
+  enabled: false
+# Its own web frontend stays off: the gateway's Zigbee page is the interface.
+frontend:
+  enabled: false
+mqtt:
+  base_topic: zigbee2mqtt
+  server: mqtt://127.0.0.1:1883
+advanced:
+  channel: 25
+  network_key: GENERATE
+  pan_id: GENERATE
+  ext_pan_id: GENERATE
+  last_seen: ISO_8601
+  # warning, never info: at info Zigbee2MQTT logs every MQTT message it publishes, and a device's
+  # messages can carry what a person entered on it, such as a code typed on a keypad. The log
+  # goes to the container's journal like every other service's.
+  log_level: warning
+  log_output:
+    - console
+version: 5
+availability:
+  enabled: true
