@@ -24,7 +24,7 @@
       "note": "The gateway's node record is renamed: the nodes table, node_id and the /api/v1/nodes routes, with the database migrated to the rename revisions' head. Auto-commissioned nodes get ids node-<device_id> and default names N-<n>, and the audit actions say node. The connector payload schema is nodescale.connector/1. Every move in api_corpus and db_end_state is one of these renames; no reading, position or alarm moves."
     }
   ],
-  "openapi_snapshot_sha256": "80ea883fb7b2aabf6ddc21bf3081a2632c60a1ae0ed795df76c098c38eb524a6",
+  "openapi_snapshot_sha256": "ec66f7dbf424abe55d7fcadad08f2fa6edeb788b285e3cb701e33f5c9ba373b6",
   "platform": {
     "cc": "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
     "cmake": "cmake version 4.2.3",

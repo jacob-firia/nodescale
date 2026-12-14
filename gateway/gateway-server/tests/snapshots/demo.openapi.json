@@ -17670,10 +17670,10 @@
         "type": "object"
       },
       "RenameRequest": {
-        "description": "A device's new name.",
+        "description": "A device's new name, which is also its MQTT topic.",
         "properties": {
           "name": {
-            "description": "Its new friendly name",
+            "description": "Its new friendly name: no /, + or #, no control characters, no leading or trailing space, and not bridge",
             "maxLength": 64,
             "minLength": 1,
             "title": "Name",

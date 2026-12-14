@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any
 
@@ -83,10 +84,49 @@ class PermitJoinResponse(CamelModel):
     ends_at: datetime
 
 
-class RenameRequest(CamelModel):
-    """A device's new name."""
+#: Characters a friendly name may not hold, as Zigbee2MQTT refuses them: the C0 and C1 controls
+#: (NUL among them), and the Unicode noncharacters U+FDD0 to U+FDEF and those ending FFFE or FFFF.
+_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\ufdd0-\ufdef\ufffe\uffff]")
+#: Names that are Zigbee2MQTT's own topics under the base topic, never a device's.
+RESERVED_NAMES = frozenset({"bridge"})
 
-    name: str = Field(min_length=1, max_length=64, description="Its new friendly name")
+
+def friendly_name_problem(name: str) -> str | None:
+    """Why ``name`` cannot be a friendly name, or None when it can.
+
+    A friendly name is the device's MQTT topic under the base topic, so it may
+    not hold a topic separator (``/``) or an MQTT wildcard (``+``, ``#``),
+    nor be a topic of Zigbee2MQTT's own (``bridge``). Without ``/`` it can
+    never end in a command (``/set``, ``/get``), ``/availability`` or an
+    endpoint number, which the bridge and Zigbee2MQTT read as part of the
+    topic. Zigbee2MQTT refuses control characters, so those are refused here
+    first. The rename route answers any of these with 422, before Zigbee2MQTT
+    is asked.
+    """
+    if name != name.strip():
+        return "a name may not start or end with a space"
+    if "/" in name:
+        return "a name may not contain /: it is the device's MQTT topic, and / separates topic levels"
+    if "+" in name or "#" in name:
+        return "a name may not contain + or #, MQTT's wildcards"
+    if _CONTROL.search(name) or any(ord(c) & 0xFFFF in (0xFFFE, 0xFFFF) for c in name):
+        return "a name may not contain control characters"
+    if name in RESERVED_NAMES:
+        return f"{name} is Zigbee2MQTT's own topic"
+    return None
+
+
+class RenameRequest(CamelModel):
+    """A device's new name, which is also its MQTT topic."""
+
+    name: str = Field(
+        min_length=1,
+        max_length=64,
+        description=(
+            "Its new friendly name: no /, + or #, no control characters, no leading or trailing space, and not "
+            "bridge"
+        ),
+    )
 
 
 class RemoveRequest(CamelModel):

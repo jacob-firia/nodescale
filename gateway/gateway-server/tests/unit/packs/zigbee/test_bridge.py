@@ -10,8 +10,9 @@ from typing import Any
 
 import pytest
 
-from src.packs.zigbee.bridge import BASE_TOPIC_ENV, ZigbeeBridge, ZigbeeUnavailableError, scrub
-from tests.unit.packs.zigbee.fake_broker import FakeBroker
+from src.packs.zigbee import bridge as bridge_module
+from src.packs.zigbee.bridge import BASE_TOPIC_ENV, ZigbeeBridge, ZigbeeUnavailableError, is_secret_key, scrub
+from tests.unit.packs.zigbee.fake_broker import COORDINATOR, SENSOR, FakeBroker
 
 pytestmark = pytest.mark.unit
 
@@ -36,6 +37,29 @@ async def _no_wait(_seconds: float) -> None:
 def test_scrub_drops_every_secret_at_any_depth() -> None:
     value = {"a": [{"network_key": [1], "b": {"password": "x", "c": 1}}], "network_key": "k"}
     assert scrub(value) == {"a": [{"b": {"c": 1}}]}
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["pin_code", "pinCode", "PIN", "pincode", "action_code", "usercode", "install_code", "network_key", "apiToken",
+     "password", "mqtt_passwd", "client-secret", "pins", "user_pins", "codes", "passwords", "keys", "credentials",
+     "action_rfid"],
+)
+def test_a_key_that_names_a_code_or_a_secret_is_secret(key: str) -> None:
+    assert is_secret_key(key)
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["battery", "linkquality", "keypad_lockout", "action", "action_user", "users", "status", "lock_state", "1", "devices"],
+)
+def test_an_ordinary_key_is_not_secret(key: str) -> None:
+    assert not is_secret_key(key)
+
+
+def test_a_locks_user_pins_are_scrubbed_inside_its_users_map() -> None:
+    state = {"state": "LOCK", "users": {"1": {"status": "enabled", "pin_code": "4321"}, "2": {"pinCode": 9876}}}
+    assert scrub(state) == {"state": "LOCK", "users": {"1": {"status": "enabled"}, "2": {}}}
 
 
 async def test_nothing_connects_until_listen_or_a_request() -> None:
@@ -198,3 +222,69 @@ async def test_the_base_topic_comes_from_the_environment(monkeypatch: pytest.Mon
 def test_the_base_topic_defaults_to_zigbee2mqtts(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(BASE_TOPIC_ENV, raising=False)
     assert ZigbeeBridge().base_topic == "zigbee2mqtt"
+
+
+# ── The cache holds only listed devices ─────────────────────────────────
+
+
+async def test_a_new_device_list_drops_every_name_it_does_not_give() -> None:
+    broker = FakeBroker()
+    bridge = _bridge(broker)
+    await bridge.devices()
+    broker.send("zigbee2mqtt/motion_hall", {"battery": 87})
+    broker.send("zigbee2mqtt/not_a_device", {"anything": 1})
+    broker.send("zigbee2mqtt/not_a_device/availability", {"state": "online"})
+    await asyncio.sleep(0)
+    assert bridge.device_state("not_a_device") == {"anything": 1}
+    broker.send("zigbee2mqtt/bridge/devices", [COORDINATOR, SENSOR])
+    await asyncio.sleep(0)
+    assert bridge.device_state("motion_hall") == {"battery": 87}
+    assert bridge.device_state("not_a_device") is None
+    assert bridge.availability("not_a_device") is None
+    broker.send("zigbee2mqtt/bridge/devices", [COORDINATOR])  # the sensor left the network
+    await asyncio.sleep(0)
+    assert bridge.device_state("motion_hall") is None
+    assert bridge.heard_at("motion_hall") is None
+    assert bridge.availability("motion_hall") is None
+    await bridge.close()
+
+
+async def test_a_removed_device_is_forgotten_when_its_removal_is_answered() -> None:
+    broker = FakeBroker()
+    bridge = _bridge(broker)
+    await bridge.devices()
+    broker.send("zigbee2mqtt/motion_hall", {"battery": 87})
+    await asyncio.sleep(0)
+    await bridge.request("device/remove", {"id": SENSOR["ieee_address"], "force": True, "block": False})
+    assert bridge.device_state("motion_hall") is None
+    assert bridge.availability("motion_hall") is None
+    await bridge.close()
+
+
+async def test_a_new_device_given_a_removed_ones_name_starts_with_no_state() -> None:
+    broker = FakeBroker()
+    bridge = _bridge(broker)
+    await bridge.devices()
+    broker.send("zigbee2mqtt/motion_hall", {"battery": 12, "occupancy": True})
+    await asyncio.sleep(0)
+    broker.send("zigbee2mqtt/bridge/devices", [COORDINATOR])
+    newcomer = {**SENSOR, "ieee_address": "0x0011223344556603"}
+    broker.send("zigbee2mqtt/bridge/devices", [COORDINATOR, newcomer])
+    await asyncio.sleep(0)
+    assert bridge.device_state("motion_hall") is None
+    await bridge.close()
+
+
+async def test_the_cache_is_bounded_and_stray_names_go_before_listed_ones(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(bridge_module, "MAX_CACHED_NAMES", 8)
+    broker = FakeBroker()
+    bridge = _bridge(broker)
+    await bridge.devices()
+    broker.send("zigbee2mqtt/motion_hall", {"battery": 87})  # the oldest, and listed
+    for n in range(50):
+        broker.send(f"zigbee2mqtt/stray_{n}", {"n": n})
+    await asyncio.sleep(0)
+    cached = [f"stray_{n}" for n in range(50) if bridge.device_state(f"stray_{n}") is not None]
+    assert cached == [f"stray_{n}" for n in range(43, 50)]  # the newest 7, and motion_hall: 8 names
+    assert bridge.device_state("motion_hall") == {"battery": 87}
+    await bridge.close()
