@@ -52,3 +52,25 @@ def test_an_id_outside_the_alarm_mask_stops_registration(alarm_id: int) -> None:
     with pytest.raises(ValueError, match="0 to 63"):
         register_gateway_derived_alarms([("probeset", alarm_id)])
     assert gateway_derived_alarms() == frozenset()
+
+
+@pytest.fixture
+def probe_catalog() -> object:
+    """A board whose firmware reports slots 0 to 7 and names bit 12 too."""
+    from src.core.alarms.catalog import AlarmCatalogEntry, register_alarm_catalogs, reset_alarm_catalogs
+
+    register_alarm_catalogs([AlarmCatalogEntry(feature_set="probeset", count=8, messages={12: "a firmware alarm"})])
+    yield
+    reset_alarm_catalogs()
+
+
+@pytest.mark.parametrize("alarm_id", [0, 7, 12])
+def test_a_firmware_alarm_bit_cannot_be_derived(probe_catalog: object, alarm_id: int) -> None:
+    with pytest.raises(ValueError, match="the firmware reports that alarm bit"):
+        register_gateway_derived_alarms([("probeset", alarm_id)])
+    assert gateway_derived_alarms() == frozenset()
+
+
+def test_an_id_the_firmware_does_not_report_can_be_derived(probe_catalog: object) -> None:
+    register_gateway_derived_alarms([("probeset", 40)])
+    assert is_gateway_derived_alarm("probeset", 40)

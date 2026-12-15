@@ -710,7 +710,8 @@ class PackRegistration:
         acknowledgement of one writes nothing to the node, and the node's
         alarm masks never clear it: the handler that raised it (a
         ``PackServices.poll_handlers`` entry, say) returns it to normal. An
-        id outside 0 to 63 stops startup.
+        id outside 0 to 63, or one the set's alarm catalog names as a firmware
+        bit, stops startup.
     """
 
     id: str
