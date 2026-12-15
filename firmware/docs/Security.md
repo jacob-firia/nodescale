@@ -128,7 +128,8 @@ parts' secure hardware is the Secure Engine. The image targets are `main` for th
   that declares native code is refused. The gateway writes a signed form of every bundle uploaded
   beside the original, and makes the bundle's delta and transit file from that signed form. A node
   checks a bundle it rebuilt from either exactly as a `.sfpk` fetched whole, signature included,
-  and one that fails that check is fetched as the `.sfpk`, never unsigned.
+  and one that fails that check is fetched as the `.sfpk`, never unsigned; so is a bundle found
+  staged after a reset or a campaign. A secure node never fetches the unsigned `.fpk`.
 - **Does not cover:** what a signed application does. The site key's holder, the gateway (8),
   decides what is signed. An application that is signed but faulty is rolled back by the
   bundle's own trial, not by its signature. Which signed bundle installs: a node installs only the

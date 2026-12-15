@@ -457,24 +457,40 @@ static fw_fetch_result_t s_fetch_result;   // fetch_done()'s, while the lock was
 // slot, a CRC-32 that failed, a delta whose base is not the application's
 // image, a stream that did not expand; the signed form only when not found),
 // at once, in the same attempt, and from then on until the goal changes. A
-// bundle rebuilt from a delta or a transit file that then fails its check
-// (its hash, its signature, another application) is fetched signed and whole
-// in the same way: only forward, so the signed form failing its own check
-// ends the attempt. A transfer that failed is tried again as it was. The
-// bundle that runs is the same in every form, and every form is checked the
-// same way once staged (verify()).
+// secure build installs only a signed bundle, so it never fetches the .fpk:
+// with no signed form on the gateway the attempt ends, and the next, after
+// the hold-off, starts again from the delta or the transit file, which the
+// gateway makes once it has signed; or, when one of those was there and
+// served nothing this node installs, from the signed form alone. A bundle rebuilt from a delta or
+// a transit file that then fails its check (its hash, its signature, another
+// application) is fetched signed and whole in the same way: only forward, so
+// the signed form failing its own check ends the attempt. So is one a goal
+// finds staged (multicast's, or a download a reset cut short in its check);
+// one that fails before any gateway is heard (a goal's first tick after a
+// boot) ends the attempt as NET, retried, never latched in NV.
+// A transfer that failed is tried again as it was. The bundle that runs is
+// the same in every form, and every form is checked the same way once staged
+// (verify()).
 typedef enum {
   FETCH_DELTA,
   FETCH_TRANSIT,
   FETCH_SIGNED,
   FETCH_WHOLE,
+  FETCH_STAGED,   // never fetched: the bundle a goal found in the slot
 } fetch_form_t;
+
+#if defined(NODESCALE_SECURE_BUILD)
+#define FETCH_LAST FETCH_SIGNED
+#else
+#define FETCH_LAST FETCH_WHOLE
+#endif
 
 static fetch_form_t s_fetch_form;          // the form the download running asks for
 static char s_fetch_app[BUNDLE_APP_MAX];   // the bundle the download is for, as asked
 static char s_fetch_version[BUNDLE_VERSION_MAX];
 static char s_fallback_for[APP_ID_CHARS];  // "<app>@<version>" whose fetch starts at s_fallback
 static fetch_form_t s_fallback;
+static bool s_fallback_checked;            // s_fallback came from a rebuilt bundle that failed its check
 
 static void fetch_done(fw_fetch_result_t result);
 
@@ -522,11 +538,18 @@ static void fetch_next(void *arg)
 }
 
 // From now on, this bundle is fetched as @p form, starting at once.
-static void fall_back(fetch_form_t form, const char *what, const char *why)
+// @p checked: a form before @p form was there but served nothing this node
+// installs (it did not stage, or what it rebuilt failed its check); once so
+// for a bundle, so for the rest of its fallbacks.
+static void fall_back(fetch_form_t form, bool checked, const char *what, const char *why)
 {
-  static const char *const as[] = { "as a delta", "in transit", "signed", "whole" };
-  (void)snprintf(s_fallback_for, sizeof s_fallback_for, "%s@%s", s_fetch_app, s_fetch_version);
+  static const char *const as[] = { "as a delta", "in transit", "signed", "whole", "staged" };
+  char id[APP_ID_CHARS];
+  (void)snprintf(id, sizeof id, "%s@%s", s_fetch_app, s_fetch_version);
+  checked = checked || (s_fallback_checked && strcmp(id, s_fallback_for) == 0);
+  (void)snprintf(s_fallback_for, sizeof s_fallback_for, "%s", id);
   s_fallback = form;
+  s_fallback_checked = checked;
   app_log_info("Bundle: %s %s %s %s; fetching it %s\n", s_fallback_for, as[s_fetch_form], what, why, as[form]);
   if (!post_event_handler(fetch_next, NULL)) {
     post_event_handler_delayed(fetch_next, NULL, 10);
@@ -536,32 +559,38 @@ static void fall_back(fetch_form_t form, const char *what, const char *why)
 // A form that did not serve: fetch the next at once, in the same attempt. The
 // signed form is followed only when the gateway has none (it holds no site
 // key): one it has and that did not serve would not serve unsigned either.
+// A secure build follows it with nothing (FETCH_LAST).
 static bool fetch_next_instead(fw_fetch_result_t result)
 {
-  if (s_fetch_form == FETCH_WHOLE || result == FW_FETCH_NET ||
+  if (s_fetch_form == FETCH_LAST || result == FW_FETCH_NET ||
       (s_fetch_form == FETCH_SIGNED && result != FW_FETCH_NOT_FOUND)) {
     return false;
   }
-  fall_back((fetch_form_t)(s_fetch_form + 1), result == FW_FETCH_NOT_FOUND ? "is not" : "did not stage",
+  fall_back((fetch_form_t)(s_fetch_form + 1), result != FW_FETCH_NOT_FOUND, result == FW_FETCH_NOT_FOUND ? "is not" : "did not stage",
             result == FW_FETCH_NOT_FOUND ? "on the gateway" : fw_fetch_result_name(result));
   return true;
 }
 
-// A bundle rebuilt from a delta or a transit file that failed its check
-// (verify()): fetch it signed and whole, in the same attempt. The gateway made
-// that form from a bundle this node does not install (unsigned, signed by
-// another key, another build); the signed form is the one it would install.
+// A bundle rebuilt from a delta or a transit file, or found staged, that failed
+// its check (verify()): fetch it signed and whole, in the same attempt. The
+// gateway made that form from a bundle this node does not install (unsigned,
+// signed by another key, another build); the signed form is the one it would
+// install.
 static bool refetch_signed(const char *why)
 {
   if (!s_rebuilt) {
     return false;
   }
   s_rebuilt = false;
+  if (!net_core_gateway(&s_fetch_gateway)) {
+    fail(APP_ERR_NET, "no gateway heard to fetch it signed");
+    return true;
+  }
   memset(&s_info, 0, sizeof s_info);
   strncpy(s_info.app, s_fetch_app, sizeof s_info.app - 1);
   strncpy(s_info.version, s_fetch_version, sizeof s_info.version - 1);
   set_state(ST_FETCHING);
-  fall_back(FETCH_SIGNED, "failed its check:", why);
+  fall_back(FETCH_SIGNED, true, "failed its check:", why);
   return true;
 }
 
@@ -573,12 +602,25 @@ static void fetch_again(void *arg)
 
 static void fetch_done_locked(fw_fetch_result_t result)
 {
-  if (s_state != ST_FETCHING) {
+  if (s_state != ST_FETCHING || s_fetch_form == FETCH_STAGED) {
     return;
   }
   if (result != FW_FETCH_OK && fetch_next_instead(result)) {
     return;
   }
+#if defined(NODESCALE_SECURE_BUILD)
+  if (result == FW_FETCH_NOT_FOUND && s_fetch_form == FETCH_SIGNED) {
+    // Reached because no other form was there: the gateway, once it signs,
+    // makes the delta and the transit file too, so the next attempt starts
+    // from them. Reached because one was there and served nothing this node
+    // installs: the next asks for the signed form alone, not that one again.
+    if (!s_fallback_checked) {
+      s_fallback_for[0] = '\0';
+    }
+    fail(APP_ERR_NOT_FOUND, "no signed form on the gateway");   // the .fpk would not install
+    return;
+  }
+#endif
   if (result != FW_FETCH_OK) {
     app_err_t err = result == FW_FETCH_NOT_FOUND ? APP_ERR_NOT_FOUND
                     : result == FW_FETCH_SLOT    ? APP_ERR_SLOT
@@ -1483,6 +1525,7 @@ static void goal_tick(void)
   }
   if (strcmp(s_goal, a->set) != 0) {
     strncpy(s_goal, a->set, sizeof s_goal - 1);
+    s_fallback_for[0] = '\0';   // its fetch starts at the first form again
     s_goal_attempts = 0;
     s_goal_end_ms = 0;
     s_reset_tries = 0;
@@ -1493,13 +1536,18 @@ static void goal_tick(void)
   if (ota_mgr_busy() || (s_goal_end_ms != 0 && get_system_time_ms() - s_goal_end_ms < GOAL_RETRY_MS)) {
     return;
   }
-  // Staged by a campaign: install it as it is.
+  // Staged by a campaign, or by a download a reset cut short in its check:
+  // install it as it is. One that fails its check is fetched signed, as a
+  // rebuilt one is (refetch_signed()).
   if (staged_is(s_want_app, s_want_version)) {
     app_log_info("Bundle: %s is staged; installing it without a download\n", a->set);
     s_last[0] = '\0';
     s_for_goal = true;
     s_goal_attempts++;
-    verify(false);
+    (void)snprintf(s_fetch_app, sizeof s_fetch_app, "%s", s_want_app);
+    (void)snprintf(s_fetch_version, sizeof s_fetch_version, "%s", s_want_version);
+    s_fetch_form = FETCH_STAGED;
+    verify(true);
     return;
   }
   net_addr_t gateway;

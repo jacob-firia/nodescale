@@ -1729,6 +1729,36 @@ static void a_goal_that_did_not_expand_is_fetched_signed(void)
   s_staged = true;
 }
 
+// A fallback lasts as long as its goal: once the goal changes, the bundle is
+// fetched from the first form again, here from a gateway that has since made
+// its transit file.
+static void a_fallback_ends_when_the_goal_changes(void)
+{
+  boot("meter", "meter");
+  s_staged = false;
+  s_gateway = true;
+  s_fetches = 0;
+  (void)snprintf(s_app.set, sizeof s_app.set, "envsensor@0.0.3-test");
+  tick_for(1000);
+  CHECK(fetched(0, "envsensor-0.0.3-test.fpz", FW_IMAGE_APP_Z));
+  fetch_ends(FW_FETCH_NOT_FOUND);
+  run_events();
+  CHECK(fetched(1, "envsensor-0.0.3-test.sfpk", FW_IMAGE_APP));
+  fetch_ends(FW_FETCH_NOT_FOUND);
+  run_events();
+  CHECK(fetched(2, "envsensor-0.0.3-test.fpk", FW_IMAGE_APP));
+  fetch_ends(FW_FETCH_NOT_FOUND);   // in no form at all: the attempt ends
+  run_events();
+  CHECK(s_app.sta == APP_STA_FAILED && s_app.err == APP_ERR_NOT_FOUND);
+  s_app.set[0] = '\0';
+  tick_for(1000);
+  (void)snprintf(s_app.set, sizeof s_app.set, "envsensor@0.0.3-test");
+  tick_for(1000);
+  CHECK(fetched(3, "envsensor-0.0.3-test.fpz", FW_IMAGE_APP_Z));
+  fetch_ends(FW_FETCH_NET);
+  s_gateway = false;
+}
+
 static const char *last_fetch(void)
 {
   return s_fetches > 0 ? s_fetch_name[s_fetches - 1] : "";
@@ -1979,6 +2009,136 @@ static void a_signed_bundle_in_transit_installs(void)
   s_gateway = false;
 }
 
+// A gateway briefly with no signed form, as in a re-upload: the attempt ends
+// there, and the .fpk, which this build would refuse, is never fetched, then
+// or later. The next attempt, after the hold-off, starts from the transit
+// file again, which the gateway makes once it signs, and installs.
+static void a_missing_signed_form_ends_the_attempt(void)
+{
+  boot("meter", "meter");
+  s_staged = false;
+  s_gateway = true;
+  s_fetches = 0;
+  (void)snprintf(s_app.set, sizeof s_app.set, "%s", s_vec_goal);
+  tick_for(1000);
+  CHECK(fetched_as(0, ".fpz", FW_IMAGE_APP_Z));
+  fetch_ends(FW_FETCH_NOT_FOUND);
+  run_events();
+  CHECK(fetched_as(1, ".sfpk", FW_IMAGE_APP));
+  fetch_ends(FW_FETCH_NOT_FOUND);
+  run_events();
+  tick_for(10000);
+  CHECK(s_fetches == 2 && s_fetch_done == NULL);
+  CHECK(s_app.sta == APP_STA_FAILED && s_app.err == APP_ERR_NOT_FOUND);
+  tick_for(GOAL_HOLDOFF_MS + 2000);
+  CHECK(fetched_as(2, ".fpz", FW_IMAGE_APP_Z));
+  stage(s_signed, s_signed_len);
+  tick_for(1000);
+  CHECK(s_restarts > 0 && s_fetches == 3);
+  s_gateway = false;
+}
+
+// A bundle a goal finds staged that fails its check (one multicast sent
+// unsigned, or one rebuilt from a transit file whose check a reset cut short)
+// is fetched signed, as a rebuilt one is, and the signed form installs.
+static void a_staged_bundle_that_fails_its_check_is_fetched_signed(void)
+{
+  boot("meter", "meter");
+  s_gateway = true;
+  s_fetches = 0;
+  s_bundle = s_unsigned;
+  s_bundle_len = s_unsigned_len;
+  s_staged = true;
+  (void)snprintf(s_app.set, sizeof s_app.set, "%s", s_vec_goal);
+  tick_for(1000);
+  CHECK(s_restarts == 0 && fetched_as(0, ".sfpk", FW_IMAGE_APP));
+  stage(s_signed, s_signed_len);
+  tick_for(1000);
+  CHECK(s_restarts > 0 && s_fetches == 1);
+  s_gateway = false;
+}
+
+// A gateway that does not sign: its transit file, made from the .fpk, is
+// refused, and there is no signed form. Each later attempt asks for the
+// signed form alone, never the transit file again; once the gateway signs,
+// it installs.
+static void a_refused_transit_file_is_not_fetched_again(void)
+{
+  boot("meter", "meter");
+  s_staged = false;
+  s_gateway = true;
+  s_fetches = 0;
+  (void)snprintf(s_app.set, sizeof s_app.set, "%s", s_vec_goal);
+  tick_for(1000);
+  CHECK(fetched_as(0, ".fpz", FW_IMAGE_APP_Z));
+  stage(s_unsigned, s_unsigned_len);
+  CHECK(fetched_as(1, ".sfpk", FW_IMAGE_APP));
+  s_staged = false;
+  fetch_ends(FW_FETCH_NOT_FOUND);
+  run_events();
+  CHECK(s_app.sta == APP_STA_FAILED && s_app.err == APP_ERR_NOT_FOUND && s_fetches == 2);
+  tick_for(GOAL_HOLDOFF_MS + 2000);
+  CHECK(fetched_as(2, ".sfpk", FW_IMAGE_APP));
+  fetch_ends(FW_FETCH_NOT_FOUND);
+  run_events();
+  tick_for(GOAL_HOLDOFF_MS + 2000);
+  CHECK(fetched_as(3, ".sfpk", FW_IMAGE_APP));
+  stage(s_signed, s_signed_len);
+  tick_for(1000);
+  CHECK(s_restarts > 0 && s_fetches == 4);
+  s_gateway = false;
+}
+
+// The same for a transit file that does not stage (here, it does not
+// expand): later attempts ask for the signed form alone.
+static void a_transit_file_that_did_not_stage_is_not_fetched_again(void)
+{
+  boot("meter", "meter");
+  s_staged = false;
+  s_gateway = true;
+  s_fetches = 0;
+  (void)snprintf(s_app.set, sizeof s_app.set, "%s", s_vec_goal);
+  tick_for(1000);
+  CHECK(fetched_as(0, ".fpz", FW_IMAGE_APP_Z));
+  fetch_ends(FW_FETCH_VERIFY);
+  run_events();
+  CHECK(fetched_as(1, ".sfpk", FW_IMAGE_APP));
+  fetch_ends(FW_FETCH_NOT_FOUND);
+  run_events();
+  CHECK(s_app.sta == APP_STA_FAILED && s_app.err == APP_ERR_NOT_FOUND && s_fetches == 2);
+  tick_for(GOAL_HOLDOFF_MS + 2000);
+  CHECK(fetched_as(2, ".sfpk", FW_IMAGE_APP));
+  stage(s_signed, s_signed_len);
+  tick_for(1000);
+  CHECK(s_restarts > 0 && s_fetches == 3);
+  s_gateway = false;
+}
+
+// The same after a boot, before any gateway is heard (a goal's first tick):
+// the attempt ends as NET, retried, not latched as a bad bundle; once a
+// gateway is heard the bundle is fetched again and installs.
+static void a_staged_bundle_that_fails_before_a_gateway_is_heard_is_fetched_later(void)
+{
+  boot("meter", "meter");
+  s_gateway = false;
+  s_fetches = 0;
+  s_bundle = s_unsigned;
+  s_bundle_len = s_unsigned_len;
+  s_staged = true;
+  (void)snprintf(s_app.set, sizeof s_app.set, "%s", s_vec_goal);
+  tick_for(1000);
+  CHECK(s_restarts == 0 && s_fetches == 0 && !s_staged);
+  CHECK(s_app.err != APP_ERR_UNSIGNED && s_app.err != APP_ERR_BAD_SIGNATURE);
+  CHECK(!has(NV_KEY_APP_FAILED));   // nothing latched in NV
+  s_gateway = true;
+  tick_for(6000);
+  CHECK(fetched_as(0, ".fpz", FW_IMAGE_APP_Z));
+  stage(s_signed, s_signed_len);
+  tick_for(1000);
+  CHECK(s_restarts > 0 && s_fetches == 1);
+  s_gateway = false;
+}
+
 int main(int argc, char **argv)
 {
   assert(argc == 2);   // shared/bundle/vectors
@@ -2009,6 +2169,14 @@ int main(int argc, char **argv)
       {"a bundle signed by another key ends at the signed form", a_bundle_signed_by_another_key_ends_at_the_signed_form,
        NULL},
       {"a signed bundle in transit installs", a_signed_bundle_in_transit_installs, NULL},
+      {"a missing signed form ends the attempt", a_missing_signed_form_ends_the_attempt, NULL},
+      {"a staged bundle that fails its check is fetched signed", a_staged_bundle_that_fails_its_check_is_fetched_signed,
+       NULL},
+      {"a refused transit file is not fetched again", a_refused_transit_file_is_not_fetched_again, NULL},
+      {"a transit file that did not stage is not fetched again", a_transit_file_that_did_not_stage_is_not_fetched_again,
+       NULL},
+      {"a staged bundle that fails before a gateway is heard is fetched later",
+       a_staged_bundle_that_fails_before_a_gateway_is_heard_is_fetched_later, NULL},
   };
 #else
 int main(int argc, char **argv)
@@ -2070,6 +2238,7 @@ int main(int argc, char **argv)
       {"a goal in its install is not shown failed", a_goal_in_its_install_is_not_shown_failed, NULL},
       {"a goal fetches in transit, then signed, then whole", a_goal_fetches_in_transit_then_signed_then_whole, NULL},
       {"a goal that did not expand is fetched signed", a_goal_that_did_not_expand_is_fetched_signed, NULL},
+      {"a fallback ends when the goal changes", a_fallback_ends_when_the_goal_changes, NULL},
       {"a goal fetches the delta first", a_goal_fetches_the_delta_first, NULL},
       {"a rebuilt bundle that fails its check is fetched signed", a_rebuilt_bundle_that_fails_its_check_is_fetched_signed, NULL},
       {"a signed form that fails its check ends the attempt", a_signed_form_that_fails_its_check_ends_the_attempt, NULL},

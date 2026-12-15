@@ -15,7 +15,8 @@
  * so the hash sits at N - 32 - S. A gateway that signs serves the signed form as
  * <app>-<version>.sfpk beside the original .fpk, and makes the delta and the
  * transit file below from that signed form. A core that reads them asks for
- * the delta, then the transit file, then the .sfpk, then the .fpk; a core
+ * the delta, then the transit file, then the .sfpk, then the .fpk (a secure
+ * build never asks for the .fpk, which it would refuse); a core
  * that reads signatures but neither asks for the .sfpk first, then the .fpk
  * if the gateway has none; an older core, which refuses a signed bundle, only
  * ever asks for the .fpk. The signature signs the hash, and the hash

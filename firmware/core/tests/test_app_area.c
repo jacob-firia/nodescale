@@ -1729,14 +1729,16 @@ static void a_bundle_in_transit_expands_beneath_the_application(void)
   // file's pages free again.
   CHECK(app_area_fits(pages_of(s_fpk_len) * PAGE, true) == APP_AREA_OK);
 
-  // A reset: the record restores the bundle.
+  // A reset: the record restores the bundle. NV keeps the record's length;
+  // boot() clears it for the next case.
+  size_t staged_len = s_staged_len;
   boot(true);
   memset(&s_staged, 0, sizeof s_staged);
-  s_staged_len = sizeof(staged_nv_t);
+  s_staged_len = staged_len;
   fw_slot_restore_staged();
   drain_timer();
   CHECK(fw_slot_app_staged_size() == s_fpk_len && fw_slot_holds_staged(FW_IMAGE_APP_Z, 0.0f, fpz_crc));
-  CHECK(s_staged_len == sizeof(staged_nv_t));
+  CHECK(s_staged_len == staged_len && staged_len == STAGED_NV_V2_LEN);   // kept as written
 }
 
 // One that does not expand leaves nothing staged, and says why: a stream
@@ -2940,24 +2942,6 @@ int main(int argc, char *argv[])
   } else {
     printf("test_app_area: no delta and base image given; their cases skipped\n");
   }
-  // The same bundle as a gateway that signs serves it (host/delta_vector.py):
-  // the transit file and the delta rebuild the signed form byte for byte, its
-  // longer header and its signature too, and random changes to either stay in
-  // bounds as above.
-  if (argc >= 15) {
-    s_fpk_len = read_file(argv[11], s_fpk, sizeof s_fpk);
-    s_fpz_len = read_file(argv[12], s_fpz, sizeof s_fpz);
-    s_fpd_len = read_file(argv[13], s_fpd, sizeof s_fpd);
-    s_romfs_len = read_file(argv[14], s_romfs, sizeof s_romfs);
-    CHECK(s_fpk_len > 64 * 1024 && s_fpz_len > BUNDLE_Z_HEADER_LEN && s_fpz_len < sizeof s_fpz &&
-          s_fpd_len > BUNDLE_Z_DELTA_HEADER_LEN && s_fpd_len < sizeof s_fpd && s_romfs_len > 64 * 1024 &&
-          s_romfs_len < sizeof s_romfs);
-    a_bundle_in_transit_expands_beneath_the_application();
-    a_delta_rebuilds_the_bundle_from_the_image();
-    random_changes_stay_in_bounds(0x5f9c0071u, 400);
-  } else {
-    printf("test_app_area: no signed bundle given; its cases skipped\n");
-  }
   if (argc >= 10) {
     s_cd_base = read_whole(argv[6], &s_cd_base_len);
     s_cd_image = read_whole(argv[7], &s_cd_image_len);
@@ -2998,6 +2982,24 @@ int main(int argc, char *argv[])
     free(s_big_file);
   } else {
     printf("test_app_area: no core delta given; its cases skipped\n");
+  }
+  // The same bundle as a gateway that signs serves it (host/delta_vector.py):
+  // the transit file and the delta rebuild the signed form byte for byte, its
+  // longer header and its signature too, and random changes to either stay in
+  // bounds as above.
+  if (argc >= 15) {
+    s_fpk_len = read_file(argv[11], s_fpk, sizeof s_fpk);
+    s_fpz_len = read_file(argv[12], s_fpz, sizeof s_fpz);
+    s_fpd_len = read_file(argv[13], s_fpd, sizeof s_fpd);
+    s_romfs_len = read_file(argv[14], s_romfs, sizeof s_romfs);
+    CHECK(s_fpk_len > 64 * 1024 && s_fpz_len > BUNDLE_Z_HEADER_LEN && s_fpz_len < sizeof s_fpz &&
+          s_fpd_len > BUNDLE_Z_DELTA_HEADER_LEN && s_fpd_len < sizeof s_fpd && s_romfs_len > 64 * 1024 &&
+          s_romfs_len < sizeof s_romfs);
+    a_bundle_in_transit_expands_beneath_the_application();
+    a_delta_rebuilds_the_bundle_from_the_image();
+    random_changes_stay_in_bounds(0x5f9c0071u, 400);
+  } else {
+    printf("test_app_area: no signed bundle given; its cases skipped\n");
   }
   printf("test_app_area: %d checks, %d failed\n", s_checks, s_failures);
   return s_failures != 0;

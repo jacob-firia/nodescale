@@ -422,8 +422,12 @@ is signed too: removing the signature changes the header, the hash and the bundl
 Signing adds 69 bytes (the header's `sig` entry and the signature). Every core refuses a scheme it
 does not know. A gateway that signs serves the signed form as `<app>-<version>.sfpk` beside the
 unsigned `.fpk`, and makes its delta and transit file (§4.7) from the `.sfpk`: the core asks for
-the delta, then the transit file, then the `.sfpk` and, if the gateway has none, the `.fpk`. Each
-rebuilds the same signed bytes, which the node checks as one fetched whole.
+the delta, then the transit file, then the `.sfpk` and, if the gateway has none, the `.fpk`. A
+secure build never asks for the `.fpk`, which it would refuse: with no `.sfpk` on the gateway
+(an upload still being signed) the attempt ends as `NOT_FOUND`, and the next, after the hold-off,
+starts again from the delta; if a delta or transit file was there but served nothing the node
+installs (it did not stage, or what it rebuilt failed its check, as from a gateway that does not
+sign), the next asks for the `.sfpk` alone. Each form rebuilds the same signed bytes, which the node checks as one fetched whole.
 `bundle.py build --sign <key>` signs with `sign.py`'s signers, and `show --site-key <pem>` checks a
 signature.
 
@@ -456,9 +460,10 @@ staging an image displaces it (§5).
 1. **Into the slot**: the unicast download (`core/ota/fw_fetch.c`) of
    `<app>-<version>.<hash>.fpd`, the bundle as a delta from the one that runs, then
    `<app>-<version>.fpz`, the bundle in transit (§4.7), then `<app>-<version>.sfpk`, the bundle
-   signed (§4.2), then `<app>-<version>.fpk`, from the gateway (the goal in `app.set`, or
-   `app install <app> <version>`); ahead of time, a multicast campaign the node is enrolled in
-   (§4.6); or over USB (§7). A goal naming the bundle the slot already holds skips the download.
+   signed (§4.2), then `<app>-<version>.fpk` (never on a secure build), from the gateway (the
+   goal in `app.set`, or `app install <app> <version>`); ahead of time, a multicast campaign the
+   node is enrolled in (§4.6); or over USB (§7). A goal naming the bundle the slot already holds
+   skips the download; if that bundle then fails its check, it is fetched as the `.sfpk` (§4.7).
 2. **Check**, on AppMain (`firmware/node/bundle_mgr.c`): the CRC as for any image, then the header
    against this core (`api` at most `nodescale.API_VERSION`, `mpy` this MicroPython's `.mpy`
    version and, for a bundle with native code, its native architecture and sub-version,
@@ -701,7 +706,8 @@ The node:
    start beneath it. One that does not fit beside the rollback copy takes the copy's pages, as
    the bundle sent whole would (never during a trial). Its first block names the bundle's size:
    a bundle with no room beneath it, or a header this core does not expand, is refused there,
-   before the rest crosses the mesh, and the goal fetches the `.sfpk`, then the `.fpk`.
+   before the rest crosses the mesh, and the goal fetches the `.sfpk`, then the `.fpk` (a secure
+   build, never the `.fpk`).
 2. Checks it on AppMain: the CRC of what arrived, then expands it in 512 B steps of output
    (`firmware/node/bundle_z.c`, over the LZMA SDK's decoder `LzmaDec.c`, which the port
    supplies), in the check's 20 ms slices; a step whose writes reach a page not yet erased
@@ -715,9 +721,10 @@ The node:
 
 A goal whose `.fpz` the gateway does not have, or whose `.fpz` did not stage (a corrupt stream,
 a CRC that is not the header's, no heap for the dictionary), is fetched as the `.sfpk` at once, in
-the same attempt, and as the `.fpk` when the gateway has no `.sfpk`, each from then on until the
-goal changes. A `.sfpk` the gateway has that does not stage ends the attempt: the bundle unsigned
-would not serve either. A transfer that failed is tried again in the form it asked for. Over USB
+the same attempt, and as the `.fpk` when the gateway has no `.sfpk` (a secure build ends the
+attempt there instead), each from then on until the goal changes. On a secure build, a fallback
+reached only because each form before it was missing ends with that attempt (§4.2). A `.sfpk` the gateway has that
+does not stage ends the attempt: the bundle unsigned would not serve either. A transfer that failed is tried again in the form it asked for. Over USB
 (§7) a bundle goes whole.
 
 A bundle expanded or patched that stages but then fails its check (§4.3: a header this core
@@ -725,8 +732,11 @@ cannot read, another application or version, its SHA-256, or its signature on a 
 fetched as the `.sfpk` at once, in the same attempt: the gateway made that transit file or delta
 from a form this node does not install, such as the `.fpk` before it signed bundles. This only
 moves forward: a `.sfpk` that fails its own check ends the attempt, with its error, and the
-bundle is never then fetched unsigned. A secure node holding no site key refuses every form, so
-its `NO_SITE_KEY` ends the attempt at once.
+bundle is never then fetched unsigned. So is a bundle a goal finds already staged and that fails
+its check: one a campaign sent, or one rebuilt whose check a reset cut short. One that fails
+before the node has heard a gateway (the first moments after a boot) ends the attempt as a
+transfer that failed, never latched, and is fetched once a gateway is heard. A secure node
+holding no site key refuses every form, so its `NO_SITE_KEY` ends the attempt at once.
 
 Nothing in a transit file or a delta is trusted. The node expands and patches it before any
 signature check, within the bounds of its header (a dictionary of 4 KB to 64 KB, the bundle's
