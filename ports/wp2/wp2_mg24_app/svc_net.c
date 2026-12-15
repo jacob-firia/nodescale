@@ -30,6 +30,9 @@
 #include "net_port.h"
 #include "sl_ot_rtos_adaptation.h"
 
+_Static_assert(OPENTHREAD_CONFIG_DEFAULT_TRANSMIT_POWER == COPROC_LINK_TX_POWER_DEFAULT,
+               "the coprocessor boots on, and tops out at, the node's Thread default");
+
 // Received datagrams waiting for AppMain to send them on: each is a whole
 // IPv6 datagram at most.
 #define RX_SLOTS  4

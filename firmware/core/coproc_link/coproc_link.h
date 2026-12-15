@@ -180,10 +180,12 @@ extern "C" {
 #define COPROC_LINK_UDP_CLOSE   "udp_close"
 #define COPROC_LINK_UDP_SEND    "udp_send"
 #define COPROC_LINK_TX_POWER    "tx_power"
-/** The least power tx_power takes, dBm: the node's NODE_TX_POWER_LEAST. The
- *  most is the coprocessor's default power, its build's
- *  OPENTHREAD_CONFIG_DEFAULT_TRANSMIT_POWER. */
+/** The least power tx_power takes, dBm: the node's NODE_TX_POWER_LEAST. */
 #define COPROC_LINK_TX_POWER_LEAST (-20)
+/** The coprocessor's default power, dBm, and the most tx_power takes: its
+ *  build's OPENTHREAD_CONFIG_DEFAULT_TRANSMIT_POWER and the node's
+ *  NODE_TX_POWER_COPROC_DEFAULT, each image checking its own at build. */
+#define COPROC_LINK_TX_POWER_DEFAULT 10
 #define COPROC_LINK_LINK        "link"
 #define COPROC_LINK_UDP_RX      "udp_rx"
 /* ble */

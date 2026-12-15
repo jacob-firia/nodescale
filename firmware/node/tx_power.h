@@ -23,8 +23,9 @@
  * node out of gateway contact on both clocks (node_contact.h) for
  * TX_POWER_FALLBACK_AFTER_S, with a radio below its default, runs that
  * radio at its default until the node next restarts. On Wi-SUN the mesh link
- * must be down too; Thread decides on gateway contact alone. The coprocessor's radio falls back at once. The main SoC's takes
- * a power only when its network starts, so the node restarts with the reset
+ * must be down too; Thread decides on gateway contact alone. The
+ * coprocessor's radio falls back at once. The main SoC's takes a power only
+ * when its network starts, so the node restarts with the reset
  * reason TX_POWER_FALLBACK_REASON, after a per-node offset so a site does not
  * restart together. A boot after that reset, or after the rejoin
  * escalation's (TX_POWER_ESCALATION_REASON), runs each radio stored below

@@ -30,6 +30,12 @@
 # test_port_core: the header port's requests that do not wait (nodescale.port's
 # call_async), against firmware/node/port_core.c with the coprocessor link client,
 # AppMain's queue, the RTOS (host/cmsis_os2.h) and the VM stubbed.
+# test_coproc_core: node.txPwrCoproc's wiring (node/coproc_core.c), tick by tick:
+# the setting sent each session, on a change and again when unanswered, the
+# Thread fallback out of gateway contact on both clocks, a new setting ending
+# it and the same one not, a fallback boot, and node.txPwrFallback's Thread
+# bit, against the generated node set with the link client, gateway contact
+# and the data model's lock stubbed.
 # test_coproc_dfu: the coprocessor's update (node/coproc_dfu.c) against a scripted serial
 # bootloader on the link's UART: a bootloader of version -102 or later takes
 # the image, an older one is refused, a silent one is no link.
@@ -166,7 +172,7 @@ PY_CRYPTO     := $(if $(shell command -v uv),uv run --quiet --no-project --with 
 TESTS := $(BUILD)/test_log_ring $(BUILD)/test_node_contact $(BUILD)/test_data_model $(BUILD)/test_data_model_small_pool \
          $(BUILD)/test_dm_guard $(BUILD)/test_dm_guard_small_pool \
          $(BUILD)/test_node_proto $(BUILD)/test_node_proto_secure $(BUILD)/test_tftp_get $(BUILD)/test_port_core \
-         $(BUILD)/test_coproc_dfu \
+         $(BUILD)/test_coproc_core $(BUILD)/test_coproc_dfu \
          $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_identify $(BUILD)/test_tx_power $(BUILD)/test_fw_trial \
          $(BUILD)/test_gbl_verify $(BUILD)/test_mfota_asm $(BUILD)/test_utc_sync \
          $(BUILD)/test_qstr_pool \
@@ -396,6 +402,12 @@ $(BUILD)/test_uart_frame_boot: $(UART_DEPS) | $(BUILD)
 $(BUILD)/test_port_core: test_port_core.c $(PORT_SRC) $(NODE)/port_core.h host/cmsis_os2.h $(LOG_SRC) | $(BUILD)
 	$(CC) $(DM_FLAGS) $(PORT_INC) $(SAN) -o $@ test_port_core.c $(PORT_SRC) $(LOG_SRC) host/core_log_host.c \
 	    $(QCBOR_SRC) -lm
+
+COPROC_CORE_SRC := $(NODE)/coproc_core.c ../coproc_link/coproc_link.c $(GEN)/features.c $(LOG_SRC) \
+                   host/core_log_host.c host/core_port_host.c $(QCBOR_SRC)
+$(BUILD)/test_coproc_core: test_coproc_core.c $(COPROC_CORE_SRC) $(NODE)/coproc_core.h $(NODE)/tx_power.h \
+                       ../coproc_link/coproc_link.h ../coproc_link/coproc_link_client.h $(GEN)/features.h | $(BUILD)
+	$(CC) $(DM_FLAGS) $(DM_INC) $(PORT_INC) -iquote host/btl $(SAN) -o $@ test_coproc_core.c $(COPROC_CORE_SRC) -lm
 
 COPROC_DFU_SRC := $(NODE)/coproc_dfu.c $(BOARD)/fw_targets.c $(GEN)/features.c $(UART_SRC) $(LOG_SRC) host/core_log_host.c \
               host/core_port_host.c
