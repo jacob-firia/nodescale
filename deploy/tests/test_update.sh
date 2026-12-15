@@ -509,7 +509,7 @@ if case_ gateway-status; then
     status
     expect "every service running and healthy, the console answering: exit 0" \
         '[ "$RC" = 0 ] && grep -Eq "^gateway-server +gateway-server +running +healthy" <<< "$OUT" && grep -q "/api/health through caddy: 200" <<< "$OUT"'
-    expect "no Zigbee coordinator rule: nothing said of one" '! grep -q zigbee2mqtt <<< "$OUT"'
+    expect "no Zigbee coordinator rule: no warning, nothing said of one" '! grep -q warning <<< "$OUT" && ! grep -q zigbee2mqtt <<< "$OUT"'
     printf 'ACTION=="add", SUBSYSTEM=="tty", KERNEL=="ttyACM0", TAG+="systemd"\n' > "$S/zigbee.rules"
     status
     expect "a coordinator rule for ZIGBEE_SERIAL_PORT's default port: no warning" '[ "$RC" = 0 ] && ! grep -q warning <<< "$OUT"'
