@@ -24,6 +24,10 @@
 
 _Static_assert(COPROC_LINK_TX_POWER_LEAST == NODE_TX_POWER_LEAST,
                "the coprocessor's least transmit power is the node's");
+_Static_assert(COPROC_LINK_TX_POWER_DEFAULT == NODE_TX_POWER_COPROC_DEFAULT,
+               "the coprocessor's default transmit power is the node's Thread default");
+_Static_assert(COPROC_LINK_TX_POWER_DEFAULT == NODE_TX_POWER_COPROC_MOST,
+               "the node sends Thread no more than the coprocessor runs");
 
 // How often a change to node.txPwrCoproc, and the fallback, is looked for.
 #define TX_POWER_TICK_MS 1000
@@ -83,9 +87,9 @@ static void tx_power_reply(int64_t status, QCBORDecodeContext *results, void *ct
 }
 
 // The fallback: out of gateway contact, a power below the default gives way
-// to it until the next restart or a new setting. Decided on gateway contact alone: Thread
-// reports its link up inside a partition of turned-down nodes that hear each
-// other but not the border router (tx_power.h).
+// to it until the next restart or a new setting. Decided on gateway contact
+// alone: Thread reports its link up inside a partition of turned-down nodes
+// that hear each other but not the border router (tx_power.h).
 static void tx_power_fallback_check(int8_t in_use)
 {
   node_proto_stats_t st;
