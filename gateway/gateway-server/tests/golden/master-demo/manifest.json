@@ -1,11 +1,11 @@
 {
   "act_script_version": 1,
   "artifact_sha256": {
-    "api_corpus": "c68cda37fcb3fdfb4c1e2348325a14c42a128719157ec5916b19fedb20564d6c",
+    "api_corpus": "04c3fdac2760833bfa2732f8a5fc45a9b1d36a93ac623196c227cdc20e339d9c",
     "db_end_state": "7fb75f90237ee3bd99952fd87a589aa6d182dffc326de5027586ce815fe13b16"
   },
   "captured_at": "2026-11-24T02:17:45.202692+00:00",
-  "features_desc_sha256": "7a1e1fb058a4b076ef1dc073e4a48590bb6c87fc195ed152ede230108cf1d3f4",
+  "features_desc_sha256": "71077e37c217f6e32ae659d55a31f0acbd36a3d838b0e6f2482a46f730a64d98",
   "lineage": [
     {
       "entry": "baseline of the reference application's golden master",
@@ -30,6 +30,10 @@
     {
       "entry": "each transmit power tops out at its radio's default",
       "note": "txPwrCoproc (key 39) takes -20 to 10 dBm, its default, instead of -20 to 20, so the setting never runs Thread above the power a device is certified at; txPwrMain keeps -20 to 20, its default being 20. Every node's schema, properties and settings routes in api_corpus show key 39's max as 10. Nothing else moves; db_end_state is unchanged."
+    },
+    {
+      "entry": "the node set says when a transmit power fallback runs",
+      "note": "The node set gains txPwrFallback (key 40), a read-only state with a bit per radio (1 Wi-SUN, 2 Thread) that a node sets while that radio runs its transmit power fallback, so the gateway sees one. Every node's schema and properties routes in api_corpus carry it with its label, enum and help, and the node set's size grows by what it adds; each node reports 0. Thread's transmit power help says a different setting also ends its fallback. db_end_state is unchanged, and no reading, position or alarm moves."
     }
   ],
   "openapi_snapshot_sha256": "ec66f7dbf424abe55d7fcadad08f2fa6edeb788b285e3cb701e33f5c9ba373b6",

@@ -158,10 +158,26 @@ static void rssi_update(void)
   }
 }
 
+// node.txPwrFallback's Wi-SUN bit, set for a fallback boot. Written until a
+// tick finds the data model free.
+static void tx_power_fallback_update(void)
+{
+  static bool written;
+  if (!s_tx_power_fallback || written) {
+    return;
+  }
+  if (data_model_lock(0)) {
+    features_get_node()->txPwrFallback |= NODE_TX_POWER_FALLBACK_MAIN;
+    data_model_unlock();
+    written = true;
+  }
+}
+
 static void wisun_tick(void *arg)
 {
   (void)arg;
   rssi_update();
+  tx_power_fallback_update();
   escalation_check();
   net_core_publish();
 }

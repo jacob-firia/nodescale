@@ -16,19 +16,22 @@
 #include "data_model.h"
 #include "features.h"
 #include "coproc_link_client.h"
-#include "net_port.h"
 #include "node_proto.h"
 #include "nv_keys.h"
 #include "nvm3_default.h"
 #include "reset.h"
 #include "tx_power.h"
 
+_Static_assert(COPROC_LINK_TX_POWER_LEAST == NODE_TX_POWER_LEAST,
+               "the coprocessor's least transmit power is the node's");
+
 // How often a change to node.txPwrCoproc, and the fallback, is looked for.
 #define TX_POWER_TICK_MS 1000
 
 static uint8_t s_antenna;   // the stored choice, replayed each session
 static tx_power_replay_t s_tx_power;
-static bool s_tx_power_fallback;   // the default until the next restart (tx_power.h)
+static bool s_tx_power_fallback;   // the default until the next restart or a new setting (tx_power.h)
+static int8_t s_tx_power_at_fallback;   // the setting when the fallback began
 static const char *s_tx_power_boot_cause;   // the reset cause, until the first tick reads it
 
 // node.fwCoprocCur: the coprocessor's version, from each session's hello. Retried
@@ -79,18 +82,40 @@ static void tx_power_reply(int64_t status, QCBORDecodeContext *results, void *ct
   }
 }
 
-// The fallback: out of gateway contact with the mesh link down, a power below
-// the default gives way to it until the next restart.
+// The fallback: out of gateway contact, a power below the default gives way
+// to it until the next restart or a new setting. Decided on gateway contact alone: Thread
+// reports its link up inside a partition of turned-down nodes that hear each
+// other but not the border router (tx_power.h).
 static void tx_power_fallback_check(int8_t in_use)
 {
   node_proto_stats_t st;
   node_proto_get_stats(&st);
   uint32_t age_ms = st.last_update_ms < st.last_request_ms ? st.last_update_ms : st.last_request_ms;
-  if (tx_power_fallback_due(in_use, NODE_TX_POWER_COPROC_DEFAULT, net_link_state() == NET_LINK_UP,
-                            age_ms / 1000U, TX_POWER_FALLBACK_AFTER_S)) {
+  if (tx_power_fallback_due(in_use, NODE_TX_POWER_COPROC_DEFAULT, false, age_ms / 1000U,
+                            TX_POWER_FALLBACK_AFTER_S)) {
     s_tx_power_fallback = true;
-    core_log(APP_LOG_LEVEL_WARNING, "Transmit power fallback: Thread at %d dBm until the next restart\n",
+    s_tx_power_at_fallback = in_use;
+    core_log(APP_LOG_LEVEL_WARNING, "Transmit power fallback: Thread at %d dBm until the next restart or a new setting\n",
              NODE_TX_POWER_COPROC_DEFAULT);
+  }
+}
+
+// node.txPwrFallback's Thread bit: whether Thread runs its fallback. A tick
+// that finds the application holding the data model tries again at the next.
+static void publish_tx_power_fallback(void)
+{
+  static bool written;
+  static bool written_value;
+  if (written && written_value == s_tx_power_fallback) {
+    return;
+  }
+  if (data_model_lock(0)) {
+    node_properties_t *w = features_get_node();
+    w->txPwrFallback = (uint8_t)((w->txPwrFallback & ~NODE_TX_POWER_FALLBACK_COPROC) |
+                                 (s_tx_power_fallback ? NODE_TX_POWER_FALLBACK_COPROC : 0));
+    data_model_unlock();
+    written = true;
+    written_value = s_tx_power_fallback;
   }
 }
 
@@ -99,16 +124,21 @@ static void tx_power_fallback_check(int8_t in_use)
 static void tx_power_tick(void *arg)
 {
   (void)arg;
+  publish_tx_power_fallback();
   int8_t stored = tx_power_dbm(features_get_node()->txPwrCoproc, (int8_t)NODE_TX_POWER_COPROC_MOST);
   if (s_tx_power_boot_cause != NULL) {
-    // Decided once, at the first tick, so a setting written later this boot
-    // is run as written.
+    // Decided once, at the first tick: the boot's own setting, not a later one.
     s_tx_power_fallback = tx_power_boot_falls_back(s_tx_power_boot_cause, stored, NODE_TX_POWER_COPROC_DEFAULT);
+    s_tx_power_at_fallback = stored;
     s_tx_power_boot_cause = NULL;
     if (s_tx_power_fallback) {
       core_log(APP_LOG_LEVEL_WARNING, "Transmit power fallback: Thread at %d dBm this boot\n",
                NODE_TX_POWER_COPROC_DEFAULT);
     }
+  }
+  if (s_tx_power_fallback && !tx_power_fallback_holds(s_tx_power_at_fallback, stored)) {
+    s_tx_power_fallback = false;
+    core_log(APP_LOG_LEVEL_INFO, "Transmit power fallback ended: Thread set to %d dBm\n", (int)stored);
   }
   if (!s_tx_power_fallback) {
     tx_power_fallback_check(stored);
@@ -213,7 +243,7 @@ static void cmd_coproc(int argc, char *argv[])
     }
   }
   if (s_tx_power_fallback) {
-    printf("\r\nTX power fallback: the default until the next restart, %d dBm stored",
+    printf("\r\nTX power fallback: the default until the next restart or a new setting, %d dBm stored",
            (int)tx_power_dbm(features_get_node()->txPwrCoproc, (int8_t)NODE_TX_POWER_COPROC_MOST));
   }
   printf("\r\nLink:    %lu sessions, %lu coprocessor starts seen, %lu timeouts, %lu events, %lu messages too large",

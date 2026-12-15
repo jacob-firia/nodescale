@@ -1019,7 +1019,9 @@ void svc_net_reset_client(void)
 }
 
 // tx_power: Thread's transmit power from now on, until the coprocessor
-// resets and boots on OPENTHREAD_CONFIG_DEFAULT_TRANSMIT_POWER again.
+// resets and boots on OPENTHREAD_CONFIG_DEFAULT_TRANSMIT_POWER again. A
+// request is held to COPROC_LINK_TX_POWER_LEAST up to that default, whatever
+// the main SoC sends: the default is the most the device runs Thread at.
 static void handle_tx_power(QCBORDecodeContext *args)
 {
   coproc_link_args_enter(args);
@@ -1028,9 +1030,10 @@ static void handle_tx_power(QCBORDecodeContext *args)
   if (!coproc_link_args_exit(args)) {
     return;
   }
-  if (dbm < INT8_MIN || dbm > INT8_MAX) {
-    link_reply(id, COPROC_LINK_E_ARGS);
-    return;
+  if (dbm < COPROC_LINK_TX_POWER_LEAST) {
+    dbm = COPROC_LINK_TX_POWER_LEAST;
+  } else if (dbm > OPENTHREAD_CONFIG_DEFAULT_TRANSMIT_POWER) {
+    dbm = OPENTHREAD_CONFIG_DEFAULT_TRANSMIT_POWER;
   }
   lock();
   otError err = otPlatRadioSetTransmitPower(s_instance, (int8_t)dbm);

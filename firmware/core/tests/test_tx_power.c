@@ -130,6 +130,14 @@ static void test_a_fallback_boot_lowers_nothing(void)
   assert(!tx_power_boot_falls_back("SYSREQ (rebootTmo from gateway)", -20, 10));   // an ordinary restart
 }
 
+static void test_a_new_setting_ends_a_fallback(void)
+{
+  assert(tx_power_fallback_holds(-20, -20));    // the setting it fell back from: still in force
+  assert(!tx_power_fallback_holds(-20, -6));    // someone chose another power
+  assert(!tx_power_fallback_holds(-20, 10));    // or the default itself
+  assert(tx_power_fallback_holds(-6, -6));      // the same value again: nothing the node can see
+}
+
 static void test_a_send_not_answered_is_sent_again(void)
 {
   tx_power_replay_t r = { 0 };
@@ -186,7 +194,8 @@ static void test_the_fallback_is_due(void)
   // so a far node that needs the range is not cut off.
   assert(!tx_power_fallback_due(coproc_default + 1, coproc_default, false, after * 4, after));
   assert(tx_power_fallback_due(coproc_default - 1, coproc_default, false, after, after));
-  // A link that is up reaches a neighbour: a silent gateway is not the power's doing.
+  // On Wi-SUN a link that is up reaches the border router's mesh: a silent gateway is not
+  // the power's doing. (Thread passes the link as down: it decides on contact alone.)
   assert(!tx_power_fallback_due(-20, main_default, true, after * 4, after));
 }
 
@@ -203,6 +212,7 @@ int main(void)
   test_a_fallback_boot();
   test_a_fallback_boot_lowers_nothing();
   test_a_send_not_answered_is_sent_again();
+  test_a_new_setting_ends_a_fallback();
   test_the_fallback_is_due();
   printf("test_tx_power: all passed\n");
   return 0;

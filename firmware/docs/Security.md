@@ -196,12 +196,19 @@ Either of them, and an operator on the gateway's API, can turn a node's radios d
 `txPwrMain` (Wi-SUN, from the node's next restart) and `txPwrCoproc` (Thread, at once) take any
 power from -20 dBm up to the radio's default (20 and 10 dBm), low enough to take a node off the
 mesh. Neither can be turned above its default, so no write runs a radio above the power the
-device is certified at. The node finds its way back with
-no cable: out of gateway contact for 30 minutes with its mesh link down, it runs each radio turned
-below its default at the default until it next restarts (Wi-SUN by restarting into it, after up to 30
-minutes more of a per-node offset), and so does every boot after the rejoin escalation's restart.
-It never writes the stored settings, so the same writer can turn it down again once it is back;
+device is certified at. The node finds its way back with no cable: out of gateway contact for
+30 minutes (on Wi-SUN, with its mesh link down too), it runs each radio turned below its default
+at the default until it next restarts (Wi-SUN by restarting into it, after up to 30 minutes more
+of a per-node offset), and so does every boot after the rejoin escalation's restart; on Thread a
+setting of another value also ends it. It never writes the stored settings, so the same writer
+can turn it down again once it is back, by writing another value (Thread) or at the next restart;
 the fallback bounds how long one write keeps a node off the mesh, it does not stop the write.
+`txPwrFallback` tells the gateway which radios run a fallback.
+
+The fallback counts time out of contact within one boot, so it does not reach a node that also
+restarts on its own more often than every 30 minutes (a crash, a watchdog) with a radio turned
+down: each boot runs the stored power and starts the count again. Such a node needs its console,
+or the self-recovery of section 7 when the crash is in a new core.
 
 - **Proof:** `firmware/core/tests/test_node_proto.c::test_mesh_classes`,
   `gateway/gateway-server/tests/snapshots/test_secret_fields.py::test_no_response_in_the_snapshot_carries_a_secret`,

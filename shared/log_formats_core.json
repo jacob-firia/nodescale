@@ -189,6 +189,7 @@
   "Thread: the coprocessor did not stop Thread (%d)\n",
   "Transmit power fallback: Thread at %d dBm this boot\n",
   "Transmit power fallback: Thread at %d dBm until the next restart\n",
+  "Transmit power fallback: Thread at %d dBm until the next restart or a new setting\n",
   "Transmit power fallback: Wi-SUN at %d dBm this boot\n",
   "Type mismatch for %s (key=%d): got CBOR type %d\n",
   "UTC: the gateway's clock moved %ld ms; resynced\n",

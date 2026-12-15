@@ -21,9 +21,9 @@
  * A power turned down too far can take a node off the mesh, so a node finds
  * its way back with no one at its console: the transmit power fallback. A
  * node out of gateway contact on both clocks (node_contact.h) for
- * TX_POWER_FALLBACK_AFTER_S, with its mesh link down, and with a radio
- * below its default, runs that radio at its default until the node next
- * restarts. The coprocessor's radio falls back at once. The main SoC's takes
+ * TX_POWER_FALLBACK_AFTER_S, with a radio below its default, runs that
+ * radio at its default until the node next restarts. On Wi-SUN the mesh link
+ * must be down too; Thread decides on gateway contact alone. The coprocessor's radio falls back at once. The main SoC's takes
  * a power only when its network starts, so the node restarts with the reset
  * reason TX_POWER_FALLBACK_REASON, after a per-node offset so a site does not
  * restart together. A boot after that reset, or after the rejoin
@@ -32,7 +32,9 @@
  * ceiling, never falls back. NV is
  * never written: the settings stay as stored, the `wisun`
  * and `coproc` commands say a fallback is in force, and the next ordinary
- * restart (node.rebootTmo, an update) runs the stored settings again.
+ * restart (node.rebootTmo, an update) runs the stored settings again. On
+ * Thread a setting of another value ends the fallback at once
+ * (tx_power_fallback_holds()).
  *
  * Policy only, with no link and no clock, so the host tests drive it
  * (core/tests/test_tx_power.c). coproc_core.c and the Wi-SUN mesh
@@ -72,10 +74,23 @@ static inline bool tx_power_boot_falls_back(const char *cause, int8_t stored, in
   return stored < deflt && tx_power_fallback_boot(cause);
 }
 
+/** Whether a fallback taken while the setting held @p at_fallback still
+ *  holds now that it holds @p stored: a different setting ends it, since
+ *  someone chose a power for the radio. Writing the same value again changes
+ *  nothing the node can see, so it does not. A node still out of contact
+ *  falls back again by the usual rule. */
+static inline bool tx_power_fallback_holds(int8_t at_fallback, int8_t stored)
+{
+  return stored == at_fallback;
+}
+
 /** Whether a radio running at @p in_use falls back to @p deflt now: no
  *  gateway contact for @p after_s (@p contact_age_s, the younger of the two
- *  clocks) while the mesh link is down. A link that is up means the power
- *  reaches a neighbour, so a silent gateway is not the power's doing. Only a
+ *  clocks) while @p link_up is false. On Wi-SUN, a link that is up means the
+ *  power reaches the border router's mesh, so a silent gateway is not the
+ *  power's doing. Thread passes false: a Thread link is also up for nodes
+ *  that hear only each other in a partition of their own, so it says nothing
+ *  about the gateway, and its fallback costs no restart. Only a
  *  power below the default falls back: one above it, were a radio's ceiling
  *  higher, would already reach at least as far. */
 static inline bool tx_power_fallback_due(int8_t in_use, int8_t deflt, bool link_up,

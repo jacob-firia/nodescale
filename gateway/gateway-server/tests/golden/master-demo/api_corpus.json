@@ -4220,6 +4220,22 @@
               "syncStatus": "synced",
               "undoValue": null
             },
+            "txPwrFallback": {
+              "autoCaptured": false,
+              "desired": null,
+              "errorMessage": null,
+              "isPersistent": false,
+              "isVolatile": false,
+              "isWritable": false,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 0,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": null,
+              "undoValue": null
+            },
             "txPwrMain": {
               "autoCaptured": true,
               "desired": 20,
@@ -5682,6 +5698,22 @@
               "syncStatus": "synced",
               "undoValue": null
             },
+            "txPwrFallback": {
+              "autoCaptured": false,
+              "desired": null,
+              "errorMessage": null,
+              "isPersistent": false,
+              "isVolatile": false,
+              "isWritable": false,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 0,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": null,
+              "undoValue": null
+            },
             "txPwrMain": {
               "autoCaptured": true,
               "desired": 20,
@@ -7142,6 +7174,22 @@
               "sentAt": null,
               "stuck": false,
               "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrFallback": {
+              "autoCaptured": false,
+              "desired": null,
+              "errorMessage": null,
+              "isPersistent": false,
+              "isVolatile": false,
+              "isWritable": false,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 0,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": null,
               "undoValue": null
             },
             "txPwrMain": {
@@ -15554,6 +15602,10 @@
                   "unit": "dBm",
                   "value": 10
                 },
+                "txPwrFallback": {
+                  "label": "Transmit power fallback",
+                  "value": 0
+                },
                 "txPwrMain": {
                   "desired": 20,
                   "label": "Wi-SUN transmit power",
@@ -15913,6 +15965,10 @@
                   "syncStatus": "synced",
                   "unit": "dBm",
                   "value": 10
+                },
+                "txPwrFallback": {
+                  "label": "Transmit power fallback",
+                  "value": 0
                 },
                 "txPwrMain": {
                   "desired": 20,
@@ -16274,6 +16330,10 @@
                   "unit": "dBm",
                   "value": 10
                 },
+                "txPwrFallback": {
+                  "label": "Transmit power fallback",
+                  "value": 0
+                },
                 "txPwrMain": {
                   "desired": 20,
                   "label": "Wi-SUN transmit power",
@@ -16634,6 +16694,10 @@
                   "unit": "dBm",
                   "value": 10
                 },
+                "txPwrFallback": {
+                  "label": "Transmit power fallback",
+                  "value": 0
+                },
                 "txPwrMain": {
                   "desired": 20,
                   "label": "Wi-SUN transmit power",
@@ -16993,6 +17057,10 @@
                   "syncStatus": "synced",
                   "unit": "dBm",
                   "value": 10
+                },
+                "txPwrFallback": {
+                  "label": "Transmit power fallback",
+                  "value": 0
                 },
                 "txPwrMain": {
                   "desired": 20,
@@ -17443,6 +17511,10 @@
                   "syncStatus": "synced",
                   "unit": "dBm",
                   "value": 10
+                },
+                "txPwrFallback": {
+                  "label": "Transmit power fallback",
+                  "value": 0
                 },
                 "txPwrMain": {
                   "desired": 20,
@@ -17961,6 +18033,10 @@
                   "syncStatus": "synced",
                   "unit": "dBm",
                   "value": 10
+                },
+                "txPwrFallback": {
+                  "label": "Transmit power fallback",
+                  "value": 0
                 },
                 "txPwrMain": {
                   "desired": 20,
@@ -18834,37 +18910,37 @@
             "firmwareBufferBytes": 1024,
             "maxObservedPayloadPerNode": [
               {
-                "bytes": 339,
+                "bytes": 342,
                 "deviceId": "tst_node-1",
                 "observedAt": "__TS__"
               },
               {
-                "bytes": 339,
+                "bytes": 342,
                 "deviceId": "tst_node-2",
                 "observedAt": "__TS__"
               },
               {
-                "bytes": 339,
+                "bytes": 342,
                 "deviceId": "tst_node-3",
                 "observedAt": "__TS__"
               },
               {
-                "bytes": 339,
+                "bytes": 342,
                 "deviceId": "tst_node-4",
                 "observedAt": "__TS__"
               },
               {
-                "bytes": 339,
+                "bytes": 342,
                 "deviceId": "tst_node-5",
                 "observedAt": "__TS__"
               },
               {
-                "bytes": 458,
+                "bytes": 461,
                 "deviceId": "tst_node-6",
                 "observedAt": "__TS__"
               },
               {
-                "bytes": 458,
+                "bytes": 461,
                 "deviceId": "tst_node-7",
                 "observedAt": "__TS__"
               }
@@ -20538,7 +20614,7 @@
                   "commission": null,
                   "decimals": null,
                   "enum": null,
-                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
+                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts or the setting changes to another value",
                   "kind": "setting",
                   "label": "Thread transmit power",
                   "max": 10.0,
@@ -20551,6 +20627,33 @@
                 "key": 39,
                 "name": "txPwrCoproc",
                 "propType": "int32"
+              },
+              {
+                "access": "read",
+                "description": "Radios running a transmit power fallback (bit 0 Wi-SUN, bit 1 Thread)",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": {
+                    "0": "None",
+                    "1": "Wi-SUN",
+                    "2": "Thread",
+                    "3": "Wi-SUN and Thread"
+                  },
+                  "help": "The radios running at their default because the node was out of gateway contact with a power turned below it. Wi-SUN until the next restart; Thread until the next restart or a different setting",
+                  "kind": "state",
+                  "label": "Transmit power fallback",
+                  "max": null,
+                  "min": null,
+                  "unit": null,
+                  "writable": null
+                },
+                "initValue": 0,
+                "isWritable": false,
+                "key": 40,
+                "name": "txPwrFallback",
+                "propType": "uint8"
               }
             ]
           },
@@ -21806,6 +21909,22 @@
               "syncStatus": "synced",
               "undoValue": null
             },
+            "txPwrFallback": {
+              "autoCaptured": false,
+              "desired": null,
+              "errorMessage": null,
+              "isPersistent": false,
+              "isVolatile": false,
+              "isWritable": false,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 0,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": null,
+              "undoValue": null
+            },
             "txPwrMain": {
               "autoCaptured": true,
               "desired": 20,
@@ -22420,6 +22539,7 @@
               "rebootTmo": 0,
               "sysTmp": 26.4,
               "txPwrCoproc": 10,
+              "txPwrFallback": 0,
               "txPwrMain": 20,
               "uptime": "__TS__",
               "utcSync": true
@@ -23862,7 +23982,7 @@
                   "commission": null,
                   "decimals": null,
                   "enum": null,
-                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
+                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts or the setting changes to another value",
                   "kind": "setting",
                   "label": "Thread transmit power",
                   "max": 10.0,
@@ -23875,6 +23995,33 @@
                 "key": 39,
                 "name": "txPwrCoproc",
                 "propType": "int32"
+              },
+              {
+                "access": "read",
+                "description": "Radios running a transmit power fallback (bit 0 Wi-SUN, bit 1 Thread)",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": {
+                    "0": "None",
+                    "1": "Wi-SUN",
+                    "2": "Thread",
+                    "3": "Wi-SUN and Thread"
+                  },
+                  "help": "The radios running at their default because the node was out of gateway contact with a power turned below it. Wi-SUN until the next restart; Thread until the next restart or a different setting",
+                  "kind": "state",
+                  "label": "Transmit power fallback",
+                  "max": null,
+                  "min": null,
+                  "unit": null,
+                  "writable": null
+                },
+                "initValue": 0,
+                "isWritable": false,
+                "key": 40,
+                "name": "txPwrFallback",
+                "propType": "uint8"
               }
             ]
           },
@@ -25130,6 +25277,22 @@
               "syncStatus": "synced",
               "undoValue": null
             },
+            "txPwrFallback": {
+              "autoCaptured": false,
+              "desired": null,
+              "errorMessage": null,
+              "isPersistent": false,
+              "isVolatile": false,
+              "isWritable": false,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 0,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": null,
+              "undoValue": null
+            },
             "txPwrMain": {
               "autoCaptured": true,
               "desired": 20,
@@ -25744,6 +25907,7 @@
               "rebootTmo": 0,
               "sysTmp": 42.3,
               "txPwrCoproc": 10,
+              "txPwrFallback": 0,
               "txPwrMain": 20,
               "uptime": "__TS__",
               "utcSync": true
@@ -27186,7 +27350,7 @@
                   "commission": null,
                   "decimals": null,
                   "enum": null,
-                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
+                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts or the setting changes to another value",
                   "kind": "setting",
                   "label": "Thread transmit power",
                   "max": 10.0,
@@ -27199,6 +27363,33 @@
                 "key": 39,
                 "name": "txPwrCoproc",
                 "propType": "int32"
+              },
+              {
+                "access": "read",
+                "description": "Radios running a transmit power fallback (bit 0 Wi-SUN, bit 1 Thread)",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": {
+                    "0": "None",
+                    "1": "Wi-SUN",
+                    "2": "Thread",
+                    "3": "Wi-SUN and Thread"
+                  },
+                  "help": "The radios running at their default because the node was out of gateway contact with a power turned below it. Wi-SUN until the next restart; Thread until the next restart or a different setting",
+                  "kind": "state",
+                  "label": "Transmit power fallback",
+                  "max": null,
+                  "min": null,
+                  "unit": null,
+                  "writable": null
+                },
+                "initValue": 0,
+                "isWritable": false,
+                "key": 40,
+                "name": "txPwrFallback",
+                "propType": "uint8"
               }
             ]
           },
@@ -28454,6 +28645,22 @@
               "syncStatus": "synced",
               "undoValue": null
             },
+            "txPwrFallback": {
+              "autoCaptured": false,
+              "desired": null,
+              "errorMessage": null,
+              "isPersistent": false,
+              "isVolatile": false,
+              "isWritable": false,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 0,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": null,
+              "undoValue": null
+            },
             "txPwrMain": {
               "autoCaptured": true,
               "desired": 20,
@@ -29068,6 +29275,7 @@
               "rebootTmo": 0,
               "sysTmp": 39.5,
               "txPwrCoproc": 10,
+              "txPwrFallback": 0,
               "txPwrMain": 20,
               "uptime": "__TS__",
               "utcSync": true
@@ -30510,7 +30718,7 @@
                   "commission": null,
                   "decimals": null,
                   "enum": null,
-                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
+                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts or the setting changes to another value",
                   "kind": "setting",
                   "label": "Thread transmit power",
                   "max": 10.0,
@@ -30523,6 +30731,33 @@
                 "key": 39,
                 "name": "txPwrCoproc",
                 "propType": "int32"
+              },
+              {
+                "access": "read",
+                "description": "Radios running a transmit power fallback (bit 0 Wi-SUN, bit 1 Thread)",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": {
+                    "0": "None",
+                    "1": "Wi-SUN",
+                    "2": "Thread",
+                    "3": "Wi-SUN and Thread"
+                  },
+                  "help": "The radios running at their default because the node was out of gateway contact with a power turned below it. Wi-SUN until the next restart; Thread until the next restart or a different setting",
+                  "kind": "state",
+                  "label": "Transmit power fallback",
+                  "max": null,
+                  "min": null,
+                  "unit": null,
+                  "writable": null
+                },
+                "initValue": 0,
+                "isWritable": false,
+                "key": 40,
+                "name": "txPwrFallback",
+                "propType": "uint8"
               }
             ]
           },
@@ -31778,6 +32013,22 @@
               "syncStatus": "synced",
               "undoValue": null
             },
+            "txPwrFallback": {
+              "autoCaptured": false,
+              "desired": null,
+              "errorMessage": null,
+              "isPersistent": false,
+              "isVolatile": false,
+              "isWritable": false,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 0,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": null,
+              "undoValue": null
+            },
             "txPwrMain": {
               "autoCaptured": true,
               "desired": 20,
@@ -32392,6 +32643,7 @@
               "rebootTmo": 0,
               "sysTmp": 38.1,
               "txPwrCoproc": 10,
+              "txPwrFallback": 0,
               "txPwrMain": 20,
               "uptime": "__TS__",
               "utcSync": true
@@ -33834,7 +34086,7 @@
                   "commission": null,
                   "decimals": null,
                   "enum": null,
-                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
+                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts or the setting changes to another value",
                   "kind": "setting",
                   "label": "Thread transmit power",
                   "max": 10.0,
@@ -33847,6 +34099,33 @@
                 "key": 39,
                 "name": "txPwrCoproc",
                 "propType": "int32"
+              },
+              {
+                "access": "read",
+                "description": "Radios running a transmit power fallback (bit 0 Wi-SUN, bit 1 Thread)",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": {
+                    "0": "None",
+                    "1": "Wi-SUN",
+                    "2": "Thread",
+                    "3": "Wi-SUN and Thread"
+                  },
+                  "help": "The radios running at their default because the node was out of gateway contact with a power turned below it. Wi-SUN until the next restart; Thread until the next restart or a different setting",
+                  "kind": "state",
+                  "label": "Transmit power fallback",
+                  "max": null,
+                  "min": null,
+                  "unit": null,
+                  "writable": null
+                },
+                "initValue": 0,
+                "isWritable": false,
+                "key": 40,
+                "name": "txPwrFallback",
+                "propType": "uint8"
               }
             ]
           },
@@ -35102,6 +35381,22 @@
               "syncStatus": "synced",
               "undoValue": null
             },
+            "txPwrFallback": {
+              "autoCaptured": false,
+              "desired": null,
+              "errorMessage": null,
+              "isPersistent": false,
+              "isVolatile": false,
+              "isWritable": false,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 0,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": null,
+              "undoValue": null
+            },
             "txPwrMain": {
               "autoCaptured": true,
               "desired": 20,
@@ -35716,6 +36011,7 @@
               "rebootTmo": 0,
               "sysTmp": 32.2,
               "txPwrCoproc": 10,
+              "txPwrFallback": 0,
               "txPwrMain": 20,
               "uptime": "__TS__",
               "utcSync": true
@@ -37523,7 +37819,7 @@
                   "commission": null,
                   "decimals": null,
                   "enum": null,
-                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
+                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts or the setting changes to another value",
                   "kind": "setting",
                   "label": "Thread transmit power",
                   "max": 10.0,
@@ -37536,6 +37832,33 @@
                 "key": 39,
                 "name": "txPwrCoproc",
                 "propType": "int32"
+              },
+              {
+                "access": "read",
+                "description": "Radios running a transmit power fallback (bit 0 Wi-SUN, bit 1 Thread)",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": {
+                    "0": "None",
+                    "1": "Wi-SUN",
+                    "2": "Thread",
+                    "3": "Wi-SUN and Thread"
+                  },
+                  "help": "The radios running at their default because the node was out of gateway contact with a power turned below it. Wi-SUN until the next restart; Thread until the next restart or a different setting",
+                  "kind": "state",
+                  "label": "Transmit power fallback",
+                  "max": null,
+                  "min": null,
+                  "unit": null,
+                  "writable": null
+                },
+                "initValue": 0,
+                "isWritable": false,
+                "key": 40,
+                "name": "txPwrFallback",
+                "propType": "uint8"
               }
             ]
           },
@@ -39288,6 +39611,22 @@
               "syncStatus": "synced",
               "undoValue": null
             },
+            "txPwrFallback": {
+              "autoCaptured": false,
+              "desired": null,
+              "errorMessage": null,
+              "isPersistent": false,
+              "isVolatile": false,
+              "isWritable": false,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 0,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": null,
+              "undoValue": null
+            },
             "txPwrMain": {
               "autoCaptured": true,
               "desired": 20,
@@ -40082,6 +40421,7 @@
               "rebootTmo": 0,
               "sysTmp": 31.3,
               "txPwrCoproc": 10,
+              "txPwrFallback": 0,
               "txPwrMain": 20,
               "uptime": "__TS__",
               "utcSync": true
@@ -42182,7 +42522,7 @@
                   "commission": null,
                   "decimals": null,
                   "enum": null,
-                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
+                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts or the setting changes to another value",
                   "kind": "setting",
                   "label": "Thread transmit power",
                   "max": 10.0,
@@ -42195,6 +42535,33 @@
                 "key": 39,
                 "name": "txPwrCoproc",
                 "propType": "int32"
+              },
+              {
+                "access": "read",
+                "description": "Radios running a transmit power fallback (bit 0 Wi-SUN, bit 1 Thread)",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": {
+                    "0": "None",
+                    "1": "Wi-SUN",
+                    "2": "Thread",
+                    "3": "Wi-SUN and Thread"
+                  },
+                  "help": "The radios running at their default because the node was out of gateway contact with a power turned below it. Wi-SUN until the next restart; Thread until the next restart or a different setting",
+                  "kind": "state",
+                  "label": "Transmit power fallback",
+                  "max": null,
+                  "min": null,
+                  "unit": null,
+                  "writable": null
+                },
+                "initValue": 0,
+                "isWritable": false,
+                "key": 40,
+                "name": "txPwrFallback",
+                "propType": "uint8"
               }
             ]
           },
@@ -43947,6 +44314,22 @@
               "syncStatus": "synced",
               "undoValue": null
             },
+            "txPwrFallback": {
+              "autoCaptured": false,
+              "desired": null,
+              "errorMessage": null,
+              "isPersistent": false,
+              "isVolatile": false,
+              "isWritable": false,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 0,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": null,
+              "undoValue": null
+            },
             "txPwrMain": {
               "autoCaptured": true,
               "desired": 20,
@@ -44752,6 +45135,7 @@
               "rebootTmo": 0,
               "sysTmp": 33.5,
               "txPwrCoproc": 10,
+              "txPwrFallback": 0,
               "txPwrMain": 20,
               "uptime": "__TS__",
               "utcSync": true
@@ -46031,6 +46415,22 @@
                   "syncStatus": "synced",
                   "undoValue": null
                 },
+                "txPwrFallback": {
+                  "autoCaptured": false,
+                  "desired": null,
+                  "errorMessage": null,
+                  "isPersistent": false,
+                  "isVolatile": false,
+                  "isWritable": false,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 0,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": null,
+                  "undoValue": null
+                },
                 "txPwrMain": {
                   "autoCaptured": true,
                   "desired": 20,
@@ -47070,6 +47470,22 @@
                   "sentAt": null,
                   "stuck": false,
                   "syncStatus": "synced",
+                  "undoValue": null
+                },
+                "txPwrFallback": {
+                  "autoCaptured": false,
+                  "desired": null,
+                  "errorMessage": null,
+                  "isPersistent": false,
+                  "isVolatile": false,
+                  "isWritable": false,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 0,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": null,
                   "undoValue": null
                 },
                 "txPwrMain": {
@@ -48113,6 +48529,22 @@
                   "syncStatus": "synced",
                   "undoValue": null
                 },
+                "txPwrFallback": {
+                  "autoCaptured": false,
+                  "desired": null,
+                  "errorMessage": null,
+                  "isPersistent": false,
+                  "isVolatile": false,
+                  "isWritable": false,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 0,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": null,
+                  "undoValue": null
+                },
                 "txPwrMain": {
                   "autoCaptured": true,
                   "desired": 20,
@@ -49154,6 +49586,22 @@
                   "syncStatus": "synced",
                   "undoValue": null
                 },
+                "txPwrFallback": {
+                  "autoCaptured": false,
+                  "desired": null,
+                  "errorMessage": null,
+                  "isPersistent": false,
+                  "isVolatile": false,
+                  "isWritable": false,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 0,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": null,
+                  "undoValue": null
+                },
                 "txPwrMain": {
                   "autoCaptured": true,
                   "desired": 20,
@@ -50193,6 +50641,22 @@
                   "sentAt": null,
                   "stuck": false,
                   "syncStatus": "synced",
+                  "undoValue": null
+                },
+                "txPwrFallback": {
+                  "autoCaptured": false,
+                  "desired": null,
+                  "errorMessage": null,
+                  "isPersistent": false,
+                  "isVolatile": false,
+                  "isWritable": false,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 0,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": null,
                   "undoValue": null
                 },
                 "txPwrMain": {
@@ -51462,6 +51926,22 @@
                   "sentAt": null,
                   "stuck": false,
                   "syncStatus": "synced",
+                  "undoValue": null
+                },
+                "txPwrFallback": {
+                  "autoCaptured": false,
+                  "desired": null,
+                  "errorMessage": null,
+                  "isPersistent": false,
+                  "isVolatile": false,
+                  "isWritable": false,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 0,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": null,
                   "undoValue": null
                 },
                 "txPwrMain": {
@@ -52909,6 +53389,22 @@
                   "sentAt": null,
                   "stuck": false,
                   "syncStatus": "synced",
+                  "undoValue": null
+                },
+                "txPwrFallback": {
+                  "autoCaptured": false,
+                  "desired": null,
+                  "errorMessage": null,
+                  "isPersistent": false,
+                  "isVolatile": false,
+                  "isWritable": false,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 0,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": null,
                   "undoValue": null
                 },
                 "txPwrMain": {
