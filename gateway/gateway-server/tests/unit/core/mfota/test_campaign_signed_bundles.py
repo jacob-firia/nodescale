@@ -8,8 +8,9 @@ The upload writes ``<app>-<version>.sfpk``, the bundle signed by the site key, b
 campaign sends the ``.sfpk`` when there is one, and a gateway that holds a site key refuses to
 send a bundle it has no signed form of.
 
-An unsigned bundle crosses in transit (its ``.fpz``, target 5) when every enrolled node's core
-expands it, and whole (the ``.fpk``, target 3) otherwise.
+The bundle, signed or not, crosses in transit (its ``.fpz``, target 5) when every enrolled node's
+core expands it and the library's ``.fpz`` was made from the form sent, and whole (target 3)
+otherwise.
 """
 
 from __future__ import annotations
@@ -359,11 +360,38 @@ async def test_a_transit_file_left_from_another_build_is_never_sent(parts: Simpl
     assert await _sent(parts) == (rebuilt, {TARGET_APP})
 
 
-async def test_the_signed_form_goes_whole_even_to_cores_that_expand_a_transit_file(
+async def test_a_transit_file_of_the_unsigned_form_is_never_sent_for_a_signed_bundle(
     parts: SimpleNamespace, key: Any
 ) -> None:
     _upload_with_transit(parts)
     sfpk = _upload(parts, key)  # a real bundle, signed, over the compressible stand-in
+    _start_both(_service(parts, signs_bundles=True))
+    assert await _sent(parts) == (sfpk, {TARGET_APP})
+
+
+def _upload_signed_with_transit(p: SimpleNamespace, key: Any, cores: tuple[float, float]) -> tuple[bytes, bytes]:
+    """The library as a gateway that signs keeps a bundle: the .fpk, its .sfpk, and the .fpz made
+    from the .sfpk; the nodes run ``cores``."""
+    fpk = make_bundle(files={"main.py": b"import nodescale\n" + b"nodescale.sys.ready()\n" * 400})
+    p.library.fpk.write_bytes(fpk)
+    sfpk = sign_bundle(fpk, partial(signing.sign_digest, key))
+    p.library.sfpk.write_bytes(sfpk)
+    fpz = compress_bundle(sfpk)
+    assert fpz is not None
+    p.library.fpk.with_suffix(".fpz").write_bytes(fpz)
+    for i, core in enumerate(cores, start=1):
+        p.registry.get(f"MAC-{i}").merge_feature_data(NODE_SET, {"fwMainCur": core})
+    return sfpk, fpz
+
+
+async def test_the_signed_form_goes_in_transit_when_every_core_expands_it(parts: SimpleNamespace, key: Any) -> None:
+    _, fpz = _upload_signed_with_transit(parts, key, (1.7, 1.7))
+    _start_both(_service(parts, signs_bundles=True))
+    assert await _sent(parts) == (fpz, {TARGET_APP_TRANSIT})
+
+
+async def test_the_signed_form_goes_whole_to_a_core_that_does_not_expand_it(parts: SimpleNamespace, key: Any) -> None:
+    sfpk, _ = _upload_signed_with_transit(parts, key, (1.7, 1.6))
     _start_both(_service(parts, signs_bundles=True))
     assert await _sent(parts) == (sfpk, {TARGET_APP})
 

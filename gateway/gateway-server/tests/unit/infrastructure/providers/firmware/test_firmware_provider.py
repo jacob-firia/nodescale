@@ -365,7 +365,9 @@ class TestTransitFiles:
         assert [p.name for p in (tmp_path / "bases").iterdir()] == ["main-v1_0.gbl"]
 
     def test_deleting_a_bundle_deletes_its_transit_file(self, tmp_path: Path) -> None:
-        (tmp_path / "envsensor-0.3.0.fpk").write_bytes(_bundle_bytes())
+        from tests.unit.core.firmware.rules.test_bundle_delta import app_files, build_bundle
+
+        (tmp_path / "envsensor-0.3.0.fpk").write_bytes(build_bundle(app_files(), "0.3.0"))
         provider = FilesystemFirmwareProvider(tftp_root=tmp_path)
         provider.sync_transit()
 
@@ -495,3 +497,64 @@ class TestDeltas:
         (tmp_path / name).write_bytes(wrong)
         assert provider.prepare_delta("envsensor@1.0.1", base_hash(old)) == name
         assert expand_delta((tmp_path / name).read_bytes(), old) == new
+
+
+@pytest.mark.unit
+class TestSignedForms:
+    """On a gateway that signs, the transit file and the deltas are made from the signed form the
+    upload wrote beside the bundle (.sfpk), so a node rebuilds exactly that form and checks its
+    signature as for one fetched whole."""
+
+    @staticmethod
+    def _upload(tmp_path: Path, version: str, edit: int, *, sign: bool = True) -> tuple[bytes, bytes]:
+        from tests.unit.core.firmware.rules.test_bundle_delta import app_files, build_bundle, signed
+
+        fpk = build_bundle(app_files(edit=edit), version)
+        (tmp_path / f"envsensor-{version}.fpk").write_bytes(fpk)
+        sfpk = signed(fpk)
+        if sign:
+            (tmp_path / f"envsensor-{version}.sfpk").write_bytes(sfpk)
+        return fpk, sfpk
+
+    def test_the_transit_file_is_made_from_the_signed_form(self, tmp_path: Path) -> None:
+        _, sfpk = self._upload(tmp_path, "1.0.0", 0)
+        FilesystemFirmwareProvider(tftp_root=tmp_path).sync_transit()
+        assert expand_transit((tmp_path / "envsensor-1.0.0.fpz").read_bytes()) == sfpk
+
+    def test_one_made_before_the_bundle_was_signed_is_made_again(self, tmp_path: Path) -> None:
+        _, sfpk = self._upload(tmp_path, "1.0.0", 0, sign=False)
+        provider = FilesystemFirmwareProvider(tftp_root=tmp_path)
+        provider.sync_transit()
+        (tmp_path / "envsensor-1.0.0.sfpk").write_bytes(sfpk)
+        provider.sync_transit()
+        assert expand_transit((tmp_path / "envsensor-1.0.0.fpz").read_bytes()) == sfpk
+
+    def test_both_forms_are_kept_as_bases_by_the_hash_each_carries(self, tmp_path: Path) -> None:
+        fpk, sfpk = self._upload(tmp_path, "1.0.0", 0)
+        FilesystemFirmwareProvider(tftp_root=tmp_path).sync_transit()
+        assert (tmp_path / "bases" / f"{base_hash(fpk)}.fpk").read_bytes() == fpk
+        assert (tmp_path / "bases" / f"{base_hash(sfpk)}.fpk").read_bytes() == sfpk
+
+    def test_a_node_running_the_signed_base_gets_a_delta_to_the_signed_form(self, tmp_path: Path) -> None:
+        _, old = self._upload(tmp_path, "1.0.0", 0)
+        _, new = self._upload(tmp_path, "1.0.1", 3)
+        provider = FilesystemFirmwareProvider(tftp_root=tmp_path)
+        provider.sync_transit()
+        name = provider.prepare_delta("envsensor@1.0.1", base_hash(old))
+        assert name == f"envsensor-1.0.1.{base_hash(old)}.fpd"
+        assert expand_delta((tmp_path / name).read_bytes(), old) == new
+
+    def test_while_the_signed_form_is_another_builds_nothing_is_made_from_either(self, tmp_path: Path) -> None:
+        from tests.unit.core.firmware.rules.test_bundle_delta import app_files, build_bundle
+
+        _, old = self._upload(tmp_path, "1.0.0", 0)
+        self._upload(tmp_path, "1.0.1", 3)
+        provider = FilesystemFirmwareProvider(tftp_root=tmp_path)
+        provider.sync_transit()
+        assert provider.prepare_delta("envsensor@1.0.1", base_hash(old)) is not None
+        # Uploaded again: the .fpk replaced, its signed form not yet rewritten.
+        (tmp_path / "envsensor-1.0.1.fpk").write_bytes(build_bundle(app_files(edit=5), "1.0.1"))
+        provider.sync_transit()
+        assert not (tmp_path / "envsensor-1.0.1.fpz").exists()
+        assert not list(tmp_path.glob("envsensor-1.0.1.*.fpd"))
+        assert provider.prepare_delta("envsensor@1.0.1", base_hash(old)) is None

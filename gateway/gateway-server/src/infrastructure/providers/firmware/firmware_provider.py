@@ -9,6 +9,7 @@ FilesystemFirmwareProvider is defined here because it performs real I/O
 (directory scanning, file reads) that belongs in the infrastructure layer.
 """
 
+import contextlib
 import hashlib
 import logging
 import re
@@ -30,7 +31,13 @@ from src.core.firmware.rules.bundle_delta import (
     delta_names,
     make_delta,
 )
-from src.core.firmware.rules.bundle_rules import BundleError, parse_bundle_id, signed_form_path
+from src.core.firmware.rules.bundle_rules import (
+    BundleError,
+    parse_bundle,
+    parse_bundle_id,
+    signed_form_path,
+    signed_form_sha256,
+)
 from src.core.firmware.rules.bundle_transit import (
     TRANSIT_EXTENSION,
     compress_bundle,
@@ -48,9 +55,9 @@ from src.core.firmware.rules.library_kinds import LIBRARY_KINDS
 
 log = logging.getLogger(__name__)
 
-# The bundles the library holds and the latest it held, by the hash a node
-# running one reports (bundle_delta.base_hash), so a delta can be made from it
-# after its version is deleted from the library.
+# The bundles the library holds and the latest it held, each form (as uploaded
+# and signed), by the hash a node running it reports (bundle_delta.base_hash),
+# so a delta can be made from it after its version is deleted from the library.
 _BASES_DIR = "bases"
 _BASE_HASH = re.compile(r"^[0-9a-f]{16}$")
 # And every GBL of a target the node applies itself, by version (the version a
@@ -205,18 +212,41 @@ class FilesystemFirmwareProvider:
             return None
         return datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
 
+    @staticmethod
+    def _served(fpk: Path) -> tuple[bytes, bytes | None]:
+        """The bundle at ``fpk``, and the form a node is served of it: the signed form the
+        upload wrote beside it (``.sfpk``) when there is one, else the bundle itself.
+
+        The served form is None while the ``.sfpk`` beside it is not this build's
+        signed form (the bundle was uploaded again and its signed form is not yet
+        rewritten): nothing is made from either until it is.
+        """
+        bundle = fpk.read_bytes()
+        signed = signed_form_path(fpk)
+        if signed is None or not signed.exists():
+            return bundle, bundle
+        served = signed.read_bytes()
+        try:
+            ours = parse_bundle(served).sha256 == signed_form_sha256(bundle)
+        except BundleError:
+            ours = False
+        return bundle, served if ours else None
+
     def sync_transit(self) -> None:
         """Keep each bundle's transit file (``.fpz``, bundle_transit.py) beside it, and none without one.
 
-        A ``.fpz`` is written when missing or when it no longer expands to its
-        ``.fpk`` (one uploaded again over it), and removed when its ``.fpk``
-        is gone or compression would save too little. Best-effort: a node with
-        no ``.fpz`` to fetch fetches the ``.fpk``.
+        The ``.fpz`` is made from the form a node is served (``_served``): the
+        ``.sfpk`` when the gateway signed the bundle, else the ``.fpk``. It is
+        written when missing or when it no longer expands to that form (a bundle
+        uploaded again, or signed since), and removed when its ``.fpk`` is gone,
+        when compression would save too little, or while the signed form beside
+        it is another build's. Best-effort: a node with no ``.fpz`` to fetch
+        fetches the ``.sfpk`` or the ``.fpk``.
 
-        Each bundle is also kept among the bases by its hash, for deltas from
-        it once a node runs it (``prepare_delta``), and a delta whose bundle is
-        gone or was uploaded again is removed. Each GBL of a self-applied
-        target is kept there by version too, for core deltas from it.
+        Each form of each bundle is also kept among the bases by its hash, for
+        deltas from it once a node runs it (``prepare_delta``), and a delta whose
+        bundle is gone, or whose served form changed, is removed. Each GBL of a
+        self-applied target is kept there by version too, for core deltas from it.
         """
         if not self._tftp_root.exists():
             return
@@ -226,17 +256,22 @@ class FilesystemFirmwareProvider:
                 continue
             fpz = fpk.with_name(transit_filename(fpk.name))
             try:
-                bundle = fpk.read_bytes()
-                in_library.add(base_hash(bundle) + BUNDLE_FILE_EXTENSION)
-                self._keep_base(bundle)
+                bundle, served = self._served(fpk)
+                for form in dict.fromkeys(f for f in (bundle, served) if f is not None):
+                    with contextlib.suppress(BundleError):  # bytes no node runs are no base
+                        in_library.add(base_hash(form) + BUNDLE_FILE_EXTENSION)
+                        self._keep_base(form)
                 if fpz.exists():
-                    if transit_names(fpz.read_bytes(), bundle):
+                    if served is not None and transit_names(fpz.read_bytes(), served):
                         continue
-                    # Another build's (a bundle uploaded again over it): gone
-                    # before anything else, so no node is served the old build
-                    # while the new one is compressed, or if that fails.
+                    # Another build's, or another form's (a bundle uploaded or
+                    # signed again over it): gone before anything else, so no
+                    # node is served it while the new one is compressed, or if
+                    # that fails.
                     fpz.unlink()
-                transit = compress_bundle(bundle)
+                if served is None:
+                    continue
+                transit = compress_bundle(served)
                 if transit is None:
                     fpz.unlink(missing_ok=True)
                     continue
@@ -244,7 +279,7 @@ class FilesystemFirmwareProvider:
                 tmp.write_bytes(transit)
                 tmp.chmod(0o644)
                 tmp.replace(fpz)
-                log.info("Bundle in transit: %s, %d B for %d B", fpz.name, len(transit), len(bundle))
+                log.info("Bundle in transit: %s, %d B for %d B", fpz.name, len(transit), len(served))
             except OSError as exc:
                 log.warning("Bundle in transit: %s not written: %s", fpz.name, exc)
         for fpz in self._tftp_root.glob("*" + TRANSIT_EXTENSION):
@@ -255,12 +290,13 @@ class FilesystemFirmwareProvider:
                     log.warning("Bundle in transit: %s not removed: %s", fpz.name, exc)
         self._prune_bases("*" + BUNDLE_FILE_EXTENSION, in_library)
         self._sync_core_deltas()
-        # A delta whose bundle is gone, or was uploaded again as another build.
+        # A delta whose bundle is gone, or whose served form is another build or form.
         for fpd in self._tftp_root.glob("*" + DELTA_EXTENSION):
             fpk = fpd.with_name(fpd.name.rsplit(".", 2)[0] + BUNDLE_FILE_EXTENSION)
             try:
                 base = fpd.name.rsplit(".", 2)[1]
-                if not fpk.exists() or not delta_names(fpd.read_bytes(), fpk.read_bytes(), base):
+                served = self._served(fpk)[1] if fpk.exists() else None
+                if served is None or not delta_names(fpd.read_bytes(), served, base):
                     fpd.unlink(missing_ok=True)
             except OSError as exc:
                 log.warning("Bundle delta: %s not removed: %s", fpd.name, exc)
@@ -282,7 +318,10 @@ class FilesystemFirmwareProvider:
             log.warning("Bases: not pruned: %s", exc)
 
     def _keep_base(self, bundle: bytes) -> None:
-        """Keep a copy of ``bundle`` by its hash, for deltas from it later."""
+        """Keep a copy of ``bundle`` by its hash, for deltas from it later.
+
+        Raises BundleError when the bytes are not a bundle.
+        """
         bases = self._tftp_root / _BASES_DIR
         path = bases / (base_hash(bundle) + BUNDLE_FILE_EXTENSION)
         if path.exists():
@@ -295,10 +334,13 @@ class FilesystemFirmwareProvider:
     def prepare_delta(self, target: str, base: str) -> str | None:
         """Write the delta to ``target`` (``<app>@<version>``) from the bundle whose hash begins ``base``.
 
-        Returns its file name, or None when there is none to send: no such
-        bundle, no copy of the base, the base is the bundle itself, or the
-        delta would not be much smaller than the bundle in transit. The node
-        then fetches the ``.fpz`` or the ``.fpk`` (bundle_delta.py).
+        The delta rebuilds the form a node is served (``_served``): the signed
+        form when the gateway signed the bundle. Returns its file name, or None
+        when there is none to send: no such bundle, its signed form not yet
+        rewritten after an upload, no copy of the base, the base is the bundle
+        itself, or the delta would not be much smaller than the bundle in
+        transit. The node then fetches the ``.fpz``, the ``.sfpk`` or the
+        ``.fpk`` (bundle_delta.py).
         """
         parsed = parse_bundle_id(target)
         if parsed is None or not _BASE_HASH.match(base):
@@ -308,12 +350,18 @@ class FilesystemFirmwareProvider:
         base_path = self._tftp_root / _BASES_DIR / (base + BUNDLE_FILE_EXTENSION)
         if not fpk.exists() or not base_path.exists():
             return None
-        bundle = fpk.read_bytes()
+        try:
+            _, bundle = self._served(fpk)
+            if bundle is None:
+                return None
+            hashed = base_hash(bundle)
+        except (OSError, BundleError):
+            return None
         name = delta_filename(app, version, base)
         fpd = self._tftp_root / name
         if fpd.exists() and delta_names(fpd.read_bytes(), bundle, base):
             return name
-        if base_hash(bundle) == base or (name, base_hash(bundle)) in self._not_worth:
+        if hashed == base or (name, hashed) in self._not_worth:
             return None
         fpz = fpk.with_name(transit_filename(fpk.name))
         try:
@@ -322,7 +370,7 @@ class FilesystemFirmwareProvider:
             log.warning("Bundle delta: %s not made: %s", name, exc)
             return None
         if delta is None:
-            self._not_worth.add((name, base_hash(bundle)))
+            self._not_worth.add((name, hashed))
             fpd.unlink(missing_ok=True)
             return None
         tmp = fpd.with_name(f".{fpd.name}.tmp")

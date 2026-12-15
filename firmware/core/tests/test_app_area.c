@@ -1669,7 +1669,9 @@ static uint32_t pages_of(uint32_t bytes)
 }
 
 // The transit file through the slot as a fetch writes it, then the check,
-// which expands it: the outcome. s_dl_touched holds every page it wrote.
+// which expands it: the outcome, or REFUSED when the slot refused the file at
+// its start or a block of it. s_dl_touched holds every page it wrote.
+#define REFUSED ((fw_slot_check_result_t)-1)
 static fw_slot_check_result_t transit_in(const uint8_t *file, uint32_t len)
 {
   memset(s_dl_touched, 0, sizeof s_dl_touched);
@@ -1677,7 +1679,7 @@ static fw_slot_check_result_t transit_in(const uint8_t *file, uint32_t len)
   s_file_len = len;
   s_checked = FW_SLOT_CHECK_CRC_MISMATCH;
   if (!fw_slot_begin(FW_IMAGE_APP_Z, len)) {
-    return (fw_slot_check_result_t)-1;
+    return REFUSED;
   }
   for (uint32_t at = 0; at < len; at += 1024) {
     uint8_t buf[1024];
@@ -1685,7 +1687,9 @@ static fw_slot_check_result_t transit_in(const uint8_t *file, uint32_t len)
     memcpy(buf, file + at, n);
     uint32_t w = (n + 3u) & ~3u;
     memset(buf + n, 0xFF, w - n);
-    CHECK(fw_slot_write_at(at, buf, w));
+    if (!fw_slot_write_at(at, buf, w)) {
+      return REFUSED;
+    }
   }
   CHECK(fw_slot_check_start(FW_IMAGE_APP_Z, 0.0f, len, crc32_update(0, file, len), on_checked));
   drain_timer();
@@ -1953,6 +1957,53 @@ static void no_corrupt_delta_reads_past_its_base(void)
     CHECK(r == FW_SLOT_CHECK_VERIFY_FAILED || (r == FW_SLOT_CHECK_ARMED && memcmp(SLOT, s_fpk, s_fpk_len) == 0));
     CHECK(!s_z.active && image_holds(s_romfs, s_romfs_len));
   }
+}
+
+// A seeded pass of random changes to the transit file and the delta, one to
+// four bytes anywhere past the magic (the header's fields included), each
+// under a CRC-32 of the file that holds: the bytes a secure node expands and
+// patches before it checks a signature. Each is refused by the slot, or fails
+// its check, or stages exactly the bundle; none reads or writes outside its
+// bounds (the sanitizers watch), leaves the expander holding memory, or
+// changes the application's image.
+static uint32_t s_change_rand;
+static uint32_t change_rnd(void)
+{
+  s_change_rand ^= s_change_rand << 13;
+  s_change_rand ^= s_change_rand >> 17;
+  s_change_rand ^= s_change_rand << 5;
+  return s_change_rand;
+}
+
+static void random_changes_stay_in_bounds(uint32_t seed, int rounds)
+{
+  static uint8_t bad[sizeof s_fpz];
+  s_change_rand = seed;
+  int armed = 0, failed = 0, refused = 0;
+  for (int i = 0; i < rounds; i++) {
+    bool delta = (i & 1) != 0;
+    const uint8_t *file = delta ? s_fpd : s_fpz;
+    uint32_t len = delta ? s_fpd_len : s_fpz_len;
+    boot(false);
+    install_image(s_romfs, s_romfs_len);
+    memcpy(bad, file, len);
+    for (uint32_t k = 1 + change_rnd() % 4; k > 0; k--) {
+      bad[4 + change_rnd() % (len - 4)] ^= (uint8_t)(1 + change_rnd() % 255);
+    }
+    fw_slot_check_result_t r = transit_in(bad, len);
+    bool ok = r == REFUSED || r == FW_SLOT_CHECK_VERIFY_FAILED ||
+              (r == FW_SLOT_CHECK_ARMED && memcmp(SLOT, s_fpk, s_fpk_len) == 0);
+    if (!ok) {
+      printf("  random change %d (seed 0x%08x): result %d\n", i, (unsigned)seed, (int)r);
+    }
+    CHECK(ok);
+    CHECK(!s_z.active && s_z.segs == NULL && image_holds(s_romfs, s_romfs_len));
+    CHECK(r == FW_SLOT_CHECK_ARMED || fw_slot_app_staged_size() == 0);
+    armed += r == FW_SLOT_CHECK_ARMED;
+    failed += r == FW_SLOT_CHECK_VERIFY_FAILED;
+    refused += r == REFUSED;
+  }
+  CHECK(failed > 0 && armed + failed + refused == rounds);
 }
 
 // Hand-made patches that run past what they may touch, each under a header and
@@ -2885,8 +2936,27 @@ int main(int argc, char *argv[])
     s_bad_len = read_file(argv[5], s_bad, sizeof s_bad);
     CHECK(s_bad_len > 0 && s_bad_len < sizeof s_bad);
     a_patch_past_its_bounds_is_refused();
+    random_changes_stay_in_bounds(0x6e533071u, 400);
   } else {
     printf("test_app_area: no delta and base image given; their cases skipped\n");
+  }
+  // The same bundle as a gateway that signs serves it (host/delta_vector.py):
+  // the transit file and the delta rebuild the signed form byte for byte, its
+  // longer header and its signature too, and random changes to either stay in
+  // bounds as above.
+  if (argc >= 15) {
+    s_fpk_len = read_file(argv[11], s_fpk, sizeof s_fpk);
+    s_fpz_len = read_file(argv[12], s_fpz, sizeof s_fpz);
+    s_fpd_len = read_file(argv[13], s_fpd, sizeof s_fpd);
+    s_romfs_len = read_file(argv[14], s_romfs, sizeof s_romfs);
+    CHECK(s_fpk_len > 64 * 1024 && s_fpz_len > BUNDLE_Z_HEADER_LEN && s_fpz_len < sizeof s_fpz &&
+          s_fpd_len > BUNDLE_Z_DELTA_HEADER_LEN && s_fpd_len < sizeof s_fpd && s_romfs_len > 64 * 1024 &&
+          s_romfs_len < sizeof s_romfs);
+    a_bundle_in_transit_expands_beneath_the_application();
+    a_delta_rebuilds_the_bundle_from_the_image();
+    random_changes_stay_in_bounds(0x5f9c0071u, 400);
+  } else {
+    printf("test_app_area: no signed bundle given; its cases skipped\n");
   }
   if (argc >= 10) {
     s_cd_base = read_whole(argv[6], &s_cd_base_len);

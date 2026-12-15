@@ -182,7 +182,7 @@ TESTS := $(BUILD)/test_log_ring $(BUILD)/test_node_contact $(BUILD)/test_data_mo
          $(BUILD)/test_float_text $(BUILD)/test_float_text_novm $(BUILD)/test_slot_plan $(BUILD)/test_hold_plan $(BUILD)/test_trial_plan \
          $(BUILD)/test_trial_claim $(BUILD)/test_supervisor_heap $(BUILD)/test_nv_stage $(BUILD)/test_nv_reserve \
          $(BUILD)/test_nv_refused $(BUILD)/test_nv_budget $(BUILD)/test_heap_guard $(BUILD)/test_utc_s \
-         $(BUILD)/test_app_area $(BUILD)/test_bundle_mgr $(BUILD)/test_fw_target \
+         $(BUILD)/test_app_area $(BUILD)/test_bundle_mgr $(BUILD)/test_bundle_mgr_secure $(BUILD)/test_fw_target \
          $(BUILD)/test_uart_frame $(BUILD)/test_uart_frame_link $(BUILD)/test_uart_frame_boot \
          $(BUILD)/test_hex_decode \
          $(BUILD)/test_net_mesh $(BUILD)/test_console_busy $(BUILD)/test_lzma_enc
@@ -205,14 +205,16 @@ endif
 all: test
 
 test: $(TESTS) $(BUILD)/envsensor-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz $(BUILD)/bulk-0.0.0-test.fpd $(BUILD)/core-test.gbd
-	@set -e; for t in $(filter-out $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_bundle_mgr $(BUILD)/test_gbl_verify $(BUILD)/test_utc_sync $(BUILD)/test_app_area,$(TESTS)); do ./$$t; done
+	@set -e; for t in $(filter-out $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_bundle_mgr $(BUILD)/test_bundle_mgr_secure $(BUILD)/test_gbl_verify $(BUILD)/test_utc_sync $(BUILD)/test_app_area,$(TESTS)); do ./$$t; done
 	@./$(BUILD)/test_app_area $(BUILD)/bulk-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz \
 	    $(BUILD)/bulk-0.0.0-test.fpd $(BUILD)/bulk-0.0.0-base.romfs $(BUILD)/bulk-0.0.0-bad.fpds \
 	    $(BUILD)/core-base.core $(BUILD)/core-test.core $(BUILD)/core-test.gbd $(BUILD)/core-bad.gbds \
-	    $(BUILD)/core-big.gbds
+	    $(BUILD)/core-big.gbds $(BUILD)/bulk-0.0.0-test.sfpk $(BUILD)/bulk-0.0.0-signed.fpz \
+	    $(BUILD)/bulk-0.0.0-signed.fpd $(BUILD)/bulk-0.0.0-signed-base.romfs
 	@./$(BUILD)/test_bundle $(BUILD)/envsensor-0.0.0-test.fpk $(SHARED)/bundle/vectors
 	@./$(BUILD)/test_bundle_secure $(BUILD)/envsensor-0.0.0-test.fpk $(SHARED)/bundle/vectors
 	@./$(BUILD)/test_bundle_mgr $(BUILD)/envsensor-0.0.0-test.fpk
+	@./$(BUILD)/test_bundle_mgr_secure $(SHARED)/bundle/vectors
 	@./$(BUILD)/test_gbl_verify $(GBL_VECTORS)
 	@$(if $(filter $(BUILD)/test_nv_reserve,$(TESTS)),,echo "test_nv_reserve: skipped, SISDK names no Simplicity SDK")
 	@echo "utc_sync$(if $(UTC_ORACLE_FLAGS), (against the oracle in $(UTC_ORACLE))):"
@@ -490,10 +492,16 @@ $(BUILD)/bulk-0.0.0-test.fpz: $(BUILD)/bulk-0.0.0-test.fpk host/transit_vector.p
 	python3 host/transit_vector.py $< $@
 
 # A delta to it from a base one module changed and one dropped, as the gateway
-# writes it, and that base's image as the installer lays it out.
+# writes it, and that base's image as the installer lays it out; and the same
+# as a gateway that signs serves them: the bundle signed, its transit file and
+# its delta from the base signed, and the image of the base signed.
 $(BUILD)/bulk-0.0.0-test.fpd: $(BUILD)/bulk-0.0.0-test.fpk host/delta_vector.py \
-                                 ../../../gateway/gateway-server/src/core/firmware/rules/bundle_delta.py
-	python3 host/delta_vector.py $< $@ $(BUILD)/bulk-0.0.0-base.romfs $(BUILD)/bulk-0.0.0-bad.fpds
+                                 ../../../gateway/gateway-server/src/core/firmware/rules/bundle_delta.py \
+                                 ../../../gateway/gateway-server/src/core/firmware/rules/bundle_transit.py \
+                                 ../../../gateway/gateway-server/src/core/firmware/rules/bundle_rules.py
+	python3 host/delta_vector.py $< $@ $(BUILD)/bulk-0.0.0-base.romfs $(BUILD)/bulk-0.0.0-bad.fpds \
+	    $(BUILD)/bulk-0.0.0-test.sfpk $(BUILD)/bulk-0.0.0-signed.fpz $(BUILD)/bulk-0.0.0-signed.fpd \
+	    $(BUILD)/bulk-0.0.0-signed-base.romfs
 
 # A core delta between two synthetic cores, as the gateway writes it
 # (core_delta.py), the cores' program bytes, deltas the node refuses, and a
@@ -518,6 +526,19 @@ $(BUILD)/test_bundle_mgr: test_bundle_mgr.c $(BM_SRC) $(wildcard $(NODE)/*.h $(B
 	$(CC) $(DM_FLAGS) $(SAN) -iquote host/bundle_mgr -iquote host -iquote host/btl -iquote $(NODE) -iquote $(BOARD) \
 	    -iquote $(NODE)/mp -iquote ../../runtime -iquote $(GEN) -iquote .. -iquote ../ota -iquote ../cbor/inc \
 	    -o $@ test_bundle_mgr.c $(BM_SRC) $(LOG_SRC) host/core_log_host.c $(QCBOR_SRC) -lm
+
+# The same as a secure build holding shared/bundle/vectors' site key (the test
+# gives site_key_get()), checking signatures through OpenSSL: a bundle rebuilt
+# from a delta or a transit file that is unsigned or signed by another key is
+# refused and fetched signed, and the signed form refused ends the attempt.
+$(BUILD)/test_bundle_mgr_secure: test_bundle_mgr.c $(filter-out host/site_key_host.c,$(BM_SRC)) host/crypto_host.c \
+                                 $(wildcard $(NODE)/*.h $(BOARD)/*.h) $(GEN)/features.h \
+                                 $(wildcard host/bundle_mgr/*.h) | $(BUILD)
+	$(CC) $(DM_FLAGS) $(SAN) $(CRYPTO_CFLAGS) -DNODESCALE_SECURE_BUILD=1 -DNODESCALE_SECURE_PROFILE=1 \
+	    -Wno-unused-function -iquote host/bundle_mgr -iquote host -iquote host/btl -iquote $(NODE) -iquote $(BOARD) \
+	    -iquote $(NODE)/mp -iquote ../../runtime -iquote $(GEN) -iquote .. -iquote ../ota -iquote ../cbor/inc \
+	    -o $@ test_bundle_mgr.c $(filter-out host/site_key_host.c,$(BM_SRC)) host/crypto_host.c $(LOG_SRC) \
+	    host/core_log_host.c $(QCBOR_SRC) $(CRYPTO_LIBS) -lm
 
 # host/console/ stubs the Micrium task list, NVM3, the EMU and MicroPython's
 # float parser; the test defines them and the commands' other peers, and owns

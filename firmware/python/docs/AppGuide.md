@@ -1468,9 +1468,10 @@ committed), then runs `app restart`. This is not a bundle install:
 
 ### 7.2 A bundle, from the console
 
-`app install <app> <version>` downloads `<app>-<version>.sfpk` (the form a gateway signed) from
-the gateway's TFTP root, or `<app>-<version>.fpk` when there is none, and installs it as a gateway
-goal would, outside the goal: a failure is not latched. `app install`
+`app install <app> <version>` downloads the bundle from the gateway's TFTP root in the first form
+the gateway has, as a goal does: as a delta from the bundle that runs, in transit (`.fpz`), signed
+(`<app>-<version>.sfpk`, the form a gateway signed), or as uploaded (`.fpk`). It installs it as a
+gateway goal would, outside the goal: a failure is not latched. `app install`
 with no arguments installs the bundle already staged in the slot.
 
 ### 7.3 A bundle, from the gateway

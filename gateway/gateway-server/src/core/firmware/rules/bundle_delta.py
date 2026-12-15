@@ -21,7 +21,7 @@ also names the base, and whose LZMA stream expands to a sequential patch::
     8   the dictionary's size, 4 KB to 64 KB
     12  the bundle's size N
     16  the bundle's CRC-32
-    20  the base: the first 8 bytes of its bundle's SHA-256
+    20  the base: the first 8 bytes of its bundle's hash
     28  the base's length
     32  the stream
 
@@ -36,9 +36,11 @@ by name, as ``_romfs.py`` lays them out), their bytes concatenated, without
 the installer's ``bundle.json``: everything in it the gateway can know from the
 base's ``.fpk`` alone.
 
-A delta rebuilds the bundle as uploaded (``.fpk``). A gateway that signs bundles
-serves the signed form, which a node fetches before any delta and which
-crosses whole, as it does in transit.
+A delta rebuilds the form of the bundle the gateway serves: the signed form
+(``.sfpk``) when it signs bundles, else the bundle as uploaded (``.fpk``). The
+base view is the same for either form of the base, since both hold the same
+files; the base is named by the hash its bundle carries (``base_hash``), which
+a node reports whichever form it installed.
 
 The matching is bsdiff's, and ``make_patch`` follows bsdiff.c's main loop
 (BSD-2-Clause, THIRD-PARTY.md): an exact match found from an index
@@ -96,9 +98,12 @@ def delta_filename(app: str, version: str, base: str) -> str:
 
 
 def base_hash(bundle: bytes) -> str:
-    """The 16 hex digits a node running this unsigned bundle reports (``app.hash``):
-    the start of the hash that ends it."""
-    return bundle[-32:][:_BASE_ID_LEN].hex()
+    """The 16 hex digits a node running this bundle reports (``app.hash``): the
+    start of the hash it carries after its files, signed or not, never its signature.
+
+    Raises BundleError when the bytes are not a bundle.
+    """
+    return parse_bundle(bundle).sha256[: 2 * _BASE_ID_LEN]
 
 
 def _in_image(path: str) -> bool:
@@ -306,7 +311,7 @@ def make_delta(base_bundle: bytes, bundle: bytes, worth: int | None = None) -> b
     props = (_PB * 5 + _LP) * 9 + _LC
     header = _HEADER.pack(
         _MAGIC, _METHOD_DELTA, props, 0, dict_size, len(bundle), zlib.crc32(bundle) & 0xFFFFFFFF,
-        base_bundle[-32:][:_BASE_ID_LEN], len(base),
+        bytes.fromhex(base_hash(base_bundle)), len(base),
     )  # fmt: skip
     delta = header + stream
     limit = _WORTH * (worth if worth is not None else len(bundle))
@@ -325,7 +330,7 @@ def expand_delta(delta: bytes, base_bundle: bytes) -> bytes:
     if magic != _MAGIC or method != _METHOD_DELTA or zero != 0:
         raise ValueError("not a delta (no FPZ1 and method 2)")
     base = base_view(base_bundle)
-    if base_bundle[-32:][:_BASE_ID_LEN] != base_id or len(base) != base_len:
+    if bytes.fromhex(base_hash(base_bundle)) != base_id or len(base) != base_len:
         raise ValueError("it is for another base")
     lc, lp, pb = props % 9, (props // 9) % 5, props // 45
     filters = [{"id": lzma.FILTER_LZMA1, "dict_size": dict_size, "lc": lc, "lp": lp, "pb": pb}]

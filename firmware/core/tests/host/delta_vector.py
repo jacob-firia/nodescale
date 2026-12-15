@@ -4,6 +4,7 @@
 """Write a delta (.fpd) to a bundle, and the image of its base, as the gateway and the node make them.
 
     python3 host/delta_vector.py <bundle.fpk> <out.fpd> <out.romfs> <out.bad>
+                                 [<out.sfpk> <out-signed.fpz> <out-signed.fpd> <out-signed.romfs>]
 
 The base is the same application with one module changed and one dropped,
 built by bundle.py into a scratch copy of its directory; <out.romfs> is the
@@ -11,8 +12,14 @@ image the installer would lay out for it (_romfs.py, with a bundle.json as
 _install.py writes one), which the node's patcher (firmware/node/bundle_z.c)
 reads in place. <out.bad> holds hand-made deltas whose patches run past the
 base or the bundle, each a 4-byte length and the delta. The delta is the
-gateway's own (bundle_delta.py), loaded with a CBOR reader from bundle.py when
-the gateway's cbor2 is not installed.
+gateway's own (bundle_delta.py), loaded with a CBOR reader and writer from
+bundle.py when the gateway's cbor2 is not installed.
+
+The four more files are the same as a gateway that signs serves them: the
+bundle signed (bundle_rules.sign_bundle), its transit file and its delta from
+the base signed, both made from the signed form, and the image a node running
+the signed base holds. The signature is 64 bytes derived from the hash, not a
+key's: the node's expander and patcher read it as bytes and check none.
 """
 
 import importlib.util
@@ -46,7 +53,7 @@ except ImportError:
             self.stream.seek(end)
             return value
 
-    sys.modules["cbor2"] = types.SimpleNamespace(CBORDecoder=_Decoder)
+    sys.modules["cbor2"] = types.SimpleNamespace(CBORDecoder=_Decoder, dumps=bundle.cbor)
 
 sys.path.insert(0, str(GATEWAY))
 RULES = GATEWAY / "src" / "core" / "firmware" / "rules"
@@ -65,7 +72,7 @@ def _load(name):
     return module
 
 
-_load("bundle_rules")
+bundle_rules = _load("bundle_rules")
 bundle_delta = _load("bundle_delta")
 
 target = pathlib.Path(sys.argv[1]).read_bytes()
@@ -87,11 +94,19 @@ for path, data in files.items():
         crcs[path] = zlib.crc32(data)
     if _romfs.in_image(path):
         entries.append((path, len(data), data))
-meta = json.dumps({"app": app, "version": header["version"], "hash": base[-32:].hex(), "crc": crcs}).encode()
-entries.append(("bundle.json", len(meta), meta))
-size, pieces = _romfs.plan(entries)
-image = b"".join(p if isinstance(p, bytes) else p[0] for p in pieces)
-assert len(image) == size
+
+
+def image_of(base_bundle):
+    """The image a node running ``base_bundle`` holds: its code, and the installer's bundle.json naming its hash."""
+    digest = bundle_rules.parse_bundle(base_bundle).sha256
+    meta = json.dumps({"app": app, "version": header["version"], "hash": digest, "crc": crcs}).encode()
+    size, pieces = _romfs.plan(entries + [("bundle.json", len(meta), meta)])
+    out = b"".join(p if isinstance(p, bytes) else p[0] for p in pieces)
+    assert len(out) == size
+    return out
+
+
+image = image_of(base)
 
 delta = bundle_delta.make_delta(base, target)
 if delta is None or bundle_delta.expand_delta(delta, base) != target:
@@ -120,4 +135,17 @@ bad = [
 with open(sys.argv[4], "wb") as f:
     for d in (hand_made(p) for p in bad):
         f.write(len(d).to_bytes(4, "little") + d)
+if len(sys.argv) > 5:
+    sha512 = __import__("hashlib").sha512
+    signed, signed_base = (bundle_rules.sign_bundle(b, lambda d: sha512(d).digest()) for b in (target, base))
+    _load("bundle_transit")
+    bundle_transit = sys.modules["src.core.firmware.rules.bundle_transit"]
+    transit = bundle_transit.compress_bundle(signed)
+    signed_delta = bundle_delta.make_delta(signed_base, signed)
+    if transit is None or bundle_transit.expand_transit(transit) != signed:
+        sys.exit(f"{sys.argv[1]}: no signed transit file")
+    if signed_delta is None or bundle_delta.expand_delta(signed_delta, signed_base) != signed:
+        sys.exit(f"{sys.argv[1]}: no signed delta")
+    for path, data in zip(sys.argv[5:9], (signed, transit, signed_delta, image_of(signed_base))):
+        pathlib.Path(path).write_bytes(data)
 print(f"delta {len(delta)} B to {len(target)} B, from a base of {len(bundle_delta.base_view(base))} B")

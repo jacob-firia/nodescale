@@ -286,6 +286,8 @@ static void fail(app_err_t err, const char *why)
 // ---------------------------------------------------------------- verify
 
 static void verify_step(void *arg);
+static bool s_rebuilt;   // the bundle being checked was rebuilt from a delta or a transit file
+static bool refetch_signed(const char *why);
 
 static void verify_next(void)
 {
@@ -344,12 +346,18 @@ static void verify_step_locked(void)
   sha256_final(&s_sha, digest);
   if (memcmp(digest, s_slot + body, SHA256_LEN) != 0) {
     fw_slot_forget_staged();
-    fail(APP_ERR_BAD_BUNDLE, "hash mismatch");
+    if (!refetch_signed("hash mismatch")) {
+      fail(APP_ERR_BAD_BUNDLE, "hash mismatch");
+    }
     return;
   }
   bundle_sig_verdict_t sig = bundle_sig_check(&s_info, s_slot, site_key_get());
   if (sig != BUNDLE_SIG_ACCEPT) {
     fw_slot_forget_staged();
+    // A node holding no site key refuses every form alike.
+    if (sig != BUNDLE_SIG_NO_KEY && refetch_signed(bundle_sig_verdict_name(sig))) {
+      return;
+    }
     fail(sig == BUNDLE_SIG_NO_KEY ? APP_ERR_NO_SITE_KEY : sig == BUNDLE_SIG_UNSIGNED ? APP_ERR_UNSIGNED : APP_ERR_BAD_SIGNATURE,
          bundle_sig_verdict_name(sig));
     return;
@@ -384,14 +392,19 @@ bool bundle_mgr_incompatible(uint32_t api, uint32_t mpy, char *why, size_t why_s
   return false;
 }
 
-// Check the staged bundle's header against this core, then hash it.
-static void verify(void)
+// Check the staged bundle's header against this core, then hash it. @p rebuilt:
+// it was rebuilt from a delta or a transit file just fetched, so a failed check
+// fetches it signed and whole (refetch_signed()).
+static void verify(bool rebuilt)
 {
+  s_rebuilt = rebuilt;
   uint32_t size = fw_slot_app_staged_size();
   s_slot = fw_slot_mapped();
   memset(&s_info, 0, sizeof s_info);
   if (size == 0 || s_slot == NULL) {
-    fail(APP_ERR_BAD_BUNDLE, "the slot holds no bundle");
+    if (!refetch_signed("the slot holds no bundle")) {
+      fail(APP_ERR_BAD_BUNDLE, "the slot holds no bundle");
+    }
     return;
   }
   uint32_t h = bundle_header_len(s_slot);
@@ -400,14 +413,18 @@ static void verify(void)
                          : bundle_parse(s_slot + BUNDLE_PREFIX_LEN, h, size, &s_info);
   if (err != BUNDLE_OK) {
     fw_slot_forget_staged();
-    fail(APP_ERR_BAD_BUNDLE, bundle_err_name(err));
+    if (!refetch_signed(bundle_err_name(err))) {
+      fail(APP_ERR_BAD_BUNDLE, bundle_err_name(err));
+    }
     return;
   }
   char why[64];
   if (s_for_goal && (strcmp(s_info.app, s_want_app) != 0 || strcmp(s_info.version, s_want_version) != 0)) {
     (void)snprintf(why, sizeof why, "it holds %s %s", s_info.app, s_info.version);
     fw_slot_forget_staged();
-    fail(APP_ERR_BAD_BUNDLE, why);
+    if (!refetch_signed(why)) {
+      fail(APP_ERR_BAD_BUNDLE, why);
+    }
     return;
   }
   const char *core[BUNDLE_CORE_MAX];
@@ -431,34 +448,42 @@ static void verify(void)
 static net_addr_t s_fetch_gateway;
 static fw_fetch_result_t s_fetch_result;   // fetch_done()'s, while the lock was held
 
-// The bundle is fetched in the first form the gateway serves: signed,
-// <app>-<version>.sfpk, which a gateway with a site key writes (bundle.h); then
-// as a delta from the bundle that runs, <app>-<version>.<hash>.fpd; then in
-// transit, .fpz; then whole, .fpk. An unsigned form is followed by the next
-// when the gateway has none or the one it sent did not stage (not found,
-// refused by the slot, a CRC-32 that failed, a delta whose base is not the
-// application's image, a stream that did not expand), at once, in the same
-// attempt, and from then on until the goal changes. A transfer that failed is
-// tried again as it was. The bundle that runs is the same in every form.
+// The bundle is fetched in the first form the gateway serves: as a delta from
+// the bundle that runs, <app>-<version>.<hash>.fpd; then in transit, .fpz;
+// then signed and whole, .sfpk, which a gateway with a site key writes; then
+// whole, .fpk (bundle.h). A gateway that signs makes its delta and transit
+// file from the signed form, so either rebuilds the .sfpk byte for byte. A
+// form that did not serve is followed by the next (not found, refused by the
+// slot, a CRC-32 that failed, a delta whose base is not the application's
+// image, a stream that did not expand; the signed form only when not found),
+// at once, in the same attempt, and from then on until the goal changes. A
+// bundle rebuilt from a delta or a transit file that then fails its check
+// (its hash, its signature, another application) is fetched signed and whole
+// in the same way: only forward, so the signed form failing its own check
+// ends the attempt. A transfer that failed is tried again as it was. The
+// bundle that runs is the same in every form, and every form is checked the
+// same way once staged (verify()).
 typedef enum {
-  FETCH_SIGNED,
   FETCH_DELTA,
   FETCH_TRANSIT,
+  FETCH_SIGNED,
   FETCH_WHOLE,
 } fetch_form_t;
 
 static fetch_form_t s_fetch_form;          // the form the download running asks for
-static char s_fallback_for[APP_ID_CHARS];  // "<app>@<version>" whose unsigned fetch starts at s_fallback
+static char s_fetch_app[BUNDLE_APP_MAX];   // the bundle the download is for, as asked
+static char s_fetch_version[BUNDLE_VERSION_MAX];
+static char s_fallback_for[APP_ID_CHARS];  // "<app>@<version>" whose fetch starts at s_fallback
 static fetch_form_t s_fallback;
 
 static void fetch_done(fw_fetch_result_t result);
 
 static bool fetch_form(fetch_form_t form)
 {
-  static const char *const ext[] = { BUNDLE_SIGNED_EXT, BUNDLE_DELTA_EXT, BUNDLE_Z_EXT, BUNDLE_EXT };
+  static const char *const ext[] = { BUNDLE_DELTA_EXT, BUNDLE_Z_EXT, BUNDLE_SIGNED_EXT, BUNDLE_EXT };
   char name[TFTP_GET_FILENAME_MAX];
-  const char *app = s_info.app;
-  const char *version = s_info.version;
+  const char *app = s_fetch_app;
+  const char *version = s_fetch_version;
   int n = form == FETCH_DELTA
               ? snprintf(name, sizeof name, "%s-%s.%s.%s", app, version, features_get_app()->hash, ext[form])
               : snprintf(name, sizeof name, "%s-%s.%s", app, version, ext[form]);
@@ -472,43 +497,71 @@ static bool fetch_form(fetch_form_t form)
   return true;
 }
 
-// The gateway has no signed form (it holds no site key), or an unsigned form
-// did not serve: ask for the bundle unsigned, from the form that is next. A
-// node running no bundle (no app.hash) has no base for a delta.
-static void fetch_unsigned(void *arg)
+// The form an attempt starts from: the one fallen back to for this bundle,
+// else the delta while a bundle runs (app.hash), else the transit file: a node
+// running no bundle has no base for a delta.
+static fetch_form_t first_form(void)
+{
+  char id[APP_ID_CHARS];
+  (void)snprintf(id, sizeof id, "%s@%s", s_fetch_app, s_fetch_version);
+  return strcmp(id, s_fallback_for) == 0           ? s_fallback
+         : strlen(features_get_app()->hash) == 16 ? FETCH_DELTA
+                                                  : FETCH_TRANSIT;
+}
+
+static void fetch_next(void *arg)
 {
   (void)arg;
-  if (!handler_lock(fetch_unsigned)) {
+  if (!handler_lock(fetch_next)) {
     return;
   }
-  char id[APP_ID_CHARS];
-  (void)snprintf(id, sizeof id, "%s@%s", s_info.app, s_info.version);
-  fetch_form_t form = strcmp(id, s_fallback_for) == 0          ? s_fallback
-                      : strlen(features_get_app()->hash) == 16 ? FETCH_DELTA
-                                                               : FETCH_TRANSIT;
-  if (s_state == ST_FETCHING && !fetch_form(form)) {
+  if (s_state == ST_FETCHING && !fetch_form(first_form())) {
     fail(APP_ERR_NET, "the download did not start");
   }
   unlock();
 }
 
-// A delta or transit file that did not serve: fetch the next form at once,
-// in the same attempt.
+// From now on, this bundle is fetched as @p form, starting at once.
+static void fall_back(fetch_form_t form, const char *what, const char *why)
+{
+  static const char *const as[] = { "as a delta", "in transit", "signed", "whole" };
+  (void)snprintf(s_fallback_for, sizeof s_fallback_for, "%s@%s", s_fetch_app, s_fetch_version);
+  s_fallback = form;
+  app_log_info("Bundle: %s %s %s %s; fetching it %s\n", s_fallback_for, as[s_fetch_form], what, why, as[form]);
+  if (!post_event_handler(fetch_next, NULL)) {
+    post_event_handler_delayed(fetch_next, NULL, 10);
+  }
+}
+
+// A form that did not serve: fetch the next at once, in the same attempt. The
+// signed form is followed only when the gateway has none (it holds no site
+// key): one it has and that did not serve would not serve unsigned either.
 static bool fetch_next_instead(fw_fetch_result_t result)
 {
-  if (s_fetch_form == FETCH_SIGNED || s_fetch_form == FETCH_WHOLE || result == FW_FETCH_NET) {
+  if (s_fetch_form == FETCH_WHOLE || result == FW_FETCH_NET ||
+      (s_fetch_form == FETCH_SIGNED && result != FW_FETCH_NOT_FOUND)) {
     return false;
   }
-  static const char *const what[] = { "", "as a delta", "in transit", "" };
-  static const char *const next[] = { "", "in transit", "whole", "" };
-  (void)snprintf(s_fallback_for, sizeof s_fallback_for, "%s@%s", s_info.app, s_info.version);
-  s_fallback = (fetch_form_t)(s_fetch_form + 1);
-  app_log_info("Bundle: %s %s %s; fetching it %s\n", s_fallback_for, what[s_fetch_form],
-               result == FW_FETCH_NOT_FOUND ? "is not on the gateway" : fw_fetch_result_name(result),
-               next[s_fetch_form]);
-  if (!post_event_handler(fetch_unsigned, NULL)) {
-    post_event_handler_delayed(fetch_unsigned, NULL, 10);
+  fall_back((fetch_form_t)(s_fetch_form + 1), result == FW_FETCH_NOT_FOUND ? "is not" : "did not stage",
+            result == FW_FETCH_NOT_FOUND ? "on the gateway" : fw_fetch_result_name(result));
+  return true;
+}
+
+// A bundle rebuilt from a delta or a transit file that failed its check
+// (verify()): fetch it signed and whole, in the same attempt. The gateway made
+// that form from a bundle this node does not install (unsigned, signed by
+// another key, another build); the signed form is the one it would install.
+static bool refetch_signed(const char *why)
+{
+  if (!s_rebuilt) {
+    return false;
   }
+  s_rebuilt = false;
+  memset(&s_info, 0, sizeof s_info);
+  strncpy(s_info.app, s_fetch_app, sizeof s_info.app - 1);
+  strncpy(s_info.version, s_fetch_version, sizeof s_info.version - 1);
+  set_state(ST_FETCHING);
+  fall_back(FETCH_SIGNED, "failed its check:", why);
   return true;
 }
 
@@ -523,12 +576,6 @@ static void fetch_done_locked(fw_fetch_result_t result)
   if (s_state != ST_FETCHING) {
     return;
   }
-  if (result == FW_FETCH_NOT_FOUND && s_fetch_form == FETCH_SIGNED) {
-    if (!post_event_handler(fetch_unsigned, NULL)) {
-      post_event_handler_delayed(fetch_unsigned, NULL, 10);
-    }
-    return;
-  }
   if (result != FW_FETCH_OK && fetch_next_instead(result)) {
     return;
   }
@@ -540,7 +587,7 @@ static void fetch_done_locked(fw_fetch_result_t result)
     fail(err, fw_fetch_result_name(result));
     return;
   }
-  verify();
+  verify(s_fetch_form == FETCH_DELTA || s_fetch_form == FETCH_TRANSIT);
 }
 
 static void fetch_done(fw_fetch_result_t result)
@@ -1338,9 +1385,11 @@ static bool start_fetch(const char *app, const char *version, const net_addr_t *
   memset(&s_info, 0, sizeof s_info);
   strncpy(s_info.app, app, sizeof s_info.app - 1);
   strncpy(s_info.version, version, sizeof s_info.version - 1);
+  (void)snprintf(s_fetch_app, sizeof s_fetch_app, "%s", app);
+  (void)snprintf(s_fetch_version, sizeof s_fetch_version, "%s", version);
   s_last[0] = '\0';
   s_fetch_gateway = *gateway;
-  if (!fetch_form(FETCH_SIGNED)) {
+  if (!fetch_form(first_form())) {
     return false;
   }
   set_state(ST_FETCHING);
@@ -1450,7 +1499,7 @@ static void goal_tick(void)
     s_last[0] = '\0';
     s_for_goal = true;
     s_goal_attempts++;
-    verify();
+    verify(false);
     return;
   }
   net_addr_t gateway;
@@ -1680,7 +1729,7 @@ bool bundle_mgr_install_staged(void)
   if (started) {
     s_last[0] = '\0';
     s_for_goal = false;
-    verify();
+    verify(false);
   }
   unlock();
   return started;
@@ -1700,7 +1749,7 @@ static void cli_install_locked(int argc, char *argv[])
     printf("\r\ninstalling the staged bundle");
     s_last[0] = '\0';
     s_for_goal = false;
-    verify();
+    verify(false);
     return;
   }
   net_addr_t gateway;

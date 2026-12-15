@@ -49,6 +49,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.core.devices.use_cases.commands.set_device_properties import set_device_properties
 from src.core.firmware.constants import APP_PROCESSOR as APP
+from src.core.firmware.constants import BUNDLE_FILE_EXTENSION
 from src.core.firmware.rules import get_firmware_properties
 from src.core.firmware.rules.bundle_rules import signed_form_path
 from src.core.firmware.rules.bundle_transit import transit_filename, transit_names
@@ -741,8 +742,9 @@ class MfotaCampaignService:
     def _load_image(
         self, processor: str, version: str, frag_size: int | None, *, technology: str = "wisun", transit: bool = False
     ) -> Image:
-        """The image a campaign sends: a bundle's signed form when there is one, else its transit
-        file (.fpz) when ``transit`` and the library has one, else the file as uploaded."""
+        """The image a campaign sends: a bundle's signed form when there is one, else the file as
+        uploaded; in transit (its .fpz, target 5) instead when ``transit`` and the library has
+        one made from that very form."""
         path, signed = self._library_file(processor, version)
         if path is None:
             raise CampaignError(f"{processor} {version} is not in the firmware library")
@@ -753,12 +755,14 @@ class MfotaCampaignService:
                 "upload it again so this gateway signs it"
             )
         target = target_bytes()[processor]
-        # A signed form crosses whole; an unsigned bundle crosses in transit when asked.
+        # The bundle crosses in transit when asked, signed or not: the node
+        # expands it into the form it was made from and checks that as a whole one.
         data = self._image_bytes(processor, path)
-        if bundle and transit and not signed:
-            # Only a transit file made from this very build: one left from a
-            # bundle uploaded again over it would send the old build.
-            fpz = path.with_name(transit_filename(path.name))
+        if bundle and transit:
+            # Only a transit file made from this very build and form: one left
+            # from a bundle uploaded again over it would send the old build, and
+            # one of the unsigned form a secure node would refuse.
+            fpz = path.with_name(transit_filename(path.with_suffix(BUNDLE_FILE_EXTENSION).name))
             with contextlib.suppress(OSError):
                 if fpz.is_file() and transit_names(packed := fpz.read_bytes(), data):
                     data, target = packed, TARGET_APP_TRANSIT

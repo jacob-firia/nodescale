@@ -16,10 +16,12 @@ transit")::
     20  the stream, which expands to exactly N bytes
 
 The gateway keeps ``<app>-<version>.fpz`` beside each ``<app>-<version>.fpk``
-in the TFTP root. A node whose core expands it (core 1.7 on) asks for the
-``.fpz`` first and falls back to the ``.fpk`` when there is none; an older
-core asks only for the ``.fpk``. The node expands it into the bundle itself,
-so the bundle's SHA-256, install, trial and rollback do not change.
+in the TFTP root, made from the form it serves: the signed form (``.sfpk``)
+when it signs bundles, else the ``.fpk``. A node whose core expands it (core
+1.7 on) asks for it after any delta and before the ``.sfpk`` and the ``.fpk``;
+an older core never asks for it. The node expands it into the bundle itself,
+so the bundle's hash, signature, install, trial and rollback do not change:
+the node checks what it expanded exactly as a bundle fetched whole.
 
 The node allocates the dictionary while it expands, so it is no larger than
 the bundle, and at most 64 KB. ``lc = lp = pb = 0`` keeps the decoder's own

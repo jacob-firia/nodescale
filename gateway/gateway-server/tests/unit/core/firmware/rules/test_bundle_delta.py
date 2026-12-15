@@ -22,7 +22,7 @@ from src.core.firmware.rules.bundle_delta import (
     make_delta,
     make_patch,
 )
-from src.core.firmware.rules.bundle_rules import BundleError
+from src.core.firmware.rules.bundle_rules import BundleError, parse_bundle, sign_bundle
 
 pytestmark = pytest.mark.unit
 
@@ -83,6 +83,30 @@ class TestBase:
     def test_bytes_that_are_not_a_bundle_are_refused(self) -> None:
         with pytest.raises(BundleError):
             base_view(b"FPK1" + b"\x00" * 100)
+
+
+def signed(bundle: bytes) -> bytes:
+    """The bundle signed as a gateway with a site key signs it; the 64 bytes are derived from the
+    hash, not a key's, as nothing here checks them."""
+    return sign_bundle(bundle, lambda digest: hashlib.sha512(digest).digest())
+
+
+class TestSignedBase:
+    """A node running a signed bundle reports the hash it carries, not the start of its signature."""
+
+    def test_a_signed_bundle_is_named_by_the_hash_it_carries(self) -> None:
+        bundle = signed(build_bundle(app_files()))
+        assert base_hash(bundle) == parse_bundle(bundle).sha256[:16]
+        assert base_hash(bundle) != bundle[-32:][:8].hex()  # signature bytes, which no node reports
+
+    def test_a_delta_from_a_signed_base_names_it_and_rebuilds_the_signed_form(self) -> None:
+        old, new = signed(build_bundle(app_files(), "1.0.0")), signed(build_bundle(app_files(edit=3), "1.0.1"))
+        delta = make_delta(old, new)
+        assert delta is not None
+        assert delta[20:28].hex() == base_hash(old)
+        assert expand_delta(delta, old) == new
+        # Either form of a base holds the same files, so the same view.
+        assert base_view(old) == base_view(build_bundle(app_files(), "1.0.0"))
 
 
 class TestPatch:

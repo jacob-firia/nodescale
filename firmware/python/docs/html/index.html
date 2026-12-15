@@ -960,7 +960,7 @@ python3 install_app.py envsensor --apps ../../../packs/demo/apps --port PORT [--
 <li><code>/apps/dev</code> shadows an installed bundle's modules (2.1). Remove it before testing a bundle on the same board: <code>python3 -m mpremote connect PORT fs rm -r :/apps/dev</code>, then <code>app restart</code>.</li>
 </ul>
 <h3 id="appguide-72-a-bundle-from-the-console"><a class="anchor" href="#appguide-72-a-bundle-from-the-console" aria-hidden="true">#</a>7.2 A bundle, from the console</h3>
-<p><code>app install &lt;app&gt; &lt;version&gt;</code> downloads <code>&lt;app&gt;-&lt;version&gt;.sfpk</code> (the form a gateway signed) from the gateway's TFTP root, or <code>&lt;app&gt;-&lt;version&gt;.fpk</code> when there is none, and installs it as a gateway goal would, outside the goal: a failure is not latched. <code>app install</code> with no arguments installs the bundle already staged in the slot.</p>
+<p><code>app install &lt;app&gt; &lt;version&gt;</code> downloads the bundle from the gateway's TFTP root in the first form the gateway has, as a goal does: as a delta from the bundle that runs, in transit (<code>.fpz</code>), signed (<code>&lt;app&gt;-&lt;version&gt;.sfpk</code>, the form a gateway signed), or as uploaded (<code>.fpk</code>). It installs it as a gateway goal would, outside the goal: a failure is not latched. <code>app install</code> with no arguments installs the bundle already staged in the slot.</p>
 <h3 id="appguide-73-a-bundle-from-the-gateway"><a class="anchor" href="#appguide-73-a-bundle-from-the-gateway" aria-hidden="true">#</a>7.3 A bundle, from the gateway</h3>
 <p>The node's <code>app</code> <em>feature set</em> (key 13, 3.9) carries the goal and the report:</p>
 <ul>

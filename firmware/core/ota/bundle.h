@@ -13,9 +13,12 @@
  *   then     the signature, when the header names one (S bytes; none: S = 0)
  *
  * so the hash sits at N - 32 - S. A gateway that signs serves the signed form as
- * <app>-<version>.sfpk beside the original .fpk, and a core that reads
- * signatures asks for the .sfpk first, then the .fpk if the gateway has none;
- * an older core, which refuses a signed bundle, only ever asks for the .fpk. The signature signs the hash, and the hash
+ * <app>-<version>.sfpk beside the original .fpk, and makes the delta and the
+ * transit file below from that signed form. A core that reads them asks for
+ * the delta, then the transit file, then the .sfpk, then the .fpk; a core
+ * that reads signatures but neither asks for the .sfpk first, then the .fpk
+ * if the gateway has none; an older core, which refuses a signed bundle, only
+ * ever asks for the .fpk. The signature signs the hash, and the hash
  * covers the header, so the scheme the header names is signed too: stripping
  * the signature changes the header, the hash and the bundle's identity.
  *
@@ -146,9 +149,13 @@ bool bundle_path_ok(const char *path);
 const char *bundle_err_name(bundle_err_t err);
 
 /* A bundle in transit: <app>-<version>.fpz, the bundle compressed for the
- * mesh. The gateway writes it beside each .fpk; a node expands it into the
- * slot as the bundle itself before anything reads it, so the bundle's hash,
- * header, install, trial and rollback are the .fpk's exactly.
+ * mesh. The gateway writes it beside each .fpk, from the form it serves: the
+ * .sfpk when it signs, else the .fpk. A node expands it into the slot as the
+ * bundle itself before anything reads it, so the bundle's hash, signature,
+ * header, install, trial and rollback are that form's exactly. Nothing in the
+ * transit file is trusted: the stream is expanded within the bounds below,
+ * and the bundle it makes is checked as one fetched whole, its signature
+ * included, before it installs.
  *
  *   0   "FPZ1"
  *   4   method: 1, LZMA (a raw LZMA stream, with or without an end mark)
@@ -164,7 +171,8 @@ const char *bundle_err_name(bundle_err_t err);
  * while a bundle expands, from the C heap.
  *
  * A bundle as a delta: <app>-<version>.<base>.fpd, where <base> is the first
- * 16 hex digits of the SHA-256 of the bundle the node runs (app.hash). It is
+ * 16 hex digits of the hash of the bundle the node runs (app.hash: the hash
+ * the bundle carries, signed or not, never its signature). It is
  * a transit file of method 2, whose stream expands to a patch that rebuilds
  * the bundle from what the node holds of that bundle: the files of the
  * application's image (app_area.h), in the image's order (each directory's
