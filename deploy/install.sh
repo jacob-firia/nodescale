@@ -626,6 +626,16 @@ step_radio() {
       port="$(env_get ZIGBEE_SERIAL_PORT)"
       port="${port:-/dev/ttyACM0}"
       [ -e "$R$port" ] || fail "no Zigbee coordinator at $port: plug it in, or set ZIGBEE_SERIAL_PORT in $DIR/.env to where it is, and run install.sh again"
+      # A kernel name (ttyACM0) can come back as another (ttyACM1) on a replug; the coordinator's
+      # /dev/serial/by-id/ link follows it, so name the link when there is one the rule can hold.
+      if [ ! -L "$R$port" ]; then
+        for f in "$R"/dev/serial/by-id/*; do
+          [ -L "$f" ] && [ "$(readlink -f "$f")" = "$(readlink -f "$R$port")" ] || continue
+          zigbee_udev_rule "${f#"$R"}" > /dev/null || continue
+          say "  the coordinator's $port can change on a replug, and its link does not: set ZIGBEE_SERIAL_PORT=${f#"$R"} in $DIR/.env and run install.sh --radio zigbee again"
+          break
+        done
+      fi
       # Docker does not start it again when the device was missing as it started (a
       # coordinator that appears late at boot, or a replug), so udev starts it each time the
       # coordinator appears.

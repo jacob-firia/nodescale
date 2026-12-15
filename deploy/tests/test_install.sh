@@ -345,6 +345,7 @@ check "a radio file: the 2.4 GHz radio runs Zigbee on channel 25" \
 check "the seed leaves the network key and PAN IDs for Zigbee2MQTT to generate" \
   '[ "$(grep -cE "^  (network_key|pan_id|ext_pan_id): GENERATE$" "$Z/configuration.yaml")" = 3 ]'
 RULE="$H/root/etc/udev/rules.d/99-nodescale-zigbee.rules"
+check "no by-id link to suggest: none suggested" '! grep -q "can change on a replug" <<< "$out"'
 check "a udev rule starts zigbee2mqtt each time the coordinator appears, by its kernel name" \
   'grep -qx "ACTION==\"add\", SUBSYSTEM==\"tty\", KERNEL==\"ttyACM0\", TAG+=\"systemd\", ENV{SYSTEMD_WANTS}+=\"nodescale-zigbee-coordinator.service\"" "$RULE" &&
    [ "$(file_mode "$RULE")" = 644 ] && [ "$(calls "^udevadm control --reload")" = 1 ]'
@@ -378,11 +379,26 @@ sed -i.bak '/^ZIGBEE_SERIAL_PORT=$/d' "$H/root$G/.env" && rm -f "$H/root$G/.env.
 run --radio zigbee
 check "a coordinator named by its by-id link: the rule matches that link" \
   '[ "$code" = 0 ] && grep -q "SYMLINK==\"serial/by-id/usb-Example_Coordinator_01-if00-port0\"" "$H/root/etc/udev/rules.d/99-nodescale-zigbee.rules"'
+check "and named by its link, no link is suggested" '! grep -q "can change on a replug" <<< "$out"'
 sed -i.bak 's|^ZIGBEE_SERIAL_PORT=.*|ZIGBEE_SERIAL_PORT=/dev/tty*|' "$H/root$G/.env" && rm -f "$H/root$G/.env.bak"
 : > "$H/root/dev/tty*"
 run --radio zigbee
 check "a port the rule could not hold as it is: exit 1, saying so" \
   '[ "$code" = 1 ] && grep -q "ZIGBEE_SERIAL_PORT=/dev/tty\*: a path under /dev" <<< "$out"'
+
+host zigbee-hint debian 13 arm64
+mkdir -p "$H/root/dev/serial/by-id" && : > "$H/root/dev/ttyACM0" && : > "$H/root/dev/ttyACM1"
+# Another device's link sorts first, so only the comparison of where each link leads picks the
+# coordinator's.
+ln -s ../../ttyACM1 "$H/root/dev/serial/by-id/usb-Example_A_Other-if00" && ln -s ../../ttyACM0 "$H/root/dev/serial/by-id/usb-Example_Coordinator_01-if00"
+run --radio zigbee
+check "a coordinator named by its kernel name, with a by-id link: that link suggested, .env and the rule as they were" \
+  '[ "$code" = 0 ] && grep -q "the coordinator.s /dev/ttyACM0 can change on a replug, and its link does not: set ZIGBEE_SERIAL_PORT=/dev/serial/by-id/usb-Example_Coordinator_01-if00 in" <<< "$out" &&
+   ! grep -q Example_A_Other <<< "$out" && grep -qx ZIGBEE_SERIAL_PORT= "$H/root$G/.env" && grep -q "KERNEL==\"ttyACM0\"" "$H/root/etc/udev/rules.d/99-nodescale-zigbee.rules"'
+rm "$H/root/dev/serial/by-id/usb-Example_Coordinator_01-if00" && ln -s ../../ttyACM0 "$H/root/dev/serial/by-id/usb-Example_#01-if00"
+run --radio zigbee
+check "links only to another device, or one the rule could not hold: none suggested" \
+  '[ "$code" = 0 ] && ! grep -q "can change on a replug" <<< "$out"'
 
 host no-br debian 13 arm64; run --radio wisun
 check "--radio with no border router image: exit 1, saying how to build one" '[ "$code" = 1 ] && grep -q "build-images.sh --border-routers" <<< "$out"'
