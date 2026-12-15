@@ -138,7 +138,7 @@ Zigbee2MQTT:
 
 | Variable | Default | What it is |
 |---|---|---|
-| `ZIGBEE_SERIAL_PORT` | `/dev/ttyACM0` | The coordinator's serial device; a `/dev/serial/by-id/` name works too. It is the only device of the host's the container is given, and it must be there whenever the container starts: a udev rule `install.sh` adds starts zigbee2mqtt each time it appears (the deploy README, "Zigbee") |
+| `ZIGBEE_SERIAL_PORT` | `/dev/ttyACM0` | The coordinator's serial device; a `/dev/serial/by-id/` name works too. It is the only device of the host's the container is given, and it must be there whenever the container starts: a udev rule `install.sh` adds starts zigbee2mqtt each time it appears (the deploy README, "Zigbee"). The rule names the port as `install.sh` ran: after changing this, run `install.sh --radio zigbee` again, which `nodescale-gateway status` warns of until then |
 | `ZIGBEE_MQTT_PASSWORD`, `ZIGBEE_MQTT_GATEWAY_PASSWORD` | none | The broker's passwords for Zigbee2MQTT and for gateway-server; without both the broker idles. `install.sh --radio zigbee` sets random ones |
 | `ZIGBEE_ADAPTER` | `ember` | Zigbee2MQTT's adapter type for the coordinator: `ember`, `zstack`, `deconz`, `zigate` or `zboss` |
 | `ZIGBEE_BAUD` | `115200` | The serial port's baud rate |

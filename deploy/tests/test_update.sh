@@ -505,10 +505,19 @@ if case_ gateway-status; then
     # call, the updater's fetch of a file:// manifest, goes to the real curl.
     printf '#!/usr/bin/env bash\ncase " $* " in *" -w "*) cat "$STUB_DIR/health" 2> /dev/null || printf 200 ;; *) exec %q "$@" ;; esac\n' "$(command -v curl)" > "$S/bin/curl"
     chmod +x "$S/bin/curl"
-    status() { OUT="$(PATH="$S/bin:$PATH" NODESCALE_DIR="$G" "$CMD" status 2>&1)"; RC=$?; }
+    status() { OUT="$(PATH="$S/bin:$PATH" NODESCALE_DIR="$G" ZIGBEE_RULE="$S/zigbee.rules" "$CMD" status 2>&1)"; RC=$?; }
     status
     expect "every service running and healthy, the console answering: exit 0" \
         '[ "$RC" = 0 ] && grep -Eq "^gateway-server +gateway-server +running +healthy" <<< "$OUT" && grep -q "/api/health through caddy: 200" <<< "$OUT"'
+    expect "no Zigbee coordinator rule: nothing said of one" '! grep -q zigbee2mqtt <<< "$OUT"'
+    printf 'ACTION=="add", SUBSYSTEM=="tty", KERNEL=="ttyACM0", TAG+="systemd"\n' > "$S/zigbee.rules"
+    status
+    expect "a coordinator rule for ZIGBEE_SERIAL_PORT's default port: no warning" '[ "$RC" = 0 ] && ! grep -q warning <<< "$OUT"'
+    printf 'ACTION=="add", SUBSYSTEM=="tty", KERNEL=="ttyUSB0", TAG+="systemd"\n' > "$S/zigbee.rules"
+    status
+    expect "a coordinator rule for another port than ZIGBEE_SERIAL_PORT: a warning saying what to run, the exit as before" \
+        '[ "$RC" = 0 ] && grep -q "warning: $S/zigbee.rules starts zigbee2mqtt when /dev/ttyUSB0 appears, but ZIGBEE_SERIAL_PORT is /dev/ttyACM0: run install.sh --radio zigbee again" <<< "$OUT"'
+    rm "$S/zigbee.rules"
     expect "it names the trusted key's fingerprint, and no update yet" \
         'grep -qxF "release keys: $(openssl pkey -pubin -in "$TMP/key.pub.pem" -outform DER | openssl dgst -sha256 -r | cut -d" " -f1) (owner key)" <<< "$OUT" && grep -q "last update: none" <<< "$OUT"'
     release "$TMP/r.json" 0.7.0 caddy=102

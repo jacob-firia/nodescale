@@ -259,9 +259,14 @@ starts zigbee2mqtt if it is down, and restarts it if the device it holds is no l
 coordinator's (a replug under new device numbers). It runs at boot too, after Docker, so a
 coordinator that shows up after Docker started its containers still gets zigbee2mqtt. Name a
 USB coordinator by its `/dev/serial/by-id/` link: replugged while zigbee2mqtt still holds it, it
-comes back under a new kernel name (`ttyACM1` for `ttyACM0`), which only the link follows. The
-hook starts a zigbee2mqtt stopped by hand too, since Docker cannot tell that from one that could
-not start.
+comes back under a new kernel name (`ttyACM1` for `ttyACM0`), which only the link follows;
+`install.sh` names the link when `ZIGBEE_SERIAL_PORT` is a kernel name that has one. The rule
+names the port `.env` gave as `install.sh` ran, and nothing rewrites it later: after changing
+`ZIGBEE_SERIAL_PORT`, run `install.sh --radio zigbee` again. Until then `nodescale-gateway
+status`, and the hook in the journal, warn that the rule names another port. The hook starts a
+zigbee2mqtt stopped by hand too, since Docker cannot tell that from one that could not start. It
+reads the device zigbee2mqtt holds with the image's `stat`; when it cannot, it leaves a running
+zigbee2mqtt running and says so in the journal, rather than restart it at every event.
 `install.sh --radio zigbee` stops before any of it when no coordinator is there at all.
 
 With no radio device at the configured path, the border routers log `no radio device at <path>;
