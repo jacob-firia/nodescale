@@ -39,6 +39,13 @@ FEATURE_KEY_APP = 13     # The application bundle a node runs (opt-in)
 # this constant rather than spelling the name.
 NODE_SET = "node"
 
+# Each radio's transmit power with none written, dBm: what each mesh's border
+# router asks for with none set. It is also the radio's ceiling: the setting
+# exists to turn a radio down, and a radio run above the power a device is
+# certified at could break its certification on a part that delivers more.
+NODE_TX_POWER_MAIN_DEFAULT = 20
+NODE_TX_POWER_COPROC_DEFAULT = 10
+
 # The core sets an image may leave out: a node without BLE tags carries no
 # tagctl, and one that does not run Thread no thrdnet. An image names the ones
 # it compiles (firmware/cmake/optional_sets.cmake), and core firmware fills one
@@ -149,6 +156,18 @@ NODE_FEATURE = FeatureSet(
         # never a valid feature set).
         Constant("NODE_MAX_FEATURE_SETS", 16,
                  "Max simultaneously-enabled feature sets (featSets array bound)"),
+        # The transmit powers txPwrMain and txPwrCoproc take, dBm: from the
+        # least up to each radio's default. The node holds a stored value to
+        # these, and the radio holds it to what its part delivers.
+        Constant("NODE_TX_POWER_LEAST", -20, "Lowest transmit power a node takes, dBm"),
+        Constant("NODE_TX_POWER_MAIN_MOST", NODE_TX_POWER_MAIN_DEFAULT,
+                 "Highest transmit power txPwrMain takes, its default, dBm"),
+        Constant("NODE_TX_POWER_COPROC_MOST", NODE_TX_POWER_COPROC_DEFAULT,
+                 "Highest transmit power txPwrCoproc takes, its default, dBm"),
+        Constant("NODE_TX_POWER_MAIN_DEFAULT", NODE_TX_POWER_MAIN_DEFAULT,
+                 "txPwrMain with none written, and in a transmit power fallback, dBm"),
+        Constant("NODE_TX_POWER_COPROC_DEFAULT", NODE_TX_POWER_COPROC_DEFAULT,
+                 "txPwrCoproc with none written, and in a transmit power fallback, dBm"),
     ],
     properties=[
         # LED control
@@ -337,6 +356,21 @@ NODE_FEATURE = FeatureSet(
         PropDescriptor("logSeq", 37, PropType.UINT32, PropAccess.READ_VOL,
                       description="Records written to the node's log ring (the next record's sequence number); targeted reads only",
                       init_value=0),
+        # Transmit power of each radio, dBm, kept across restarts. Turning
+        # them down shortens every link, so a small site can be made to
+        # take several hops. The defaults match what each mesh's border
+        # router asks for with none set. txPwrMain is the Wi-SUN mesh's,
+        # on the main SoC's own radio, and takes a new value when the node
+        # next restarts; txPwrCoproc is Thread's, which always runs on the
+        # coprocessor's 802.15.4 radio, and takes one at once. A node out
+        # of gateway contact runs each one set below its default at the
+        # default until it restarts (node/tx_power.h).
+        PropDescriptor("txPwrMain", 38, PropType.INT32, PropAccess.RW_NV,
+                      description="Wi-SUN transmit power, dBm (applied at the next restart)",
+                      init_value=NODE_TX_POWER_MAIN_DEFAULT),
+        PropDescriptor("txPwrCoproc", 39, PropType.INT32, PropAccess.RW_NV,
+                      description="Thread transmit power (the coprocessor's 802.15.4 radio), dBm",
+                      init_value=NODE_TX_POWER_COPROC_DEFAULT),
     ],
 )
 

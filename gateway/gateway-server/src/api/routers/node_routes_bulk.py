@@ -31,6 +31,7 @@ from src.core.observability.use_cases.event_kind import (
 from src.core.observability.use_cases.source_taxonomy import SourceKind, SourceSubsystem
 from src.infrastructure.errors import ApiError
 from src.infrastructure.response.envelope import ApiResponse, envelope
+from src.mesh.compiled_specs import compiled_set_hints
 
 log = logging.getLogger(__name__)
 
@@ -95,8 +96,10 @@ def build_node_bulk_router(response_model: type[BulkJobResponse] = BulkJobRespon
             )
 
         # Validate values through the same codec coercion path as any HTTP
-        # property write, so a bad value fails the request — not N device tasks.
-        validation = validate_and_coerce_properties(request.properties)
+        # property write, and against the compiled sets' spec ranges as a
+        # single node's write is, so a bad value fails the request — not N
+        # device tasks.
+        validation = validate_and_coerce_properties(request.properties, hints=compiled_set_hints())
         if validation.failed_properties or not validation.valid_properties:
             errors = [
                 f"{fs_name}: {msg}" for fs_name, messages in validation.failed_properties.items() for msg in messages

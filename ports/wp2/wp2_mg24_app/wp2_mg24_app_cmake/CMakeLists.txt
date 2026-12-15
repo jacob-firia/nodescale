@@ -90,10 +90,12 @@ target_compile_definitions(slc PUBLIC
     OPENTHREAD_CONFIG_MLE_MAX_CHILDREN=32
 )
 
-# Thread's transmit power, dBm (OpenThread's default is 0). The WP2's MG24 is
-# the 10 dBm part (EFR32MG24A010), and RAIL holds a request to what the PA
-# can do. The border router's ot-daemon asks for the same (OT_TX_POWER in
-# deploy/openthread/entrypoint.sh), so both ends of a link transmit alike.
+# Thread's transmit power at boot, dBm (OpenThread's default is 0), until the
+# main SoC sends node.txPwrCoproc, whose default is the same, at the start of
+# each link session. The WP2's MG24 is the 10 dBm part (EFR32MG24A010), and
+# RAIL holds a request to what the PA can do. The border router's ot-daemon
+# asks for the same (OT_TX_POWER in deploy/openthread/entrypoint.sh), so both
+# ends of a link transmit alike.
 target_compile_definitions(slc PUBLIC
     OPENTHREAD_CONFIG_DEFAULT_TRANSMIT_POWER=10
 )

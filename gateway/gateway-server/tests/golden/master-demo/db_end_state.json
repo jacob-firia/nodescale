@@ -265,7 +265,9 @@
           "coprocAnt": 0,
           "elevation": 0,
           "lat": 400009000,
-          "lon": -400000000
+          "lon": -400000000,
+          "txPwrCoproc": 10,
+          "txPwrMain": 20
         },
         "pwr": {
           "enChg": true,
@@ -298,7 +300,9 @@
           "coprocAnt": 0,
           "elevation": 0,
           "lat": 400016200,
-          "lon": -400003525
+          "lon": -400003525,
+          "txPwrCoproc": 10,
+          "txPwrMain": 20
         },
         "pwr": {
           "enChg": true,
@@ -331,7 +335,9 @@
           "coprocAnt": 0,
           "elevation": 0,
           "lat": 400016200,
-          "lon": -399996475
+          "lon": -399996475,
+          "txPwrCoproc": 10,
+          "txPwrMain": 20
         },
         "pwr": {
           "enChg": true,
@@ -364,7 +370,9 @@
           "coprocAnt": 0,
           "elevation": 0,
           "lat": 400023400,
-          "lon": -400007049
+          "lon": -400007049,
+          "txPwrCoproc": 10,
+          "txPwrMain": 20
         },
         "pwr": {
           "enChg": true,
@@ -397,7 +405,9 @@
           "coprocAnt": 0,
           "elevation": 0,
           "lat": 400023400,
-          "lon": -400000000
+          "lon": -400000000,
+          "txPwrCoproc": 10,
+          "txPwrMain": 20
         },
         "pwr": {
           "enChg": true,
@@ -439,7 +449,9 @@
           "coprocAnt": 0,
           "elevation": 0,
           "lat": 400023400,
-          "lon": -399992951
+          "lon": -399992951,
+          "txPwrCoproc": 10,
+          "txPwrMain": 20
         },
         "pwr": {
           "enChg": true,
@@ -487,7 +499,9 @@
           "coprocAnt": 0,
           "elevation": 0,
           "lat": 400030600,
-          "lon": -400010574
+          "lon": -400010574,
+          "txPwrCoproc": 10,
+          "txPwrMain": 20
         },
         "pwr": {
           "enChg": true,
@@ -579,6 +593,34 @@
       "prop": "lon",
       "queued_at": "__TS__",
       "reported": -400000000,
+      "source_kind": "sync",
+      "source_subsystem": "sync.nv_auto_capture",
+      "sync_status": "synced",
+      "undo_value": null,
+      "updated_at": "__TS__"
+    },
+    {
+      "auto_captured": true,
+      "desired": 10,
+      "feature_set": "node",
+      "node_id": "node-tst_node-1",
+      "prop": "txPwrCoproc",
+      "queued_at": null,
+      "reported": 10,
+      "source_kind": "sync",
+      "source_subsystem": "sync.nv_auto_capture",
+      "sync_status": "synced",
+      "undo_value": null,
+      "updated_at": "__TS__"
+    },
+    {
+      "auto_captured": true,
+      "desired": 20,
+      "feature_set": "node",
+      "node_id": "node-tst_node-1",
+      "prop": "txPwrMain",
+      "queued_at": null,
+      "reported": 20,
       "source_kind": "sync",
       "source_subsystem": "sync.nv_auto_capture",
       "sync_status": "synced",
@@ -825,6 +867,34 @@
     },
     {
       "auto_captured": true,
+      "desired": 10,
+      "feature_set": "node",
+      "node_id": "node-tst_node-2",
+      "prop": "txPwrCoproc",
+      "queued_at": null,
+      "reported": 10,
+      "source_kind": "sync",
+      "source_subsystem": "sync.nv_auto_capture",
+      "sync_status": "synced",
+      "undo_value": null,
+      "updated_at": "__TS__"
+    },
+    {
+      "auto_captured": true,
+      "desired": 20,
+      "feature_set": "node",
+      "node_id": "node-tst_node-2",
+      "prop": "txPwrMain",
+      "queued_at": null,
+      "reported": 20,
+      "source_kind": "sync",
+      "source_subsystem": "sync.nv_auto_capture",
+      "sync_status": "synced",
+      "undo_value": null,
+      "updated_at": "__TS__"
+    },
+    {
+      "auto_captured": true,
       "desired": true,
       "feature_set": "pwr",
       "node_id": "node-tst_node-2",
@@ -1055,6 +1125,34 @@
       "prop": "lon",
       "queued_at": "__TS__",
       "reported": -399996475,
+      "source_kind": "sync",
+      "source_subsystem": "sync.nv_auto_capture",
+      "sync_status": "synced",
+      "undo_value": null,
+      "updated_at": "__TS__"
+    },
+    {
+      "auto_captured": true,
+      "desired": 10,
+      "feature_set": "node",
+      "node_id": "node-tst_node-3",
+      "prop": "txPwrCoproc",
+      "queued_at": null,
+      "reported": 10,
+      "source_kind": "sync",
+      "source_subsystem": "sync.nv_auto_capture",
+      "sync_status": "synced",
+      "undo_value": null,
+      "updated_at": "__TS__"
+    },
+    {
+      "auto_captured": true,
+      "desired": 20,
+      "feature_set": "node",
+      "node_id": "node-tst_node-3",
+      "prop": "txPwrMain",
+      "queued_at": null,
+      "reported": 20,
       "source_kind": "sync",
       "source_subsystem": "sync.nv_auto_capture",
       "sync_status": "synced",
@@ -1301,6 +1399,34 @@
     },
     {
       "auto_captured": true,
+      "desired": 10,
+      "feature_set": "node",
+      "node_id": "node-tst_node-4",
+      "prop": "txPwrCoproc",
+      "queued_at": null,
+      "reported": 10,
+      "source_kind": "sync",
+      "source_subsystem": "sync.nv_auto_capture",
+      "sync_status": "synced",
+      "undo_value": null,
+      "updated_at": "__TS__"
+    },
+    {
+      "auto_captured": true,
+      "desired": 20,
+      "feature_set": "node",
+      "node_id": "node-tst_node-4",
+      "prop": "txPwrMain",
+      "queued_at": null,
+      "reported": 20,
+      "source_kind": "sync",
+      "source_subsystem": "sync.nv_auto_capture",
+      "sync_status": "synced",
+      "undo_value": null,
+      "updated_at": "__TS__"
+    },
+    {
+      "auto_captured": true,
       "desired": true,
       "feature_set": "pwr",
       "node_id": "node-tst_node-4",
@@ -1531,6 +1657,34 @@
       "prop": "lon",
       "queued_at": "__TS__",
       "reported": -400000000,
+      "source_kind": "sync",
+      "source_subsystem": "sync.nv_auto_capture",
+      "sync_status": "synced",
+      "undo_value": null,
+      "updated_at": "__TS__"
+    },
+    {
+      "auto_captured": true,
+      "desired": 10,
+      "feature_set": "node",
+      "node_id": "node-tst_node-5",
+      "prop": "txPwrCoproc",
+      "queued_at": null,
+      "reported": 10,
+      "source_kind": "sync",
+      "source_subsystem": "sync.nv_auto_capture",
+      "sync_status": "synced",
+      "undo_value": null,
+      "updated_at": "__TS__"
+    },
+    {
+      "auto_captured": true,
+      "desired": 20,
+      "feature_set": "node",
+      "node_id": "node-tst_node-5",
+      "prop": "txPwrMain",
+      "queued_at": null,
+      "reported": 20,
       "source_kind": "sync",
       "source_subsystem": "sync.nv_auto_capture",
       "sync_status": "synced",
@@ -1867,6 +2021,34 @@
       "prop": "lon",
       "queued_at": "__TS__",
       "reported": -399992951,
+      "source_kind": "sync",
+      "source_subsystem": "sync.nv_auto_capture",
+      "sync_status": "synced",
+      "undo_value": null,
+      "updated_at": "__TS__"
+    },
+    {
+      "auto_captured": true,
+      "desired": 10,
+      "feature_set": "node",
+      "node_id": "node-tst_node-6",
+      "prop": "txPwrCoproc",
+      "queued_at": null,
+      "reported": 10,
+      "source_kind": "sync",
+      "source_subsystem": "sync.nv_auto_capture",
+      "sync_status": "synced",
+      "undo_value": null,
+      "updated_at": "__TS__"
+    },
+    {
+      "auto_captured": true,
+      "desired": 20,
+      "feature_set": "node",
+      "node_id": "node-tst_node-6",
+      "prop": "txPwrMain",
+      "queued_at": null,
+      "reported": 20,
       "source_kind": "sync",
       "source_subsystem": "sync.nv_auto_capture",
       "sync_status": "synced",
@@ -2259,6 +2441,34 @@
       "prop": "lon",
       "queued_at": "__TS__",
       "reported": -400010574,
+      "source_kind": "sync",
+      "source_subsystem": "sync.nv_auto_capture",
+      "sync_status": "synced",
+      "undo_value": null,
+      "updated_at": "__TS__"
+    },
+    {
+      "auto_captured": true,
+      "desired": 10,
+      "feature_set": "node",
+      "node_id": "node-tst_node-7",
+      "prop": "txPwrCoproc",
+      "queued_at": null,
+      "reported": 10,
+      "source_kind": "sync",
+      "source_subsystem": "sync.nv_auto_capture",
+      "sync_status": "synced",
+      "undo_value": null,
+      "updated_at": "__TS__"
+    },
+    {
+      "auto_captured": true,
+      "desired": 20,
+      "feature_set": "node",
+      "node_id": "node-tst_node-7",
+      "prop": "txPwrMain",
+      "queued_at": null,
+      "reported": 20,
       "source_kind": "sync",
       "source_subsystem": "sync.nv_auto_capture",
       "sync_status": "synced",

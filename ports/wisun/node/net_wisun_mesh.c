@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /* Wi-SUN as net_core runs it (net_mesh.h): its start and 1 Hz tick, the
- * rejoin escalation, its lines in `net` and `nb`, `net deny`, and the `wisun`
- * and `rf` commands. */
+ * rejoin escalation and the transmit power fallback, its lines in `net` and
+ * `nb`, `net deny`, and the `wisun` and `rf` commands. */
 
 #include "net_wisun.h"
 #include "console_contract.h"
@@ -21,6 +21,7 @@
 #include "nv_keys.h"
 #include "nvm3_default.h"
 #include "reset.h"
+#include "tx_power.h"
 #if NET_WISUN_RF_TEST
 #include "net_wisun_rf.h"
 #endif
@@ -33,6 +34,10 @@
 
 // Whether Wi-SUN is the network this boot runs (wisun_start()).
 static bool s_chosen;
+// The transmit power this boot's network started with (node.txPwrMain then,
+// or the default in a fallback boot, tx_power.h).
+static int8_t s_tx_power_dbm;
+static bool s_tx_power_fallback;
 
 // The rejoin escalation: this node's threshold (0 until the MAC is readable),
 // and the advertisement age the last tick read (a younger one means the
@@ -102,7 +107,9 @@ static uint32_t escalate_after_s(void)
 // maintains, so it still acts when the stack's events stop
 // (net_mon_policy.h). Past this node's threshold (3 h plus up to 30 min of
 // jitter) with no gateway contact on either clock, not OPERATIONAL and the
-// join idle for a whole watchdog window, it reboots the node.
+// join idle for a whole watchdog window, it reboots the node. A node whose
+// network started at a power below the default reboots sooner, past
+// 30 min plus the same jitter with its link down, into a fallback boot.
 static void escalation_check(void)
 {
   node_proto_stats_t stats;
@@ -114,6 +121,17 @@ static void escalation_check(void)
   uint32_t age_ms = stats.last_update_ms < stats.last_request_ms ? stats.last_update_ms
                                                                  : stats.last_request_ms;
   uint32_t age_s = age_ms / 1000U;
+  char reason[RESET_REASON_LEN];
+  // The transmit power fallback (tx_power.h), offset by this node's
+  // escalation jitter so a site does not restart together.
+  if (age_s >= TX_POWER_FALLBACK_AFTER_S &&
+      tx_power_fallback_due(s_tx_power_dbm, NODE_TX_POWER_MAIN_DEFAULT, net_link_state() == NET_LINK_UP, age_s,
+                            TX_POWER_FALLBACK_AFTER_S + (escalate_after_s() - REJOIN_ESCALATE_AFTER_S))) {
+    snprintf(reason, sizeof reason, TX_POWER_FALLBACK_REASON ": %lu s without gateway contact at %d dBm",
+             (unsigned long)age_s, (int)s_tx_power_dbm);
+    core_log(APP_LOG_LEVEL_ERROR, "%s\n", reason);
+    reset_reboot(reason);
+  }
   if (age_s < REJOIN_ESCALATE_AFTER_S) {
     return;
   }
@@ -122,9 +140,8 @@ static void escalation_check(void)
   if (!net_policy_should_escalate(age_s, escalate_after_s(), join.operational, join.join_idle)) {
     return;
   }
-  char reason[RESET_REASON_LEN];
   snprintf(reason, sizeof reason,
-           "rejoin escalation: %lu s without gateway contact, join state %lu, attempt %lu",
+           TX_POWER_ESCALATION_REASON ": %lu s without gateway contact, join state %lu, attempt %lu",
            (unsigned long)age_s, (unsigned long)join.join_state, (unsigned long)join.attempt);
   core_log(APP_LOG_LEVEL_ERROR, "%s\n", reason);
   reset_reboot(reason);
@@ -152,10 +169,19 @@ static void wisun_tick(void *arg)
 static void wisun_start(void)
 {
   s_chosen = true;
+  char cause[RESET_REASON_LEN + 32];
+  reset_cause_str(cause, sizeof cause);
+  int8_t stored = tx_power_dbm(features_get_node()->txPwrMain, (int8_t)NODE_TX_POWER_MAIN_MOST);
+  s_tx_power_fallback = tx_power_boot_falls_back(cause, stored, NODE_TX_POWER_MAIN_DEFAULT);
+  s_tx_power_dbm = s_tx_power_fallback ? (int8_t)NODE_TX_POWER_MAIN_DEFAULT : stored;
+  if (s_tx_power_fallback) {
+    core_log(APP_LOG_LEVEL_WARNING, "Transmit power fallback: Wi-SUN at %d dBm this boot\n", (int)s_tx_power_dbm);
+  }
   const net_wisun_config_t cfg = {
     .default_network_name = WISUN_DEFAULT_NAME,
     .network_size = (uint8_t)WISUN_NETWORK_SIZE,
     .nv_key_network_name = NV_KEY_WISUN_NAME,
+    .tx_power_dbm = s_tx_power_dbm,
     .gateway_request_age_ms = gateway_request_age_ms,
   };
   net_wisun_configure(&cfg);
@@ -310,6 +336,13 @@ static void cmd_wisun(int argc, char *argv[])
   print_ipv6("Link-Local:", info.have_link_local, info.link_local);
   print_ipv6("Border Rtr:", info.have_border_router, info.border_router);
   printf("\r\n  Network:    %s", name);
+  int8_t stored = tx_power_dbm(features_get_node()->txPwrMain, (int8_t)NODE_TX_POWER_MAIN_MOST);
+  printf("\r\n  TX Power:   %d dBm", (int)s_tx_power_dbm);
+  if (s_tx_power_fallback) {
+    printf(" (fallback: the default until the next restart, %d dBm stored)", (int)stored);
+  } else if (stored != s_tx_power_dbm) {
+    printf(" (%d dBm stored, applied at the next restart)", (int)stored);
+  }
   if (info.have_network) {
     printf("\r\n  PAN ID:     0x%04x", info.pan_id);
     printf("\r\n  Hop Count:  %d", info.hop_count);
