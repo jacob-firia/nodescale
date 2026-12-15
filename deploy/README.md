@@ -251,9 +251,18 @@ needs the Thread overlay given as well.
 zigbee2mqtt is given the coordinator's device and no other device of the host's, so it cannot
 open the gateway's other radios. Docker looks the device up each time it starts the container:
 with no coordinator at `ZIGBEE_SERIAL_PORT`, every other service starts and zigbee2mqtt does
-not, and its restart policy does not retry. `install.sh --radio zigbee` stops before that,
-saying so. Plug the coordinator in and run `docker compose up -d` again; a USB coordinator
-unplugged while zigbee2mqtt runs needs the same.
+not, and Docker does not try again. So `install.sh --radio zigbee` adds a udev rule,
+`/etc/udev/rules.d/99-nodescale-zigbee.rules`, that names the coordinator (by its kernel name,
+or by its `/dev/serial/by-id/` link when `ZIGBEE_SERIAL_PORT` is one) and, each time it appears,
+runs `nodescale-gateway zigbee-coordinator` through `nodescale-zigbee-coordinator.service`. That
+starts zigbee2mqtt if it is down, and restarts it if the device it holds is no longer the
+coordinator's (a replug under new device numbers). It runs at boot too, after Docker, so a
+coordinator that shows up after Docker started its containers still gets zigbee2mqtt. Name a
+USB coordinator by its `/dev/serial/by-id/` link: replugged while zigbee2mqtt still holds it, it
+comes back under a new kernel name (`ttyACM1` for `ttyACM0`), which only the link follows. The
+hook starts a zigbee2mqtt stopped by hand too, since Docker cannot tell that from one that could
+not start.
+`install.sh --radio zigbee` stops before any of it when no coordinator is there at all.
 
 With no radio device at the configured path, the border routers log `no radio device at <path>;
 idle` and wait, rather than restart in a loop. A gateway with more than one radio can
@@ -271,6 +280,7 @@ nodescale-gateway logs                   # every service's last 200 lines
 nodescale-gateway logs gateway-server -f # one service's, following
 nodescale-gateway setup-code             # a new one-time code to claim the gateway, or recover its owner
 nodescale-gateway setup-code status      # whether it has an owner and a code waits to be used
+nodescale-gateway zigbee-coordinator     # start zigbee2mqtt on its coordinator (udev runs it when the coordinator appears)
 ```
 
 `status` exits 0 when every service is running (and healthy, where it has a healthcheck) and the

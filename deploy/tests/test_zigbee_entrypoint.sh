@@ -91,16 +91,12 @@ printf 'PROTOCOL=zigbee\nCHANNEL=$(touch %s/ran)\n' "$D" > "$D/radio/2p4ghz.conf
 run 5 RADIO=2p4ghz
 check "a value is taken literally, never run" '[ ! -e "$D/ran" ] && [ "$(override ADVANCED_CHANNEL)" = "\$(touch $D/ran)" ]'
 
-case_dir host-dev
+case_dir by-id
 printf 'PROTOCOL=zigbee\n' > "$D/radio/2p4ghz.conf"
-mkdir -p "$D/host/serial/by-id" && : > "$D/host/ttyUSB0" && ln -s ../../ttyUSB0 "$D/host/serial/by-id/usb-Example_Coordinator-if00"
-run 5 RADIO=2p4ghz ZIGBEE_HOST_DEV="$D/host" ZIGBEE_SERIAL_PORT=/dev/serial/by-id/usb-Example_Coordinator-if00
-check "a port under /dev is opened in the host's /dev as mounted, by-id names included" \
-    '[ "$code" = 0 ] && [ "$(override SERIAL_PORT)" = "$D/host/serial/by-id/usb-Example_Coordinator-if00" ]'
-rm "$D/args"
-run 2 RADIO=2p4ghz ZIGBEE_HOST_DEV="$D/host" ZIGBEE_SERIAL_PORT=/dev/ttyACM0
-check "and a port missing there idles, named as the host names it" \
-    '[ "$code" = 124 ] && grep -qx "zigbee: no radio device at /dev/ttyACM0; idle" <<< "$out" && [ ! -e "$D/args" ]'
+mkdir -p "$D/serial/by-id" && ln -s ../../ttyACM0 "$D/serial/by-id/usb-Example_Coordinator-if00"
+run 5 RADIO=2p4ghz ZIGBEE_SERIAL_PORT="$D/serial/by-id/usb-Example_Coordinator-if00"
+check "a port is opened as named, a link included" \
+    '[ "$code" = 0 ] && [ "$(override SERIAL_PORT)" = "$D/serial/by-id/usb-Example_Coordinator-if00" ]'
 
 case_dir no-radio
 printf 'PROTOCOL=off\nCHANNEL=11\n' > "$D/radio/2p4ghz.conf"

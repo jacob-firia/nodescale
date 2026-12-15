@@ -78,9 +78,9 @@ services:
     # resolves ZIGBEE_SERIAL_PORT (a /dev/serial/by-id name works) and gives it that one device
     # as /dev/zigbee-coordinator, allowed by its numbers. No other device of the host's, the
     # gateway's other radios included, is in the container or may be opened. With no coordinator
-    # there, this container does not start (the others do) and its restart policy does not
-    # retry: plug it in and run `docker compose up -d` again. A USB coordinator unplugged while
-    # the container runs needs a restart of it too.
+    # there, this container does not start (the others do) and Docker does not try again; the
+    # udev rule install.sh adds starts it each time the coordinator appears, and restarts it after
+    # a replug (nodescale-gateway zigbee-coordinator).
     devices:
       - ${ZIGBEE_SERIAL_PORT:-/dev/ttyACM0}:/dev/zigbee-coordinator
     entrypoint: ["/usr/local/bin/zigbee-entrypoint.sh"]

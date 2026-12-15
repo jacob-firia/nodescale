@@ -1,0 +1,1 @@
+Zigbee: zigbee2mqtt starts when its coordinator appears, at boot after Docker or after a replug, through a udev rule `install.sh --radio zigbee` adds (`nodescale-gateway zigbee-coordinator`); renaming a device keeps its latest report, a rename to its own name is a no-op, and harmless keys such as `error_code` are no longer dropped from its state.

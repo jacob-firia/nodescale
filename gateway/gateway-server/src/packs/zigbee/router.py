@@ -9,8 +9,9 @@ interview, reconfigure and rename are device work (a rename moves the device's
 MQTT topic, so anything listening on the old one must follow), and permit join
 and remove change the network. Zigbee2MQTT out of reach is 503, a request it
 does not answer in time 504, and one it refuses 502 with its own words. A
-new name that cannot be a topic is 422, and one another device has 409, both
-before Zigbee2MQTT is asked.
+new name that cannot be a topic, or is the device's own address, is 422, and
+one another device has 409, both before Zigbee2MQTT is asked; the name the
+device has already is 200 with nothing sent.
 """
 
 from __future__ import annotations
@@ -232,8 +233,22 @@ def build_router(bridge: ZigbeeBridge) -> APIRouter:
             )
         async with _answering():
             raw = await _find(bridge, ieee)
+            if body.name == raw.get("friendly_name"):
+                return envelope(ZigbeeActionResult(message=f"Already named {body.name}."))
+            if body.name.lower() == str(raw.get("ieee_address", "")).lower():
+                raise ApiError(
+                    status=422,
+                    title="Not a Zigbee Device Name",
+                    detail=(
+                        f"Zigbee2MQTT does not take a device's own address, {body.name}, as its new name: "
+                        "it reads the address as the device already holding that name."
+                    ),
+                    type_uri="urn:problem-type:zigbee-bad-name",
+                )
             for other in await bridge.devices():
-                if body.name in (other.get("friendly_name"), other.get("ieee_address")):
+                if other.get("ieee_address") == raw.get("ieee_address"):
+                    continue
+                if body.name == other.get("friendly_name") or body.name.lower() == str(other.get("ieee_address")).lower():
                     raise ApiError(
                         status=409,
                         title="Zigbee Device Name In Use",
