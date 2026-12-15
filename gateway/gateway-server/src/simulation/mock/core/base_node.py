@@ -1252,6 +1252,8 @@ class MockNode(ABC):  # noqa: B024
         data["coprocAnt"] = self.coproc_ant
         data["txPwrMain"] = self.tx_pwr_main
         data["txPwrCoproc"] = self.tx_pwr_coproc
+        # A mock node never loses the gateway, so it never runs a fallback.
+        data["txPwrFallback"] = 0
         data["commissioned"] = self.commissioned
 
         # Node-level alarms (NODE_ALM_LOWBATT at bit 0 when SoC < 20%)

@@ -118,6 +118,7 @@ property_inventory:
     logSeq: 37
     txPwrMain: 38
     txPwrCoproc: 39
+    txPwrFallback: 40
   pwr:
     vIn: 1
     iIn: 2

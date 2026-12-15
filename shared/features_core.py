@@ -168,6 +168,8 @@ NODE_FEATURE = FeatureSet(
                  "txPwrMain with none written, and in a transmit power fallback, dBm"),
         Constant("NODE_TX_POWER_COPROC_DEFAULT", NODE_TX_POWER_COPROC_DEFAULT,
                  "txPwrCoproc with none written, and in a transmit power fallback, dBm"),
+        Constant("NODE_TX_POWER_FALLBACK_MAIN", 1, "txPwrFallback bit: Wi-SUN runs its fallback"),
+        Constant("NODE_TX_POWER_FALLBACK_COPROC", 2, "txPwrFallback bit: Thread runs its fallback"),
     ],
     properties=[
         # LED control
@@ -371,6 +373,13 @@ NODE_FEATURE = FeatureSet(
         PropDescriptor("txPwrCoproc", 39, PropType.INT32, PropAccess.RW_NV,
                       description="Thread transmit power (the coprocessor's 802.15.4 radio), dBm",
                       init_value=NODE_TX_POWER_COPROC_DEFAULT),
+        # Which radios run a transmit power fallback now, so the gateway sees
+        # one: NODE_TX_POWER_FALLBACK_MAIN (Wi-SUN, this boot) and
+        # NODE_TX_POWER_FALLBACK_COPROC (Thread, until the next restart or a
+        # new setting). 0 on a node with none in force.
+        PropDescriptor("txPwrFallback", 40, PropType.UINT8, PropAccess.READ,
+                      description="Radios running a transmit power fallback (bit 0 Wi-SUN, bit 1 Thread)",
+                      init_value=0),
     ],
 )
 
