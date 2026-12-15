@@ -501,15 +501,21 @@ BLE advertising keeps its own power, which the application sets per advertisemen
 
 A power turned down too far takes a node off the mesh, so the node comes back by itself: the
 **transmit power fallback** (`node/tx_power.h`). With no gateway contact on either clock for
-30 minutes and its mesh link down, a node runs each radio turned below its default at the
-default until its next restart. Thread falls back at once; Wi-SUN, which takes a power only as
+30 minutes, a node runs each radio turned below its default at the default until its next
+restart. Thread falls back at once; Wi-SUN, which takes a power only as
 its network starts, restarts into it with the reset reason `transmit power fallback`, after the
 same per-node offset as the rejoin escalation (up to 30 minutes more) so a site does not restart
 together. A boot after that restart, or after the rejoin escalation's, runs each radio stored
-below its default at the default. A link that is up holds the fallback off: the power reaches a neighbour, so a silent
-gateway is not its doing. NV is never written, `wisun` and `coproc` each say when a fallback is
-in force and what is stored, and the next ordinary restart (`node.rebootTmo`, an update) runs
-the stored settings again.
+below its default at the default. On Wi-SUN a link that is up holds the fallback off: the
+power reaches the border router's mesh, so a silent gateway is not its doing. Thread decides on
+gateway contact alone, on every node (one whose mesh is Wi-SUN included), since its link is up
+too for turned-down nodes that hear only each other in a partition of their own; its fallback is
+live and costs no restart. NV is never written,
+`wisun` and `coproc` each say when a fallback is in force and what is stored, and the next
+ordinary restart (`node.rebootTmo`, an update) runs the stored settings again. On Thread a new
+setting of another value ends the fallback at once (the same value written again changes
+nothing the node can see). `node.txPwrFallback` says which radios run a fallback (bit 0 Wi-SUN,
+bit 1 Thread), so the gateway sees one.
 
 - The network is **core configuration in NV**, set over the CLI: `net use wisun|thread|none`,
   plus `wisun name <name>` and `thread name <name>` (section 12, Thread credentials; until one is stored, `WISUN_DEFAULT_NAME`

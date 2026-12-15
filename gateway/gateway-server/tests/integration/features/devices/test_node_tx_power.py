@@ -1,22 +1,23 @@
 # SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""A node's transmit powers, node.txPwrMain and node.txPwrCoproc, through the gateway API.
+"""A node's transmit powers through the gateway API.
 
-Each is a setting in dBm the node keeps in NV. The gateway takes a write
+node.txPwrMain and node.txPwrCoproc are settings in dBm the node keeps in NV. The gateway takes a write
 inside the range the core spec gives (the node's own bounds: the data
 model's NODE_TX_POWER_LEAST up to each radio's ceiling, which is its default)
 and refuses one outside it, naming the range; on the mock fleet a write
-inside it syncs.
+inside it syncs. node.txPwrFallback is read-only and says which radios run a
+transmit power fallback.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from src.mesh import NODE_SET
+from src.mesh import NODE_SET, PropAccess
 from src.mesh.compiled_specs import compiled_set_hints
 from src.mesh.features_desc import get_registry
 from src.simulation.mock.scenarios.factory import NodeFactory
@@ -165,3 +166,40 @@ async def test_the_fleet_route_refuses_a_power_outside_the_range(demo_harness: E
     )
     assert resp.status_code == 400, resp.json()
     assert "txPwrCoproc: must be between -20 and 10" in resp.json()["detail"]
+
+
+async def _node_reported(harness: E2EHarness, wp: str, prop: str) -> Any:
+    resp = await harness.client.get(f"/api/v1/nodes/{wp}/advanced/values")
+    assert resp.status_code == 200, resp.text
+    return resp.json()["data"]["values"][NODE_SET][prop]["reported"]
+
+
+def test_the_fallback_is_a_read_only_state_with_a_bit_per_radio() -> None:
+    node = get_registry().features[NODE_SET]
+    prop = node.get_prop_by_name("txPwrFallback")
+    assert not prop.access & PropAccess.WRITE
+    assert prop.init_value == 0
+    assert (_constant("NODE_TX_POWER_FALLBACK_MAIN"), _constant("NODE_TX_POWER_FALLBACK_COPROC")) == (1, 2)
+    hints = compiled_set_hints()[NODE_SET]["props"][str(prop.key)]
+    assert hints["kind"] == "state"
+    assert hints["enum"] == {"0": "None", "1": "Wi-SUN", "2": "Thread", "3": "Wi-SUN and Thread"}
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_the_fallback_is_served_and_reads_none_from_a_mock_node(demo_harness: E2EHarness) -> None:
+    wp = demo_harness.node_id_for(NODE)
+    assert await demo_harness.write_property(wp, f"{NODE_SET}.txPwrCoproc", -20) == 200
+    await demo_harness.wait_for_sync(NODE, NODE_SET, "txPwrCoproc", "synced")
+    assert await _node_reported(demo_harness, wp, "txPwrFallback") == 0
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_the_fallback_refuses_a_write(demo_harness: E2EHarness) -> None:
+    wp = demo_harness.node_id_for(NODE)
+    resp = await demo_harness.client.patch(
+        f"/api/v1/nodes/{wp}/advanced/properties/{NODE_SET}/txPwrFallback", json={"value": 0}
+    )
+    assert resp.status_code == 400, resp.json()
+    assert "Property is read-only: txPwrFallback" in str(resp.json()), resp.json()

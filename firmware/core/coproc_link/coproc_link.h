@@ -84,7 +84,9 @@
  *   udp_send   [handle, dst, port, data]  no reply; a failure is counted (tx_failed)
  *   tx_power   [id, dbm]                -> [id, 0, radio_dbm]
  *              Thread's transmit power, dBm, from now on (node.txPwrCoproc):
- *              the radio holds it to what its part delivers, and radio_dbm is
+ *              the coprocessor holds it to COPROC_LINK_TX_POWER_LEAST up to
+ *              its build's default, the radio holds that to what its part
+ *              delivers, and radio_dbm is
  *              what it runs after that (a coprocessor that cannot read it back
  *              replies [id, 0], and the main SoC reads that as applied). The
  *              coprocessor boots on its build's default; the main SoC sends
@@ -178,6 +180,12 @@ extern "C" {
 #define COPROC_LINK_UDP_CLOSE   "udp_close"
 #define COPROC_LINK_UDP_SEND    "udp_send"
 #define COPROC_LINK_TX_POWER    "tx_power"
+/** The least power tx_power takes, dBm: the node's NODE_TX_POWER_LEAST. */
+#define COPROC_LINK_TX_POWER_LEAST (-20)
+/** The coprocessor's default power, dBm, and the most tx_power takes: its
+ *  build's OPENTHREAD_CONFIG_DEFAULT_TRANSMIT_POWER and the node's
+ *  NODE_TX_POWER_COPROC_DEFAULT, each image checking its own at build. */
+#define COPROC_LINK_TX_POWER_DEFAULT 10
 #define COPROC_LINK_LINK        "link"
 #define COPROC_LINK_UDP_RX      "udp_rx"
 /* ble */

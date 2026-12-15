@@ -97,8 +97,8 @@ def build_node_bulk_router(response_model: type[BulkJobResponse] = BulkJobRespon
 
         # Validate values through the same codec coercion path as any HTTP
         # property write, and against the compiled sets' spec ranges as a
-        # single node's write is, so a bad value fails the request — not N
-        # device tasks.
+        # single node's write is, so a bad value fails the whole request
+        # rather than N device tasks.
         validation = validate_and_coerce_properties(request.properties, hints=compiled_set_hints())
         if validation.failed_properties or not validation.valid_properties:
             errors = [
