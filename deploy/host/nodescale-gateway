@@ -34,20 +34,21 @@
 #           status` says whether the gateway has an owner and whether a code waits to be used.
 # zigbee-coordinator
 #           starts zigbee2mqtt now that its coordinator (ZIGBEE_SERIAL_PORT in .env, default
-#           /dev/ttyACM0) is there, or restarts it when the device it holds is no longer that
-#           one (a replug under new device numbers), so it holds the device as it is now. Docker
-#           gives the container the device only as it starts, and does not start it again when
-#           one was missing; so install.sh --radio zigbee adds a udev rule that runs this,
-#           through nodescale-zigbee-coordinator.service, each time the coordinator appears, at
-#           boot included. Nothing to do (no zigbee2mqtt container, no coordinator, or one running
-#           on it already) exits 0. A running zigbee2mqtt whose device it cannot read (an image
-#           with no stat) is left running, and said so. Docker not answering, or refusing the
-#           start, is tried 5 times, 2 s apart (ZIGBEE_START_TRIES, ZIGBEE_START_WAIT_S), since at
-#           boot Docker may still be starting its containers. It starts a zigbee2mqtt stopped by
-#           hand too: Docker keeps no record that tells a container stopped on purpose from one
-#           that could not start. The rule names the port .env gave as install.sh ran; after
-#           ZIGBEE_SERIAL_PORT changes, run install.sh --radio zigbee again, which this and status
-#           warn of until it is.
+#           /dev/ttyACM0) is there, or restarts it when the device it holds is no longer that one (a
+#           replug under new device numbers), so it holds the device as it is now. Docker gives the
+#           container the device only as it starts, and does not start it again when one was
+#           missing; so install.sh --radio zigbee adds a udev rule that runs this, through
+#           nodescale-zigbee-coordinator.service, each time the coordinator appears, at boot
+#           included. Nothing to do (no zigbee2mqtt container, no coordinator, or one running on it
+#           already) exits 0. A running zigbee2mqtt whose device it cannot read (an image with no
+#           stat) is left running, and said so; a paused one is left paused, and one restarting
+#           under its restart policy is left to Docker, each said so. Docker not answering, or
+#           refusing the start, is tried 5 times, 2 s apart (ZIGBEE_START_TRIES,
+#           ZIGBEE_START_WAIT_S), since at boot Docker may still be starting its containers. It
+#           starts a zigbee2mqtt stopped by hand too: Docker keeps no record that tells a container
+#           stopped on purpose from one that could not start. The rule names the port .env gave as
+#           install.sh ran; after ZIGBEE_SERIAL_PORT changes, run install.sh --radio zigbee again,
+#           which this and status warn of until it is.
 #
 # update moves the gateway's services to a release, one service at a time, with no hosted
 # service involved. A release is a manifest: a version and, for each image, a digest. It is
@@ -1566,7 +1567,7 @@ zigbee_rule_check() {
 
 cmd_zigbee_coordinator() {
     [ $# -eq 0 ] || usage
-    local port json held why errf now try tries="${ZIGBEE_START_TRIES:-5}" wait_s="${ZIGBEE_START_WAIT_S:-2}"
+    local port json state held why errf now try tries="${ZIGBEE_START_TRIES:-5}" wait_s="${ZIGBEE_START_WAIT_S:-2}"
     is_uint "$tries" && [ "$tries" -ge 1 ] && is_uint "$wait_s" ||
         { say "ZIGBEE_START_TRIES must be 1 or more and ZIGBEE_START_WAIT_S a whole number"; exit 2; }
     port="$(zigbee_port)"
@@ -1591,7 +1592,18 @@ cmd_zigbee_coordinator() {
             say "no coordinator at $port: $ZIGBEE_CONTAINER left as it is"
             return 0
         fi
-        if [ "$(jq -r '.[0].State.Running' <<< "$json")" = true ]; then
+        state="$(jq -r '.[0].State.Status' <<< "$json")"
+        if [ "$state" = paused ]; then
+            # Someone paused it; docker exec refuses a paused container, so its device is unread.
+            say "$ZIGBEE_CONTAINER is paused: left paused; docker unpause $ZIGBEE_CONTAINER resumes it, and after a replug, docker restart $ZIGBEE_CONTAINER"
+            return 0
+        fi
+        if [ "$state" = restarting ]; then
+            # Its restart policy is starting it again, which gives it the device as it is now.
+            say "$ZIGBEE_CONTAINER is restarting under its restart policy: left to Docker, which gives it the coordinator at $port as it starts"
+            return 0
+        fi
+        if [ "$state" = running ]; then
             # The device numbers the container was given, against the coordinator's now. With
             # none to compare (an image with no stat, a container stopping), a restart would
             # break a healthy zigbee2mqtt at every add event, so it is left running.

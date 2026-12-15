@@ -19,11 +19,12 @@ check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# The stub docker: `container inspect zigbee2mqtt` answers from state (missing, running or
-# stopped), after failing as a daemon that does not answer while down holds a count above 0;
-# `exec ... stat` prints held, the device numbers the container holds, or fails as an image with
-# no stat does while nostat is there; `start` and `restart` are logged, and fail while refuse
-# holds a count above 0, which each refusal lowers.
+# The stub docker: `container inspect zigbee2mqtt` answers from state (missing, running, paused,
+# restarting or stopped), after failing as a daemon that does not answer while down holds a count
+# above 0; `exec ... stat` prints held, the device numbers the container holds, or fails as an
+# image with no stat does while nostat is there, and as Docker does for a paused or restarting
+# container; `start` and `restart` are logged, and fail while refuse holds a count above 0, which
+# each refusal lowers.
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/docker" << 'EOF'
 #!/usr/bin/env bash
@@ -41,10 +42,16 @@ case "$1 ${2:-}" in
         fi
         case "$(cat "$S/state")" in
             missing) echo "Error: No such container: zigbee2mqtt" >&2; exit 1 ;;
-            running) echo '[{"State": {"Running": true}}]' ;;
-            *) echo '[{"State": {"Running": false}}]' ;;
+            running) echo '[{"State": {"Status": "running", "Running": true, "Paused": false, "Restarting": false}}]' ;;
+            paused) echo '[{"State": {"Status": "paused", "Running": true, "Paused": true, "Restarting": false}}]' ;;
+            restarting) echo '[{"State": {"Status": "restarting", "Running": true, "Paused": false, "Restarting": true}}]' ;;
+            *) echo '[{"State": {"Status": "exited", "Running": false, "Paused": false, "Restarting": false}}]' ;;
         esac ;;
     "exec zigbee2mqtt")
+        case "$(cat "$S/state")" in
+            paused) echo "Error response from daemon: container zigbee2mqtt is paused, unpause the container before exec" >&2; exit 1 ;;
+            restarting) echo "Error response from daemon: container zigbee2mqtt is restarting, wait until the container is running" >&2; exit 1 ;;
+        esac
         if [ -f "$S/nostat" ]; then
             echo 'OCI runtime exec failed: exec failed: unable to start container process: exec: "stat": executable file not found in $PATH: unknown' >&2
             exit 126
@@ -150,6 +157,22 @@ run
 check "running, in an image with no stat: left running, said so, no restart" \
     '[ "$code" = 0 ] && [ "$(calls "restart")" = 0 ] && grep -q "cannot read the device zigbee2mqtt holds (OCI runtime exec failed" <<< "$out" &&
      grep -q "left running; after a replug, docker restart zigbee2mqtt" <<< "$out"'
+
+case_dir paused paused
+echo a6:1 > "$D/held"
+run
+check "paused (by hand): left paused, said so, nothing started or restarted" \
+    '[ "$code" = 0 ] && [ "$(calls "start")" = 0 ] && [ "$(calls "restart")" = 0 ] &&
+     grep -q "zigbee2mqtt is paused: left paused; docker unpause zigbee2mqtt resumes it, and after a replug, docker restart zigbee2mqtt" <<< "$out" &&
+     ! grep -q "left running" <<< "$out"'
+
+case_dir restarting restarting
+echo a6:1 > "$D/held"
+run
+check "restarting under its restart policy: left to Docker, said so, nothing started or restarted" \
+    '[ "$code" = 0 ] && [ "$(calls "start")" = 0 ] && [ "$(calls "restart")" = 0 ] &&
+     grep -q "zigbee2mqtt is restarting under its restart policy: left to Docker, which gives it the coordinator at $D/ttyACM0 as it starts" <<< "$out" &&
+     ! grep -q "left running" <<< "$out"'
 
 # The udev rule install.sh wrote, against ZIGBEE_SERIAL_PORT now: a port under /dev with no
 # device there, so the run itself does nothing.

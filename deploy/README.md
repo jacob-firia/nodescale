@@ -266,7 +266,9 @@ names the port `.env` gave as `install.sh` ran, and nothing rewrites it later: a
 status`, and the hook in the journal, warn that the rule names another port. The hook starts a
 zigbee2mqtt stopped by hand too, since Docker cannot tell that from one that could not start. It
 reads the device zigbee2mqtt holds with the image's `stat`; when it cannot, it leaves a running
-zigbee2mqtt running and says so in the journal, rather than restart it at every event.
+zigbee2mqtt running and says so in the journal, rather than restart it at every event. A paused
+zigbee2mqtt it leaves paused, and one restarting under its restart policy it leaves to Docker,
+which gives it the device as it starts; the journal says which.
 `install.sh --radio zigbee` stops before any of it when no coordinator is there at all.
 
 With no radio device at the configured path, the border routers log `no radio device at <path>;
