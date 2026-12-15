@@ -29,7 +29,7 @@
 # - VM: the MicroPython VM and what the core runs it with (the application
 #   supervisor and area, bundles, the port, `sys`, the VM's own sources);
 # - debug builds at -Os for what is not stepped through (QCBOR, the portable
-#   OTA modules, the shared core's and the node's own C but the port and network glue, the generated
+#   OTA modules, the shared core's and the node's own C but the port glue, the generated
 #   data model, the generated project's output, the SDK, MicroPython),
 #   so the debug image fits (TheoryOfOps.md 6.1);
 # - the checkout's path mapped out of assert() strings.
@@ -285,15 +285,16 @@ macro(nodescale_core _nc_target)
     # stepped through on the host, under its test in core/tests), the
     # generated project sources and data model, the shared core's own C (the
     # data model, the gateway protocol, the coprocessor link and its RPC), and
-    # the node's own C but its port and network glue (port_core.c, net_core.c). The VM's bridge, the
-    # network and the runtime stay at -Og, where a debugger is most wanted; to
+    # the node's own C but its port glue (port_core.c). The VM's bridge, each
+    # mesh's node code (ports/<mesh>/node) and the runtime stay at -Og, where a
+    # debugger is most wanted; to
     # step through one of the others, drop it from this list locally.
     sisdk_sources(_nc_slc_sdk_src slc)
     file(GLOB _nc_qcbor_src ${_fw}/core/cbor/src/*.c)
     file(GLOB _nc_core_ota_src ${_fw}/core/ota/*.c)
     file(GLOB _nc_autogen_src ${CMAKE_CURRENT_LIST_DIR}/../autogen/*.c)
     file(GLOB _nc_node_os_src ${_node}/*.c ${_fw}/core/*.c ${_fw}/core/coproc_link/*.c ${_fw}/core/uart_rpc/*.c)
-    list(REMOVE_ITEM _nc_node_os_src ${_node}/port_core.c ${_node}/net_core.c)
+    list(REMOVE_ITEM _nc_node_os_src ${_node}/port_core.c)
     set_property(SOURCE ${_nc_slc_sdk_src} ${_nc_sdk_extra} ${_nc_qcbor_src} ${_nc_core_ota_src}
         ${_nc_autogen_src} ${_dm_gen}/features.c ${_nc_node_os_src}
         APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:debug>:-Os>")
