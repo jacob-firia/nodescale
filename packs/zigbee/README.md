@@ -61,7 +61,9 @@ built.
 A device's battery, link quality and last seen are its latest report since the gateway server
 started: after a restart, a sleeping sensor shows none until it next reports.
 
-The cache holds only the devices Zigbee2MQTT lists. Each new `bridge/devices` drops every name it
+The cache holds only the devices Zigbee2MQTT lists. Each new `bridge/devices` carries a renamed
+device's messages to its new name, matched by IEEE address (Zigbee2MQTT publishes the list before
+it answers a rename, and a rename made elsewhere arrives the same way), and drops every name it
 does not give (a removed device, one that left, a topic that is no device), a device's messages go
 as soon as its removal is answered, so a new device given its name starts with none, and between
 two lists at most 1,024 names are kept, names the list does not give going first.
@@ -76,7 +78,9 @@ exposes, the coordinator's firmware details, request answers) has every key that
 removed at any depth, for every role, owners included (`scrub`). A key names a secret when one of
 its words (snake_case, kebab-case or camelCase, singular or plural) is `key`, `password`,
 `passwd`, `passphrase`, `secret`, `token`, `credential` or `rfid`, or ends in `code` or `pin`: a
-pattern, not a list, since each Zigbee2MQTT converter names its codes its own way. The tests check every route's answer, for each role, for
+pattern, not a list, since each Zigbee2MQTT converter names its codes its own way. A `code` right
+after a word that names what a device reports about itself (`error_code`, `fault_code`,
+`status_code`, `country_code`, `date_code` and the like) passes. The tests check every route's answer, for each role, for
 the key and for a lock's PINs.
 
 ## API
@@ -113,7 +117,8 @@ A device's name is its MQTT topic under the base topic, so a rename is refused w
 `/set`, `/availability` or an endpoint number), `+` or `#`
 (MQTT's wildcards), a control character or a Unicode noncharacter (as Zigbee2MQTT refuses), or a
 leading or trailing space, or is `bridge`. A name another device already has, or another
-device's IEEE address, is 409 (`urn:problem-type:zigbee-name-in-use`).
+device's IEEE address, is 409 (`urn:problem-type:zigbee-name-in-use`); the device's own address is
+422 too, since Zigbee2MQTT refuses it, and the name it has already is 200 with nothing sent.
 
 ## Running Zigbee2MQTT
 
@@ -133,7 +138,7 @@ Zigbee2MQTT:
 
 | Variable | Default | What it is |
 |---|---|---|
-| `ZIGBEE_SERIAL_PORT` | `/dev/ttyACM0` | The coordinator's serial device; a `/dev/serial/by-id/` name works too. It is the only device of the host's the container is given, and it must be there whenever the container starts |
+| `ZIGBEE_SERIAL_PORT` | `/dev/ttyACM0` | The coordinator's serial device; a `/dev/serial/by-id/` name works too. It is the only device of the host's the container is given, and it must be there whenever the container starts: a udev rule `install.sh` adds starts zigbee2mqtt each time it appears (the deploy README, "Zigbee"). The rule names the port as `install.sh` ran: after changing this, run `install.sh --radio zigbee` again, which `nodescale-gateway status` warns of until then |
 | `ZIGBEE_MQTT_PASSWORD`, `ZIGBEE_MQTT_GATEWAY_PASSWORD` | none | The broker's passwords for Zigbee2MQTT and for gateway-server; without both the broker idles. `install.sh --radio zigbee` sets random ones |
 | `ZIGBEE_ADAPTER` | `ember` | Zigbee2MQTT's adapter type for the coordinator: `ember`, `zstack`, `deconz`, `zigate` or `zboss` |
 | `ZIGBEE_BAUD` | `115200` | The serial port's baud rate |
@@ -159,4 +164,5 @@ linked or copied into NodeScale ([`THIRD-PARTY.md`](../../THIRD-PARTY.md)).
 (cd packs/zigbee/web && pnpm typecheck && pnpm lint && pnpm test)
 bash deploy/tests/test_zigbee_entrypoint.sh
 bash deploy/tests/test_mosquitto_entrypoint.sh
+bash deploy/tests/test_zigbee_coordinator.sh
 ```

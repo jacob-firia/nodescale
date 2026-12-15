@@ -43,7 +43,7 @@ def test_scrub_drops_every_secret_at_any_depth() -> None:
     "key",
     ["pin_code", "pinCode", "PIN", "pincode", "action_code", "usercode", "install_code", "network_key", "apiToken",
      "password", "mqtt_passwd", "client-secret", "pins", "user_pins", "codes", "passwords", "keys", "credentials",
-     "action_rfid"],
+     "action_rfid", "code", "user_code", "error_pin", "error_code_pin", "alarm_code", "response_code"],
 )
 def test_a_key_that_names_a_code_or_a_secret_is_secret(key: str) -> None:
     assert is_secret_key(key)
@@ -51,7 +51,8 @@ def test_a_key_that_names_a_code_or_a_secret_is_secret(key: str) -> None:
 
 @pytest.mark.parametrize(
     "key",
-    ["battery", "linkquality", "keypad_lockout", "action", "action_user", "users", "status", "lock_state", "1", "devices"],
+    ["battery", "linkquality", "keypad_lockout", "action", "action_user", "users", "status", "lock_state", "1", "devices",
+     "error_code", "fault_code", "countryCode", "date_code", "status_codes", "manufacturer_code"],
 )
 def test_an_ordinary_key_is_not_secret(key: str) -> None:
     assert not is_secret_key(key)
@@ -287,4 +288,58 @@ async def test_the_cache_is_bounded_and_stray_names_go_before_listed_ones(monkey
     cached = [f"stray_{n}" for n in range(50) if bridge.device_state(f"stray_{n}") is not None]
     assert cached == [f"stray_{n}" for n in range(43, 50)]  # the newest 7, and motion_hall: 8 names
     assert bridge.device_state("motion_hall") == {"battery": 87}
+    await bridge.close()
+
+
+async def test_a_rename_whose_device_list_comes_before_its_answer_keeps_the_report() -> None:
+    """Zigbee2MQTT publishes the renamed device list, then answers the rename: the report follows it."""
+    broker = FakeBroker()
+    broker.silent.add("device/rename")
+    bridge = _bridge(broker, request_timeout_s=5)
+    await bridge.devices()
+    broker.send("zigbee2mqtt/motion_hall", {"battery": 64})
+    await asyncio.sleep(0)
+    heard = bridge.heard_at("motion_hall")
+    pending = asyncio.create_task(bridge.request("device/rename", {"from": "motion_hall", "to": "motion_porch"}))
+    while not broker.requests:
+        await asyncio.sleep(0)
+    broker.send("zigbee2mqtt/bridge/devices", [COORDINATOR, {**SENSOR, "friendly_name": "motion_porch"}])
+    txn = broker.requests[0][1]["transaction"]
+    broker.send("zigbee2mqtt/bridge/response/device/rename", {"status": "ok", "data": {}, "transaction": txn})
+    await pending
+    assert bridge.device_state("motion_porch") == {"battery": 64}
+    assert bridge.heard_at("motion_porch") == heard
+    assert bridge.availability("motion_porch") == "online"
+    assert bridge.device_state("motion_hall") is None
+    await bridge.close()
+
+
+async def test_a_rename_made_outside_the_gateway_keeps_the_report() -> None:
+    broker = FakeBroker()
+    bridge = _bridge(broker)
+    await bridge.devices()
+    broker.send("zigbee2mqtt/motion_hall", {"battery": 64})
+    broker.send("zigbee2mqtt/bridge/devices", [COORDINATOR, {**SENSOR, "friendly_name": "hall_sensor"}])
+    await asyncio.sleep(0)
+    assert bridge.device_state("hall_sensor") == {"battery": 64}
+    assert bridge.device_state("motion_hall") is None
+    await bridge.close()
+
+
+async def test_names_that_chain_between_two_lists_keep_their_own_reports() -> None:
+    """While the gateway missed a list, the sensor went motion_hall to door and the door went door to porch."""
+    broker = FakeBroker()
+    door = {**SENSOR, "ieee_address": "0x0011223344556603", "friendly_name": "door"}
+    broker.retained["zigbee2mqtt/bridge/devices"] = [COORDINATOR, SENSOR, door]
+    bridge = _bridge(broker)
+    await bridge.devices()
+    broker.send("zigbee2mqtt/motion_hall", {"battery": 11})
+    broker.send("zigbee2mqtt/door", {"battery": 22})
+    broker.send(
+        "zigbee2mqtt/bridge/devices",
+        [COORDINATOR, {**SENSOR, "friendly_name": "door"}, {**door, "friendly_name": "porch"}],
+    )
+    await asyncio.sleep(0)
+    assert bridge.device_state("door") == {"battery": 11}
+    assert bridge.device_state("porch") == {"battery": 22}
     await bridge.close()

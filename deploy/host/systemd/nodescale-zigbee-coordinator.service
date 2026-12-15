@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Starts zigbee2mqtt when its Zigbee coordinator appears (nodescale-gateway zigbee-coordinator).
+# install.sh --radio zigbee installs it with the udev rule that wants it, 99-nodescale-zigbee.rules,
+# which names the coordinator's device. Docker gives the container the device only as it starts,
+# so a coordinator that appears after Docker started its containers at boot, or comes back from a
+# replug, would otherwise leave zigbee2mqtt down.
+[Unit]
+Description=Start zigbee2mqtt on its Zigbee coordinator
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/nodescale-gateway zigbee-coordinator

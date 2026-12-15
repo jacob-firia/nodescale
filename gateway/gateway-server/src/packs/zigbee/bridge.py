@@ -31,7 +31,8 @@ whatever is passed through, at any depth and for every role, and the network
 read is built field by field.
 
 The cache of device messages holds only devices Zigbee2MQTT lists: each new
-``bridge/devices`` drops every other name, a removed device's messages go when
+``bridge/devices`` carries a renamed device's messages to its new name (by its
+IEEE address) and drops every other name, a removed device's messages go when
 its removal is answered, and at most ``MAX_CACHED_NAMES`` names are kept
 between lists, so messages under names that are no device cannot grow it.
 """
@@ -76,6 +77,14 @@ SECRET_WORDS = frozenset({"key", "password", "passwd", "passphrase", "secret", "
 #: typed on a device, whatever the converter calls it (``pin_code``, ``action_code``, ``pinCode``,
 #: ``usercode``, ``pins``).
 SECRET_ENDINGS = ("code", "pin")
+#: Words that, just before ``code``, name a code that is no secret: what a device reports about
+#: itself (``error_code``, ``fault_code``, ``status_code``, ``country_code``, ``date_code``). Never
+#: a word a code to act with could carry (``alarm_code`` is a keypad's PIN, ``response_code`` a
+#: challenge's answer).
+HARMLESS_CODE_KINDS = frozenset(
+    {"error", "fault", "status", "result", "reason", "return", "country", "region", "language", "locale", "date",
+     "manufacturer", "product", "model", "firmware", "hardware", "software"}
+)
 #: The words of a key: snake_case, kebab-case and camelCase alike.
 _KEY_WORDS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
 #: The most device names whose messages the cache holds between two device lists.
@@ -100,14 +109,20 @@ def is_secret_key(key: Any) -> bool:
     """Whether a key names a secret: one of its words is in ``SECRET_WORDS`` or ends in one of ``SECRET_ENDINGS``.
 
     The test is by pattern, not by a list of names, because each Zigbee2MQTT
-    converter names its codes its own way. A harmless key that matches (a
-    firmware ``date_code``) is dropped too: no route reads one.
+    converter names its codes its own way. A ``code`` right after a word in
+    ``HARMLESS_CODE_KINDS`` is what a device reports about itself and passes;
+    any other harmless key that matches is dropped too, the safe way to err.
     """
     if not isinstance(key, str):
         return False
     words = [w.lower() for w in _KEY_WORDS.findall(key)]
-    words += [w[:-1] for w in words if w.endswith("s")]
-    return any(w in SECRET_WORDS or w.endswith(SECRET_ENDINGS) for w in words)
+    for i, word in enumerate(words):
+        stem = word[:-1] if word.endswith("s") else word
+        if stem == "code" and i > 0 and words[i - 1] in HARMLESS_CODE_KINDS:
+            continue
+        if any(w in SECRET_WORDS or w.endswith(SECRET_ENDINGS) for w in {word, stem}):
+            return True
+    return False
 
 
 def scrub(value: Any) -> Any:
@@ -285,7 +300,13 @@ class ZigbeeBridge:
             raise ZigbeeUnavailableError("Zigbee2MQTT is offline: it is not running, or the radio does not run Zigbee.")
 
     def _move_state(self, old: Any, new: Any) -> None:
-        """Carry a renamed device's cached state to its new name."""
+        """Carry a renamed device's cached state to its new name.
+
+        Zigbee2MQTT publishes the new device list before it answers the
+        rename, so the list (by IEEE address) usually moves it first, and a
+        rename made outside the gateway moves it the same way; the answer
+        moves whatever is left.
+        """
         if not isinstance(old, str) or not isinstance(new, str):
             return
         for cache in self._caches():
@@ -309,6 +330,23 @@ class ZigbeeBridge:
         """Drop everything cached under ``name``."""
         for cache in self._caches():
             cache.pop(name, None)
+
+    def _rename_all(self, moves: dict[str, str]) -> None:
+        """Carry each old name's cached messages to its new name, all at once, so names that swap or chain
+        (a to b while b goes to c) never take each other's."""
+        for cache in self._caches():
+            taken = {old: cache.pop(old) for old in moves if old in cache}
+            for old, value in taken.items():
+                cache[moves[old]] = value
+
+    def _names_by_address(self) -> dict[str, str]:
+        """Each listed device's name, by its IEEE address."""
+        names: dict[str, str] = {}
+        for raw in self._devices or []:
+            address, name = raw.get("ieee_address"), raw.get("friendly_name") or raw.get("ieee_address")
+            if isinstance(address, str) and isinstance(name, str):
+                names[address] = name
+        return names
 
     def _listed(self) -> set[str]:
         """The names the latest device list gives, by friendly name and, for an unnamed device, IEEE address."""
@@ -442,7 +480,11 @@ class ZigbeeBridge:
         if what == "devices":
             value = _decode(payload)
             if isinstance(value, list):
+                before = self._names_by_address()
                 self._devices = [d for d in value if isinstance(d, dict)]
+                self._rename_all(
+                    {before[a]: name for a, name in self._names_by_address().items() if before.get(a, name) != name}
+                )
                 self._prune()
                 self._devices_seen.set()
         elif what == "info":
