@@ -6,7 +6,7 @@
 #
 #     bash deploy/tests/test_install.sh
 #
-# The commands it would run (apt-get, dpkg, docker, systemctl, curl, gpg, ip) are the stubs
+# The commands it would run (apt-get, dpkg, docker, systemctl, udevadm, curl, gpg, ip) are the stubs
 # in tests/install-stubs/, which log each call; the host's files are written under the folder.
 # Covers the supported hosts (read from host/supported-hosts.txt), the refusals, each host step
 # on a first run, the apt keys' pinned fingerprints, the gateway's files, command and stack, the
@@ -344,6 +344,14 @@ check "a radio file: the 2.4 GHz radio runs Zigbee on channel 25" \
   '[ "$(cat "$H/root$G/radio/2p4ghz.conf")" = "$(printf "PROTOCOL=zigbee\nCHANNEL=25")" ] && grep -q "the 2.4 GHz radio runs zigbee" <<< "$out"'
 check "the seed leaves the network key and PAN IDs for Zigbee2MQTT to generate" \
   '[ "$(grep -cE "^  (network_key|pan_id|ext_pan_id): GENERATE$" "$Z/configuration.yaml")" = 3 ]'
+RULE="$H/root/etc/udev/rules.d/99-nodescale-zigbee.rules"
+check "a udev rule starts zigbee2mqtt each time the coordinator appears, by its kernel name" \
+  'grep -qx "ACTION==\"add\", SUBSYSTEM==\"tty\", KERNEL==\"ttyACM0\", TAG+=\"systemd\", ENV{SYSTEMD_WANTS}+=\"nodescale-zigbee-coordinator.service\"" "$RULE" &&
+   [ "$(file_mode "$RULE")" = 644 ] && [ "$(calls "^udevadm control --reload")" = 1 ]'
+check "and the unit it wants, which runs nodescale-gateway zigbee-coordinator after Docker" \
+  'cmp -s "$H/root/etc/systemd/system/nodescale-zigbee-coordinator.service" "$DEPLOY/host/systemd/nodescale-zigbee-coordinator.service" &&
+   grep -qx "ExecStart=/usr/local/bin/nodescale-gateway zigbee-coordinator" "$DEPLOY/host/systemd/nodescale-zigbee-coordinator.service" &&
+   grep -qx "After=docker.service" "$DEPLOY/host/systemd/nodescale-zigbee-coordinator.service"'
 run --radio zigbee
 check "and again: no change, the same passwords" \
   '[ "$code" = 0 ] && grep -q "no change" <<< "$out" && grep -qx "ZIGBEE_MQTT_PASSWORD=$zpw" "$H/root$G/.env" &&
@@ -352,14 +360,29 @@ printf 'PROTOCOL=thread\n' > "$H/root$G/radio/2p4ghz.conf"
 run --radio zigbee
 check "a radio file already there is kept" '[ "$code" = 0 ] && grep -qx PROTOCOL=thread "$H/root$G/radio/2p4ghz.conf"'
 radio_images; run --radio thread
-check "from zigbee to thread: the thread overlay in its place" \
-  '[ "$code" = 0 ] && grep -qx "COMPOSE_FILE=compose.yml:openthread/compose.thread.yml" "$H/root$G/.env" && grep -qx BORDER_ROUTER=openthread "$H/root$G/.env"'
+check "from zigbee to thread: the thread overlay in its place, the coordinator's rule gone" \
+  '[ "$code" = 0 ] && grep -qx "COMPOSE_FILE=compose.yml:openthread/compose.thread.yml" "$H/root$G/.env" && grep -qx BORDER_ROUTER=openthread "$H/root$G/.env" &&
+   [ ! -e "$RULE" ]'
 run --radio zigbee; run --radio wisun
 check "from zigbee to wisun: the zigbee overlay dropped, the radio profile on" \
   '[ "$code" = 0 ] && grep -qx COMPOSE_FILE= "$H/root$G/.env" && grep -qx COMPOSE_PROFILES=radio "$H/root$G/.env" && grep -qx BORDER_ROUTER=wsbrd "$H/root$G/.env"'
 run --radio zigbee
 check "from wisun to zigbee: the radio profile off, wsbrd no longer the border router" \
   '[ "$code" = 0 ] && grep -qx COMPOSE_PROFILES= "$H/root$G/.env" && grep -qx BORDER_ROUTER= "$H/root$G/.env"'
+
+host zigbee-by-id debian 13 arm64
+mkdir -p "$H/root/dev/serial/by-id" && : > "$H/root/dev/ttyUSB0" && ln -s ../../ttyUSB0 "$H/root/dev/serial/by-id/usb-Example_Coordinator_01-if00-port0"
+run --radio zigbee
+printf 'ZIGBEE_SERIAL_PORT=/dev/serial/by-id/usb-Example_Coordinator_01-if00-port0\n' >> "$H/root$G/.env"
+sed -i.bak '/^ZIGBEE_SERIAL_PORT=$/d' "$H/root$G/.env" && rm -f "$H/root$G/.env.bak"
+run --radio zigbee
+check "a coordinator named by its by-id link: the rule matches that link" \
+  '[ "$code" = 0 ] && grep -q "SYMLINK==\"serial/by-id/usb-Example_Coordinator_01-if00-port0\"" "$H/root/etc/udev/rules.d/99-nodescale-zigbee.rules"'
+sed -i.bak 's|^ZIGBEE_SERIAL_PORT=.*|ZIGBEE_SERIAL_PORT=/dev/tty*|' "$H/root$G/.env" && rm -f "$H/root$G/.env.bak"
+: > "$H/root/dev/tty*"
+run --radio zigbee
+check "a port the rule could not hold as it is: exit 1, saying so" \
+  '[ "$code" = 1 ] && grep -q "ZIGBEE_SERIAL_PORT=/dev/tty\*: a path under /dev" <<< "$out"'
 
 host no-br debian 13 arm64; run --radio wisun
 check "--radio with no border router image: exit 1, saying how to build one" '[ "$code" = 1 ] && grep -q "build-images.sh --border-routers" <<< "$out"'

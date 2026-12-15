@@ -425,8 +425,32 @@ async def test_a_name_with_spaces_and_letters_beyond_ascii_is_sent() -> None:
     assert [body["to"] for name, body in broker.requests if name == "device/rename"] == ["Küche Bewegung 2"]
 
 
-@pytest.mark.parametrize("taken", ["motion_hall", "Coordinator", "0x0011223344556601"])
-async def test_a_name_a_device_already_has_is_409_and_never_sent(taken: str) -> None:
+async def test_a_devices_own_name_is_200_and_never_sent() -> None:
+    broker = FakeBroker()
+    bridge = _bridge(broker)
+    async with _client(_app(bridge)) as client:
+        response = await client.post(f"/api/v1/zigbee/devices/{IEEE}/rename", json={"name": "motion_hall"})
+    await bridge.close()
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["message"] == "Already named motion_hall."
+    assert broker.requests == []
+
+
+@pytest.mark.parametrize("own", [IEEE, IEEE.upper().replace("0X", "0x")])
+async def test_a_devices_own_address_is_422_and_never_sent(own: str) -> None:
+    """Zigbee2MQTT looks a new name up as a device and finds the device itself, so it refuses."""
+    broker = FakeBroker()
+    bridge = _bridge(broker)
+    async with _client(_app(bridge)) as client:
+        response = await client.post(f"/api/v1/zigbee/devices/{IEEE}/rename", json={"name": own})
+    await bridge.close()
+    assert response.status_code == 422, response.text
+    assert "own address" in response.json()["detail"]
+    assert broker.requests == []
+
+
+@pytest.mark.parametrize("taken", ["Coordinator", "0x0011223344556601", "0X0011223344556601"])
+async def test_a_name_another_device_already_has_is_409_and_never_sent(taken: str) -> None:
     broker = FakeBroker()
     bridge = _bridge(broker)
     async with _client(_app(bridge)) as client:

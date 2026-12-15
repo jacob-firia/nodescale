@@ -538,10 +538,35 @@ host_name() {
 }
 env_get() { sed -n "s/^$1=//p" "$R$DIR/.env" | head -n 1; }
 
+# The udev rule that starts zigbee2mqtt when its coordinator appears, and the unit it wants.
+ZIGBEE_RULE=/etc/udev/rules.d/99-nodescale-zigbee.rules
+ZIGBEE_UNIT=nodescale-zigbee-coordinator.service
+
+# zigbee_udev_rule <port>: the rule for the coordinator at <port>, a path under /dev: by its
+# kernel name, or by its link (a /dev/serial/by-id/ name) when <port> is a link udev makes.
+# Fails on a path the rule could not hold as it is.
+zigbee_udev_rule() {
+  local name="${1#/dev/}" match
+  case "$1" in /dev/?*) ;; *) return 1 ;; esac
+  [[ "$name" =~ ^[A-Za-z0-9._:+-]+(/[A-Za-z0-9._:+-]+)*$ ]] || return 1
+  if [ -L "$R$1" ]; then match="SYMLINK==\"$name\""; else match="KERNEL==\"$name\""; fi
+  printf '# The Zigbee coordinator, ZIGBEE_SERIAL_PORT=%s: each time it appears, at boot too,\n' "$1"
+  printf '# start zigbee2mqtt on it (nodescale-gateway zigbee-coordinator). Written by install.sh.\n'
+  printf 'ACTION=="add", SUBSYSTEM=="tty", %s, TAG+="systemd", ENV{SYSTEMD_WANTS}+="%s"\n' "$match" "$ZIGBEE_UNIT"
+}
+
+# zigbee_rule_off: the radio no longer runs Zigbee, so its coordinator's rule goes.
+zigbee_rule_off() {
+  [ -f "$R$ZIGBEE_RULE" ] || return 0
+  rm -f "$R$ZIGBEE_RULE" || fail "remove $ZIGBEE_RULE"
+  udevadm control --reload || fail "udevadm control --reload"
+  changed "$ZIGBEE_RULE removed"
+}
+
 step_radio() {
   [ -n "$RADIO" ] || return 0
   say "the radio: $RADIO"
-  local name f port
+  local name f port rule
   case "$RADIO" in
     wisun)
       put_file "$DIR/wsbrd/entrypoint.sh" 755 < "$HERE/wsbrd/entrypoint.sh" || ok "$DIR/wsbrd/entrypoint.sh"
@@ -561,6 +586,7 @@ step_radio() {
       env_set COMPOSE_PROFILES radio || ok "COMPOSE_PROFILES=radio"
       env_set BORDER_ROUTER wsbrd || ok "BORDER_ROUTER=wsbrd"
       case "$(env_get COMPOSE_FILE)" in "$THREAD_FILE" | "$ZIGBEE_FILE") env_set COMPOSE_FILE "" ;; esac
+      zigbee_rule_off
       say "  the Wi-SUN network is $name (network_name in $DIR/wsbrd/config/wsbrd.conf): the nodes need the same name"
       ;;
     thread)
@@ -568,6 +594,7 @@ step_radio() {
       put_file "$DIR/openthread/compose.thread.yml" 644 < "$HERE/openthread/compose.thread.yml" || ok "$DIR/openthread/compose.thread.yml"
       for f in entrypoint.sh rcp-reset.sh; do put_file "$DIR/openthread/$f" 755 < "$HERE/openthread/$f" || ok "$DIR/openthread/$f"; done
       env_set COMPOSE_FILE "$THREAD_FILE" || ok "COMPOSE_FILE=$THREAD_FILE"
+      zigbee_rule_off
       env_set BORDER_ROUTER openthread || ok "BORDER_ROUTER=openthread"
       [ "$(env_get COMPOSE_PROFILES)" != radio ] || env_set COMPOSE_PROFILES ""
       # A name of at most 16 characters, and a key of this gateway's own: with none, the border
@@ -599,6 +626,21 @@ step_radio() {
       port="$(env_get ZIGBEE_SERIAL_PORT)"
       port="${port:-/dev/ttyACM0}"
       [ -e "$R$port" ] || fail "no Zigbee coordinator at $port: plug it in, or set ZIGBEE_SERIAL_PORT in $DIR/.env to where it is, and run install.sh again"
+      # Docker does not start it again when the device was missing as it started (a
+      # coordinator that appears late at boot, or a replug), so udev starts it each time the
+      # coordinator appears.
+      rule="$(zigbee_udev_rule "$port")" ||
+        fail "ZIGBEE_SERIAL_PORT=$port: a path under /dev of letters, digits and . _ : + - is needed"
+      if put_file "/etc/systemd/system/$ZIGBEE_UNIT" 644 < "$HERE/host/systemd/$ZIGBEE_UNIT"; then
+        systemctl daemon-reload || fail "systemctl daemon-reload"
+      else
+        ok "$ZIGBEE_UNIT"
+      fi
+      if printf '%s\n' "$rule" | put_file "$ZIGBEE_RULE" 644; then
+        udevadm control --reload || fail "udevadm control --reload"
+      else
+        ok "$ZIGBEE_RULE"
+      fi
       env_set COMPOSE_FILE "$ZIGBEE_FILE" || ok "COMPOSE_FILE=$ZIGBEE_FILE"
       # The radio file names the protocol; gateway-server reads it, and runs no mesh for Zigbee.
       [ -z "$(env_get BORDER_ROUTER)" ] || env_set BORDER_ROUTER ""

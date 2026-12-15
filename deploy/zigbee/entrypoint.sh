@@ -23,13 +23,12 @@
 #   TX_POWER  Transmit power in dBm.
 #
 # Settings (environment, all optional):
-#   ZIGBEE_SERIAL_PORT  The coordinator's serial device, as the host names it.
-#                       Default /dev/ttyACM0. When it does not exist, the
-#                       container logs "no radio device at <path>; idle" and
-#                       waits, rather than restart in a loop.
-#   ZIGBEE_HOST_DEV     Where the host's /dev is mounted (compose.zigbee.yml:
-#                       /host/dev). A port under /dev is opened there. Unset,
-#                       the port is opened as named.
+#   ZIGBEE_SERIAL_PORT  The coordinator's serial device. Default /dev/ttyACM0;
+#                       compose.zigbee.yml gives the container the host's
+#                       coordinator as /dev/zigbee-coordinator and names that.
+#                       When it does not exist, the container logs "no radio
+#                       device at <path>; idle" and waits, rather than restart
+#                       in a loop.
 #   ZIGBEE_ADAPTER      Zigbee2MQTT's adapter type for the coordinator: ember
 #                       (the default), zstack, deconz, zigate or zboss.
 #   ZIGBEE_BAUD         The serial port's baud rate. Default 115200.
@@ -47,11 +46,7 @@ set -eu
 RADIO_DIR="${RADIO_DIR:-/radio}"
 DATA="${ZIGBEE2MQTT_DATA:-/app/data}"
 SEED="${ZIGBEE_SEED_CONFIG:-/usr/local/share/zigbee/configuration.yaml}"
-NAMED="${ZIGBEE_SERIAL_PORT:-/dev/ttyACM0}"
-PORT="$NAMED"
-case "$PORT" in
-    /dev/*) PORT="${ZIGBEE_HOST_DEV:-/dev}${PORT#/dev}" ;;
-esac
+PORT="${ZIGBEE_SERIAL_PORT:-/dev/ttyACM0}"
 
 # radio_value <key>: the key's value in the radio's file, or nothing.
 radio_value() {
@@ -83,7 +78,7 @@ if [ -n "${RADIO:-}" ]; then
     protocol="${protocol:-off}"
     [ "$protocol" = zigbee ] || idle "radio $RADIO runs '$protocol', not zigbee"
 fi
-[ -e "$PORT" ] || idle "no radio device at $NAMED"
+[ -e "$PORT" ] || idle "no radio device at $PORT"
 
 if [ ! -f "$DATA/configuration.yaml" ]; then
     cp "$SEED" "$DATA/configuration.yaml"
@@ -104,6 +99,6 @@ if [ -n "$tx_power" ]; then
     export ZIGBEE2MQTT_CONFIG_ADVANCED_TRANSMIT_POWER="$tx_power"
 fi
 
-coordinator="$ZIGBEE2MQTT_CONFIG_SERIAL_ADAPTER coordinator at $NAMED"
+coordinator="$ZIGBEE2MQTT_CONFIG_SERIAL_ADAPTER coordinator at $PORT"
 echo "zigbee: ${RADIO:+radio $RADIO runs zigbee, }$coordinator${channel:+, channel $channel}"
 exec "${ZIGBEE2MQTT_ENTRYPOINT:-docker-entrypoint.sh}" /sbin/tini -- node index.js
