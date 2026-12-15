@@ -4204,6 +4204,38 @@
               "syncStatus": null,
               "undoValue": null
             },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 10,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 20,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
             "uptime": "__TS__",
             "utcSync": {
               "autoCaptured": false,
@@ -5634,6 +5666,38 @@
               "syncStatus": null,
               "undoValue": null
             },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 10,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 20,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
             "uptime": "__TS__",
             "utcSync": {
               "autoCaptured": false,
@@ -7062,6 +7126,38 @@
               "sentAt": null,
               "stuck": false,
               "syncStatus": null,
+              "undoValue": null
+            },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 10,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 20,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
               "undoValue": null
             },
             "uptime": "__TS__",
@@ -11296,6 +11392,38 @@
               "stuck": false,
               "syncStatus": "synced",
               "undoValue": null
+            },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "good",
+              "reason": null,
+              "reported": 10,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "good",
+              "reason": null,
+              "reported": 20,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
             }
           },
           "pwr": {
@@ -11771,6 +11899,38 @@
               "reason": null,
               "reported": -399992951,
               "sentAt": "__TS__",
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "bad",
+              "reason": null,
+              "reported": 10,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "bad",
+              "reason": null,
+              "reported": 20,
+              "sentAt": null,
               "stuck": false,
               "syncStatus": "synced",
               "undoValue": null
@@ -15387,6 +15547,20 @@
                   "unit": "°C",
                   "value": 26.4
                 },
+                "txPwrCoproc": {
+                  "desired": 10,
+                  "label": "Thread transmit power",
+                  "syncStatus": "synced",
+                  "unit": "dBm",
+                  "value": 10
+                },
+                "txPwrMain": {
+                  "desired": 20,
+                  "label": "Wi-SUN transmit power",
+                  "syncStatus": "synced",
+                  "unit": "dBm",
+                  "value": 20
+                },
                 "uptime": "__TS__",
                 "utcSync": {
                   "label": "Time synchronized",
@@ -15732,6 +15906,20 @@
                   "label": "Board temperature",
                   "unit": "°C",
                   "value": 42.3
+                },
+                "txPwrCoproc": {
+                  "desired": 10,
+                  "label": "Thread transmit power",
+                  "syncStatus": "synced",
+                  "unit": "dBm",
+                  "value": 10
+                },
+                "txPwrMain": {
+                  "desired": 20,
+                  "label": "Wi-SUN transmit power",
+                  "syncStatus": "synced",
+                  "unit": "dBm",
+                  "value": 20
                 },
                 "uptime": "__TS__",
                 "utcSync": {
@@ -16079,6 +16267,20 @@
                   "unit": "°C",
                   "value": 39.5
                 },
+                "txPwrCoproc": {
+                  "desired": 10,
+                  "label": "Thread transmit power",
+                  "syncStatus": "synced",
+                  "unit": "dBm",
+                  "value": 10
+                },
+                "txPwrMain": {
+                  "desired": 20,
+                  "label": "Wi-SUN transmit power",
+                  "syncStatus": "synced",
+                  "unit": "dBm",
+                  "value": 20
+                },
                 "uptime": "__TS__",
                 "utcSync": {
                   "label": "Time synchronized",
@@ -16425,6 +16627,20 @@
                   "unit": "°C",
                   "value": 38.1
                 },
+                "txPwrCoproc": {
+                  "desired": 10,
+                  "label": "Thread transmit power",
+                  "syncStatus": "synced",
+                  "unit": "dBm",
+                  "value": 10
+                },
+                "txPwrMain": {
+                  "desired": 20,
+                  "label": "Wi-SUN transmit power",
+                  "syncStatus": "synced",
+                  "unit": "dBm",
+                  "value": 20
+                },
                 "uptime": "__TS__",
                 "utcSync": {
                   "label": "Time synchronized",
@@ -16770,6 +16986,20 @@
                   "label": "Board temperature",
                   "unit": "°C",
                   "value": 32.2
+                },
+                "txPwrCoproc": {
+                  "desired": 10,
+                  "label": "Thread transmit power",
+                  "syncStatus": "synced",
+                  "unit": "dBm",
+                  "value": 10
+                },
+                "txPwrMain": {
+                  "desired": 20,
+                  "label": "Wi-SUN transmit power",
+                  "syncStatus": "synced",
+                  "unit": "dBm",
+                  "value": 20
                 },
                 "uptime": "__TS__",
                 "utcSync": {
@@ -17206,6 +17436,20 @@
                   "label": "Board temperature",
                   "unit": "°C",
                   "value": 31.3
+                },
+                "txPwrCoproc": {
+                  "desired": 10,
+                  "label": "Thread transmit power",
+                  "syncStatus": "synced",
+                  "unit": "dBm",
+                  "value": 10
+                },
+                "txPwrMain": {
+                  "desired": 20,
+                  "label": "Wi-SUN transmit power",
+                  "syncStatus": "synced",
+                  "unit": "dBm",
+                  "value": 20
                 },
                 "uptime": "__TS__",
                 "utcSync": {
@@ -17710,6 +17954,20 @@
                   "label": "Board temperature",
                   "unit": "°C",
                   "value": 33.5
+                },
+                "txPwrCoproc": {
+                  "desired": 10,
+                  "label": "Thread transmit power",
+                  "syncStatus": "synced",
+                  "unit": "dBm",
+                  "value": 10
+                },
+                "txPwrMain": {
+                  "desired": 20,
+                  "label": "Wi-SUN transmit power",
+                  "syncStatus": "synced",
+                  "unit": "dBm",
+                  "value": 20
                 },
                 "uptime": "__TS__",
                 "utcSync": {
@@ -18576,37 +18834,37 @@
             "firmwareBufferBytes": 1024,
             "maxObservedPayloadPerNode": [
               {
-                "bytes": 333,
+                "bytes": 339,
                 "deviceId": "tst_node-1",
                 "observedAt": "__TS__"
               },
               {
-                "bytes": 333,
+                "bytes": 339,
                 "deviceId": "tst_node-2",
                 "observedAt": "__TS__"
               },
               {
-                "bytes": 333,
+                "bytes": 339,
                 "deviceId": "tst_node-3",
                 "observedAt": "__TS__"
               },
               {
-                "bytes": 333,
+                "bytes": 339,
                 "deviceId": "tst_node-4",
                 "observedAt": "__TS__"
               },
               {
-                "bytes": 333,
+                "bytes": 339,
                 "deviceId": "tst_node-5",
                 "observedAt": "__TS__"
               },
               {
-                "bytes": 452,
+                "bytes": 458,
                 "deviceId": "tst_node-6",
                 "observedAt": "__TS__"
               },
               {
-                "bytes": 452,
+                "bytes": 458,
                 "deviceId": "tst_node-7",
                 "observedAt": "__TS__"
               }
@@ -20249,6 +20507,50 @@
                 "key": 37,
                 "name": "logSeq",
                 "propType": "uint32"
+              },
+              {
+                "access": "read_write_nv",
+                "description": "Wi-SUN transmit power, dBm (applied at the next restart)",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": null,
+                  "help": "The Wi-SUN mesh only: a node on Thread stores it and runs Thread transmit power instead. Applied when the node next restarts: write Reboot in to apply it now. A node turned below the default, 20, and out of gateway contact for 30 minutes or more restarts at the default until its next restart",
+                  "kind": "setting",
+                  "label": "Wi-SUN transmit power",
+                  "max": 20.0,
+                  "min": -20.0,
+                  "unit": "dBm",
+                  "writable": null
+                },
+                "initValue": 20,
+                "isWritable": true,
+                "key": 38,
+                "name": "txPwrMain",
+                "propType": "int32"
+              },
+              {
+                "access": "read_write_nv",
+                "description": "Thread transmit power (the coprocessor's 802.15.4 radio), dBm",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": null,
+                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
+                  "kind": "setting",
+                  "label": "Thread transmit power",
+                  "max": 10.0,
+                  "min": -20.0,
+                  "unit": "dBm",
+                  "writable": null
+                },
+                "initValue": 10,
+                "isWritable": true,
+                "key": 39,
+                "name": "txPwrCoproc",
+                "propType": "int32"
               }
             ]
           },
@@ -21488,6 +21790,38 @@
               "syncStatus": null,
               "undoValue": null
             },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 10,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 20,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
             "uptime": "__TS__",
             "utcSync": {
               "autoCaptured": false,
@@ -22085,6 +22419,8 @@
               "meshRssi": "__VOLATILE__",
               "rebootTmo": 0,
               "sysTmp": 26.4,
+              "txPwrCoproc": 10,
+              "txPwrMain": 20,
               "uptime": "__TS__",
               "utcSync": true
             },
@@ -22155,7 +22491,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400009000,
-            "lon": -400000000
+            "lon": -400000000,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -22179,7 +22517,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400009000,
-            "lon": -400000000
+            "lon": -400000000,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -22202,7 +22542,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400009000,
-            "lon": -400000000
+            "lon": -400000000,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -22316,6 +22658,38 @@
               "quality": "good",
               "reason": null,
               "reported": -400000000,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "good",
+              "reason": null,
+              "reported": 10,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "good",
+              "reason": null,
+              "reported": 20,
               "sentAt": null,
               "stuck": false,
               "syncStatus": "synced",
@@ -23457,6 +23831,50 @@
                 "key": 37,
                 "name": "logSeq",
                 "propType": "uint32"
+              },
+              {
+                "access": "read_write_nv",
+                "description": "Wi-SUN transmit power, dBm (applied at the next restart)",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": null,
+                  "help": "The Wi-SUN mesh only: a node on Thread stores it and runs Thread transmit power instead. Applied when the node next restarts: write Reboot in to apply it now. A node turned below the default, 20, and out of gateway contact for 30 minutes or more restarts at the default until its next restart",
+                  "kind": "setting",
+                  "label": "Wi-SUN transmit power",
+                  "max": 20.0,
+                  "min": -20.0,
+                  "unit": "dBm",
+                  "writable": null
+                },
+                "initValue": 20,
+                "isWritable": true,
+                "key": 38,
+                "name": "txPwrMain",
+                "propType": "int32"
+              },
+              {
+                "access": "read_write_nv",
+                "description": "Thread transmit power (the coprocessor's 802.15.4 radio), dBm",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": null,
+                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
+                  "kind": "setting",
+                  "label": "Thread transmit power",
+                  "max": 10.0,
+                  "min": -20.0,
+                  "unit": "dBm",
+                  "writable": null
+                },
+                "initValue": 10,
+                "isWritable": true,
+                "key": 39,
+                "name": "txPwrCoproc",
+                "propType": "int32"
               }
             ]
           },
@@ -24696,6 +25114,38 @@
               "syncStatus": null,
               "undoValue": null
             },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 10,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 20,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
             "uptime": "__TS__",
             "utcSync": {
               "autoCaptured": false,
@@ -25293,6 +25743,8 @@
               "meshRssi": "__VOLATILE__",
               "rebootTmo": 0,
               "sysTmp": 42.3,
+              "txPwrCoproc": 10,
+              "txPwrMain": 20,
               "uptime": "__TS__",
               "utcSync": true
             },
@@ -25363,7 +25815,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400016200,
-            "lon": -400003525
+            "lon": -400003525,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -25387,7 +25841,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400016200,
-            "lon": -400003525
+            "lon": -400003525,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -25410,7 +25866,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400016200,
-            "lon": -400003525
+            "lon": -400003525,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -25524,6 +25982,38 @@
               "quality": "good",
               "reason": null,
               "reported": -400003525,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "good",
+              "reason": null,
+              "reported": 10,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "good",
+              "reason": null,
+              "reported": 20,
               "sentAt": null,
               "stuck": false,
               "syncStatus": "synced",
@@ -26665,6 +27155,50 @@
                 "key": 37,
                 "name": "logSeq",
                 "propType": "uint32"
+              },
+              {
+                "access": "read_write_nv",
+                "description": "Wi-SUN transmit power, dBm (applied at the next restart)",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": null,
+                  "help": "The Wi-SUN mesh only: a node on Thread stores it and runs Thread transmit power instead. Applied when the node next restarts: write Reboot in to apply it now. A node turned below the default, 20, and out of gateway contact for 30 minutes or more restarts at the default until its next restart",
+                  "kind": "setting",
+                  "label": "Wi-SUN transmit power",
+                  "max": 20.0,
+                  "min": -20.0,
+                  "unit": "dBm",
+                  "writable": null
+                },
+                "initValue": 20,
+                "isWritable": true,
+                "key": 38,
+                "name": "txPwrMain",
+                "propType": "int32"
+              },
+              {
+                "access": "read_write_nv",
+                "description": "Thread transmit power (the coprocessor's 802.15.4 radio), dBm",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": null,
+                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
+                  "kind": "setting",
+                  "label": "Thread transmit power",
+                  "max": 10.0,
+                  "min": -20.0,
+                  "unit": "dBm",
+                  "writable": null
+                },
+                "initValue": 10,
+                "isWritable": true,
+                "key": 39,
+                "name": "txPwrCoproc",
+                "propType": "int32"
               }
             ]
           },
@@ -27904,6 +28438,38 @@
               "syncStatus": null,
               "undoValue": null
             },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 10,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 20,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
             "uptime": "__TS__",
             "utcSync": {
               "autoCaptured": false,
@@ -28501,6 +29067,8 @@
               "meshRssi": "__VOLATILE__",
               "rebootTmo": 0,
               "sysTmp": 39.5,
+              "txPwrCoproc": 10,
+              "txPwrMain": 20,
               "uptime": "__TS__",
               "utcSync": true
             },
@@ -28571,7 +29139,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400016200,
-            "lon": -399996475
+            "lon": -399996475,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -28595,7 +29165,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400016200,
-            "lon": -399996475
+            "lon": -399996475,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -28618,7 +29190,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400016200,
-            "lon": -399996475
+            "lon": -399996475,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -28732,6 +29306,38 @@
               "quality": "good",
               "reason": null,
               "reported": -399996475,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "good",
+              "reason": null,
+              "reported": 10,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "good",
+              "reason": null,
+              "reported": 20,
               "sentAt": null,
               "stuck": false,
               "syncStatus": "synced",
@@ -29873,6 +30479,50 @@
                 "key": 37,
                 "name": "logSeq",
                 "propType": "uint32"
+              },
+              {
+                "access": "read_write_nv",
+                "description": "Wi-SUN transmit power, dBm (applied at the next restart)",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": null,
+                  "help": "The Wi-SUN mesh only: a node on Thread stores it and runs Thread transmit power instead. Applied when the node next restarts: write Reboot in to apply it now. A node turned below the default, 20, and out of gateway contact for 30 minutes or more restarts at the default until its next restart",
+                  "kind": "setting",
+                  "label": "Wi-SUN transmit power",
+                  "max": 20.0,
+                  "min": -20.0,
+                  "unit": "dBm",
+                  "writable": null
+                },
+                "initValue": 20,
+                "isWritable": true,
+                "key": 38,
+                "name": "txPwrMain",
+                "propType": "int32"
+              },
+              {
+                "access": "read_write_nv",
+                "description": "Thread transmit power (the coprocessor's 802.15.4 radio), dBm",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": null,
+                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
+                  "kind": "setting",
+                  "label": "Thread transmit power",
+                  "max": 10.0,
+                  "min": -20.0,
+                  "unit": "dBm",
+                  "writable": null
+                },
+                "initValue": 10,
+                "isWritable": true,
+                "key": 39,
+                "name": "txPwrCoproc",
+                "propType": "int32"
               }
             ]
           },
@@ -31112,6 +31762,38 @@
               "syncStatus": null,
               "undoValue": null
             },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 10,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 20,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
             "uptime": "__TS__",
             "utcSync": {
               "autoCaptured": false,
@@ -31709,6 +32391,8 @@
               "meshRssi": "__VOLATILE__",
               "rebootTmo": 0,
               "sysTmp": 38.1,
+              "txPwrCoproc": 10,
+              "txPwrMain": 20,
               "uptime": "__TS__",
               "utcSync": true
             },
@@ -31779,7 +32463,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400023400,
-            "lon": -400007049
+            "lon": -400007049,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -31803,7 +32489,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400023400,
-            "lon": -400007049
+            "lon": -400007049,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -31826,7 +32514,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400023400,
-            "lon": -400007049
+            "lon": -400007049,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -31940,6 +32630,38 @@
               "quality": "good",
               "reason": null,
               "reported": -400007049,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "good",
+              "reason": null,
+              "reported": 10,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "good",
+              "reason": null,
+              "reported": 20,
               "sentAt": null,
               "stuck": false,
               "syncStatus": "synced",
@@ -33081,6 +33803,50 @@
                 "key": 37,
                 "name": "logSeq",
                 "propType": "uint32"
+              },
+              {
+                "access": "read_write_nv",
+                "description": "Wi-SUN transmit power, dBm (applied at the next restart)",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": null,
+                  "help": "The Wi-SUN mesh only: a node on Thread stores it and runs Thread transmit power instead. Applied when the node next restarts: write Reboot in to apply it now. A node turned below the default, 20, and out of gateway contact for 30 minutes or more restarts at the default until its next restart",
+                  "kind": "setting",
+                  "label": "Wi-SUN transmit power",
+                  "max": 20.0,
+                  "min": -20.0,
+                  "unit": "dBm",
+                  "writable": null
+                },
+                "initValue": 20,
+                "isWritable": true,
+                "key": 38,
+                "name": "txPwrMain",
+                "propType": "int32"
+              },
+              {
+                "access": "read_write_nv",
+                "description": "Thread transmit power (the coprocessor's 802.15.4 radio), dBm",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": null,
+                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
+                  "kind": "setting",
+                  "label": "Thread transmit power",
+                  "max": 10.0,
+                  "min": -20.0,
+                  "unit": "dBm",
+                  "writable": null
+                },
+                "initValue": 10,
+                "isWritable": true,
+                "key": 39,
+                "name": "txPwrCoproc",
+                "propType": "int32"
               }
             ]
           },
@@ -34320,6 +35086,38 @@
               "syncStatus": null,
               "undoValue": null
             },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 10,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 20,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
             "uptime": "__TS__",
             "utcSync": {
               "autoCaptured": false,
@@ -34917,6 +35715,8 @@
               "meshRssi": "__VOLATILE__",
               "rebootTmo": 0,
               "sysTmp": 32.2,
+              "txPwrCoproc": 10,
+              "txPwrMain": 20,
               "uptime": "__TS__",
               "utcSync": true
             },
@@ -34987,7 +35787,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400023400,
-            "lon": -400000000
+            "lon": -400000000,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -35011,7 +35813,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400023400,
-            "lon": -400000000
+            "lon": -400000000,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -35034,7 +35838,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400023400,
-            "lon": -400000000
+            "lon": -400000000,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -35148,6 +35954,38 @@
               "quality": "good",
               "reason": null,
               "reported": -400000000,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "good",
+              "reason": null,
+              "reported": 10,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "good",
+              "reason": null,
+              "reported": 20,
               "sentAt": null,
               "stuck": false,
               "syncStatus": "synced",
@@ -36654,6 +37492,50 @@
                 "key": 37,
                 "name": "logSeq",
                 "propType": "uint32"
+              },
+              {
+                "access": "read_write_nv",
+                "description": "Wi-SUN transmit power, dBm (applied at the next restart)",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": null,
+                  "help": "The Wi-SUN mesh only: a node on Thread stores it and runs Thread transmit power instead. Applied when the node next restarts: write Reboot in to apply it now. A node turned below the default, 20, and out of gateway contact for 30 minutes or more restarts at the default until its next restart",
+                  "kind": "setting",
+                  "label": "Wi-SUN transmit power",
+                  "max": 20.0,
+                  "min": -20.0,
+                  "unit": "dBm",
+                  "writable": null
+                },
+                "initValue": 20,
+                "isWritable": true,
+                "key": 38,
+                "name": "txPwrMain",
+                "propType": "int32"
+              },
+              {
+                "access": "read_write_nv",
+                "description": "Thread transmit power (the coprocessor's 802.15.4 radio), dBm",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": null,
+                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
+                  "kind": "setting",
+                  "label": "Thread transmit power",
+                  "max": 10.0,
+                  "min": -20.0,
+                  "unit": "dBm",
+                  "writable": null
+                },
+                "initValue": 10,
+                "isWritable": true,
+                "key": 39,
+                "name": "txPwrCoproc",
+                "propType": "int32"
               }
             ]
           },
@@ -38390,6 +39272,38 @@
               "syncStatus": null,
               "undoValue": null
             },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 10,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 20,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
             "uptime": "__TS__",
             "utcSync": {
               "autoCaptured": false,
@@ -39167,6 +40081,8 @@
               "meshRssi": "__VOLATILE__",
               "rebootTmo": 0,
               "sysTmp": 31.3,
+              "txPwrCoproc": 10,
+              "txPwrMain": 20,
               "uptime": "__TS__",
               "utcSync": true
             },
@@ -39289,7 +40205,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400023400,
-            "lon": -399992951
+            "lon": -399992951,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -39328,7 +40246,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400023400,
-            "lon": -399992951
+            "lon": -399992951,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -39366,7 +40286,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400023400,
-            "lon": -399992951
+            "lon": -399992951,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -39600,6 +40522,38 @@
               "quality": "good",
               "reason": null,
               "reported": -399992951,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "good",
+              "reason": null,
+              "reported": 10,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "good",
+              "reason": null,
+              "reported": 20,
               "sentAt": null,
               "stuck": false,
               "syncStatus": "synced",
@@ -41197,6 +42151,50 @@
                 "key": 37,
                 "name": "logSeq",
                 "propType": "uint32"
+              },
+              {
+                "access": "read_write_nv",
+                "description": "Wi-SUN transmit power, dBm (applied at the next restart)",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": null,
+                  "help": "The Wi-SUN mesh only: a node on Thread stores it and runs Thread transmit power instead. Applied when the node next restarts: write Reboot in to apply it now. A node turned below the default, 20, and out of gateway contact for 30 minutes or more restarts at the default until its next restart",
+                  "kind": "setting",
+                  "label": "Wi-SUN transmit power",
+                  "max": 20.0,
+                  "min": -20.0,
+                  "unit": "dBm",
+                  "writable": null
+                },
+                "initValue": 20,
+                "isWritable": true,
+                "key": 38,
+                "name": "txPwrMain",
+                "propType": "int32"
+              },
+              {
+                "access": "read_write_nv",
+                "description": "Thread transmit power (the coprocessor's 802.15.4 radio), dBm",
+                "hints": {
+                  "bits": null,
+                  "commission": null,
+                  "decimals": null,
+                  "enum": null,
+                  "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts",
+                  "kind": "setting",
+                  "label": "Thread transmit power",
+                  "max": 10.0,
+                  "min": -20.0,
+                  "unit": "dBm",
+                  "writable": null
+                },
+                "initValue": 10,
+                "isWritable": true,
+                "key": 39,
+                "name": "txPwrCoproc",
+                "propType": "int32"
               }
             ]
           },
@@ -42933,6 +43931,38 @@
               "syncStatus": null,
               "undoValue": null
             },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 10,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "reason": null,
+              "reported": 20,
+              "reportedAt": "__TS__",
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
             "uptime": "__TS__",
             "utcSync": {
               "autoCaptured": false,
@@ -43721,6 +44751,8 @@
               "meshRssi": "__VOLATILE__",
               "rebootTmo": 0,
               "sysTmp": 33.5,
+              "txPwrCoproc": 10,
+              "txPwrMain": 20,
               "uptime": "__TS__",
               "utcSync": true
             },
@@ -43843,7 +44875,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400030600,
-            "lon": -400010574
+            "lon": -400010574,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -43882,7 +44916,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400030600,
-            "lon": -400010574
+            "lon": -400010574,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -43920,7 +44956,9 @@
             "coprocAnt": 0,
             "elevation": 0,
             "lat": 400030600,
-            "lon": -400010574
+            "lon": -400010574,
+            "txPwrCoproc": 10,
+            "txPwrMain": 20
           },
           "pwr": {
             "enChg": true,
@@ -44154,6 +45192,38 @@
               "quality": "good",
               "reason": null,
               "reported": -400010574,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrCoproc": {
+              "autoCaptured": true,
+              "desired": 10,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "good",
+              "reason": null,
+              "reported": 10,
+              "sentAt": null,
+              "stuck": false,
+              "syncStatus": "synced",
+              "undoValue": null
+            },
+            "txPwrMain": {
+              "autoCaptured": true,
+              "desired": 20,
+              "errorMessage": null,
+              "isPersistent": true,
+              "isVolatile": false,
+              "isWritable": true,
+              "pendingSince": null,
+              "quality": "good",
+              "reason": null,
+              "reported": 20,
               "sentAt": null,
               "stuck": false,
               "syncStatus": "synced",
@@ -44943,6 +46013,38 @@
                   "sentAt": null,
                   "stuck": false,
                   "syncStatus": null,
+                  "undoValue": null
+                },
+                "txPwrCoproc": {
+                  "autoCaptured": true,
+                  "desired": 10,
+                  "errorMessage": null,
+                  "isPersistent": true,
+                  "isVolatile": false,
+                  "isWritable": true,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 10,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": "synced",
+                  "undoValue": null
+                },
+                "txPwrMain": {
+                  "autoCaptured": true,
+                  "desired": 20,
+                  "errorMessage": null,
+                  "isPersistent": true,
+                  "isVolatile": false,
+                  "isWritable": true,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 20,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": "synced",
                   "undoValue": null
                 },
                 "uptime": "__TS__",
@@ -45954,6 +47056,38 @@
                   "syncStatus": null,
                   "undoValue": null
                 },
+                "txPwrCoproc": {
+                  "autoCaptured": true,
+                  "desired": 10,
+                  "errorMessage": null,
+                  "isPersistent": true,
+                  "isVolatile": false,
+                  "isWritable": true,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 10,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": "synced",
+                  "undoValue": null
+                },
+                "txPwrMain": {
+                  "autoCaptured": true,
+                  "desired": 20,
+                  "errorMessage": null,
+                  "isPersistent": true,
+                  "isVolatile": false,
+                  "isWritable": true,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 20,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": "synced",
+                  "undoValue": null
+                },
                 "uptime": "__TS__",
                 "utcSync": {
                   "autoCaptured": false,
@@ -46961,6 +48095,38 @@
                   "sentAt": null,
                   "stuck": false,
                   "syncStatus": null,
+                  "undoValue": null
+                },
+                "txPwrCoproc": {
+                  "autoCaptured": true,
+                  "desired": 10,
+                  "errorMessage": null,
+                  "isPersistent": true,
+                  "isVolatile": false,
+                  "isWritable": true,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 10,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": "synced",
+                  "undoValue": null
+                },
+                "txPwrMain": {
+                  "autoCaptured": true,
+                  "desired": 20,
+                  "errorMessage": null,
+                  "isPersistent": true,
+                  "isVolatile": false,
+                  "isWritable": true,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 20,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": "synced",
                   "undoValue": null
                 },
                 "uptime": "__TS__",
@@ -47972,6 +49138,38 @@
                   "syncStatus": null,
                   "undoValue": null
                 },
+                "txPwrCoproc": {
+                  "autoCaptured": true,
+                  "desired": 10,
+                  "errorMessage": null,
+                  "isPersistent": true,
+                  "isVolatile": false,
+                  "isWritable": true,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 10,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": "synced",
+                  "undoValue": null
+                },
+                "txPwrMain": {
+                  "autoCaptured": true,
+                  "desired": 20,
+                  "errorMessage": null,
+                  "isPersistent": true,
+                  "isVolatile": false,
+                  "isWritable": true,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 20,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": "synced",
+                  "undoValue": null
+                },
                 "uptime": "__TS__",
                 "utcSync": {
                   "autoCaptured": false,
@@ -48979,6 +50177,38 @@
                   "sentAt": null,
                   "stuck": false,
                   "syncStatus": null,
+                  "undoValue": null
+                },
+                "txPwrCoproc": {
+                  "autoCaptured": true,
+                  "desired": 10,
+                  "errorMessage": null,
+                  "isPersistent": true,
+                  "isVolatile": false,
+                  "isWritable": true,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 10,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": "synced",
+                  "undoValue": null
+                },
+                "txPwrMain": {
+                  "autoCaptured": true,
+                  "desired": 20,
+                  "errorMessage": null,
+                  "isPersistent": true,
+                  "isVolatile": false,
+                  "isWritable": true,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 20,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": "synced",
                   "undoValue": null
                 },
                 "uptime": "__TS__",
@@ -50216,6 +51446,38 @@
                   "sentAt": null,
                   "stuck": false,
                   "syncStatus": null,
+                  "undoValue": null
+                },
+                "txPwrCoproc": {
+                  "autoCaptured": true,
+                  "desired": 10,
+                  "errorMessage": null,
+                  "isPersistent": true,
+                  "isVolatile": false,
+                  "isWritable": true,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 10,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": "synced",
+                  "undoValue": null
+                },
+                "txPwrMain": {
+                  "autoCaptured": true,
+                  "desired": 20,
+                  "errorMessage": null,
+                  "isPersistent": true,
+                  "isVolatile": false,
+                  "isWritable": true,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 20,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": "synced",
                   "undoValue": null
                 },
                 "uptime": "__TS__",
@@ -51631,6 +52893,38 @@
                   "sentAt": null,
                   "stuck": false,
                   "syncStatus": null,
+                  "undoValue": null
+                },
+                "txPwrCoproc": {
+                  "autoCaptured": true,
+                  "desired": 10,
+                  "errorMessage": null,
+                  "isPersistent": true,
+                  "isVolatile": false,
+                  "isWritable": true,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 10,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": "synced",
+                  "undoValue": null
+                },
+                "txPwrMain": {
+                  "autoCaptured": true,
+                  "desired": 20,
+                  "errorMessage": null,
+                  "isPersistent": true,
+                  "isVolatile": false,
+                  "isWritable": true,
+                  "pendingSince": null,
+                  "reason": null,
+                  "reported": 20,
+                  "reportedAt": "__TS__",
+                  "sentAt": null,
+                  "stuck": false,
+                  "syncStatus": "synced",
                   "undoValue": null
                 },
                 "uptime": "__TS__",

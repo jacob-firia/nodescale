@@ -11,6 +11,8 @@
 # test_utc_sync: the node's UTC from advertisements (utc_sync.h), sample by
 # sample against an external oracle too, when UTC_ORACLE names one.
 # test_identify: the identify and reboot writes (identify.h), likewise pure.
+# test_tx_power: the transmit power settings (node/tx_power.h): a stored value
+# held to the node's bounds, and the coprocessor's sent each session and change.
 # test_fw_trial: the self-recovery policy (ota/fw_trial.h) in a simulated node,
 # with a reset injected after every step and every pair of steps.
 # test_data_model: the data model engine against the reference node's generated
@@ -165,7 +167,7 @@ TESTS := $(BUILD)/test_log_ring $(BUILD)/test_node_contact $(BUILD)/test_data_mo
          $(BUILD)/test_dm_guard $(BUILD)/test_dm_guard_small_pool \
          $(BUILD)/test_node_proto $(BUILD)/test_node_proto_secure $(BUILD)/test_tftp_get $(BUILD)/test_port_core \
          $(BUILD)/test_coproc_dfu \
-         $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_identify $(BUILD)/test_fw_trial \
+         $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_identify $(BUILD)/test_tx_power $(BUILD)/test_fw_trial \
          $(BUILD)/test_gbl_verify $(BUILD)/test_mfota_asm $(BUILD)/test_utc_sync \
          $(BUILD)/test_qstr_pool \
          $(BUILD)/test_float_text $(BUILD)/test_float_text_novm $(BUILD)/test_slot_plan $(BUILD)/test_hold_plan $(BUILD)/test_trial_plan \
@@ -300,6 +302,9 @@ $(BUILD)/test_utc_sync: test_utc_sync.c ../utc_sync.h $(UTC_ORACLE_DEPS) | $(BUI
 
 $(BUILD)/test_identify: test_identify.c ../identify.h | $(BUILD)
 	$(CC) -std=c11 -Wall -Wextra -Werror -pedantic -O1 -iquote .. -o $@ $<
+
+$(BUILD)/test_tx_power: test_tx_power.c $(NODE)/tx_power.h $(GEN)/features.h | $(BUILD)
+	$(CC) -std=c11 -Wall -Wextra -Werror -pedantic -O1 -iquote $(NODE) -iquote $(GEN) -iquote .. -o $@ $<
 
 $(BUILD)/test_fw_trial: test_fw_trial.c ../ota/fw_trial.c ../ota/fw_trial.h ../ota/fw_slot.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote .. -iquote ../ota -o $@ test_fw_trial.c ../ota/fw_trial.c -lm

@@ -450,15 +450,16 @@ def test_rotate_exchanges_one_key_at_a_time_while_a_reader_tries_both(gateway: F
     lock = threading.Lock()
 
     def read() -> None:
-        # The reader pauses outside the lock between reads: a lock is not fair, and a reader that
-        # takes it straight back can keep the rotates waiting for minutes.
-        while not done.wait(0.001):
+        while not done.is_set():
             with lock:
-                if len(keys) < 2:
-                    continue
-                previous, latest = keys[-2]["token"], keys[-1]["token"]
-                pair = (_exchange(gateway, previous).status_code, _exchange(gateway, latest).status_code)
-                results.append(pair)
+                if len(keys) >= 2:
+                    previous, latest = keys[-2]["token"], keys[-1]["token"]
+                    pair = (_exchange(gateway, previous).status_code, _exchange(gateway, latest).status_code)
+                    results.append(pair)
+            # A pause outside the lock lets a rotate take it. A reader that takes
+            # it again at once can keep every rotate out on a loaded machine, and
+            # each exchange starts and stops an event loop of its own.
+            done.wait(0.005)
 
     reader = threading.Thread(target=read)
     reader.start()

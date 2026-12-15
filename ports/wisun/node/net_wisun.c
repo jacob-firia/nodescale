@@ -601,8 +601,8 @@ static void wisun_connect(void)
   s_watchdog_retry_count = 0;
   join_watchdog_arm();
 
-  // Set TX power (default 20.0 dBm)
-  ret = sl_wisun_set_tx_power_ddbm(200);
+  // TX power: the stack takes it only before a connection starts.
+  ret = sl_wisun_set_tx_power_ddbm((int16_t)(s_cfg.tx_power_dbm * 10));
   if (ret != SL_STATUS_OK) {
     printf("[Failed: unable to set TX power: %lu]\n", ret);
   }

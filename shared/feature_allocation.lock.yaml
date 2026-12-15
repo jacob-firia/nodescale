@@ -116,6 +116,8 @@ property_inventory:
     commissioned: 35
     featSets: 36
     logSeq: 37
+    txPwrMain: 38
+    txPwrCoproc: 39
   pwr:
     vIn: 1
     iIn: 2

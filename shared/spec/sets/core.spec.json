@@ -38,7 +38,9 @@
         "34": {"label": "Report sequence"},
         "35": {"label": "Commissioned", "kind": "setting", "enum": {"0": "No", "1": "Yes"}},
         "36": {"label": "Enabled feature sets"},
-        "37": {"label": "Log records"}
+        "37": {"label": "Log records"},
+        "38": {"label": "Wi-SUN transmit power", "unit": "dBm", "min": -20, "max": 20, "kind": "setting", "help": "The Wi-SUN mesh only: a node on Thread stores it and runs Thread transmit power instead. Applied when the node next restarts: write Reboot in to apply it now. A node turned below the default, 20, and out of gateway contact for 30 minutes or more restarts at the default until its next restart"},
+        "39": {"label": "Thread transmit power", "unit": "dBm", "min": -20, "max": 10, "kind": "setting", "help": "Thread, on the coprocessor's 802.15.4 radio; applied at once. A power below the default, 10, falls back to it after 30 minutes out of gateway contact, until the node next restarts"}
       }
     },
     "pwr": {
