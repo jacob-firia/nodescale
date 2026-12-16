@@ -215,7 +215,8 @@ minutes on its own architecture and about an hour under emulation.
 wisun-br and tftpd-hpa beside the rest, and copy `deploy/wsbrd/` to `wsbrd/` beside
 compose.yml. Give the network its name in `wsbrd/config/wsbrd.conf` (`network_name`) and its
 certificates in `wsbrd/config/` (above). The radio co-processor is on `/dev/ttyACM0`
-(`uart_device`).
+(`uart_device`). tftpd-hpa starts only once the host rule that keeps TFTP to the mesh is loaded
+("TFTP from the mesh only", below; `install.sh` loads it).
 
 **Thread.** Add `openthread/compose.thread.yml`, with `BORDER_ROUTER=openthread` and the
 network's `OT_NETWORK_NAME` and `OT_NETWORK_KEY` in `.env`, and copy `deploy/openthread/` to
@@ -284,6 +285,57 @@ With no radio device at the configured path, the border routers log `no radio de
 idle` and wait, rather than restart in a loop. A gateway with more than one radio can
 name each one's settings in a radio file (`radio/radio-config.sh` says how) and give the
 service its radio's name in `RADIO`.
+
+### TFTP from the mesh only
+
+tftpd-hpa shares the host's network and listens on UDP 69 on every address, and nodes fetch
+firmware images from it by file name. A host rule, loaded by `host/nodescale-tftp-mesh-only`, lets
+TFTP requests in only from the mesh and the loopback. A request from any other interface (the
+LAN, a VPN, a routed IPv6 address) is dropped, over IPv4 and IPv6. The mesh interfaces are the
+border routers':
+
+| Interface | Name | Where it is set |
+|---|---|---|
+| Wi-SUN | `tun0` | `tun_device` in `wsbrd/config/wsbrd.conf` |
+| Thread | `wpan0` | `OT_INTERFACE` in `openthread/entrypoint.sh` (its default; compose does not set it) |
+
+Both names are fixed: wisun-br's entrypoint and gateway-server expect them too, so a change to
+either means changing the script's `MESH_IFACES` as well (`tests/test_tftp_mesh_only.sh` fails
+when they disagree). `sudo nodescale-tftp-mesh-only --print` shows the rule it loads.
+
+The rule fails closed. The script writes a marker, `/run/nodescale-tftp/loaded`, only once nft
+has loaded the rule, and the unit removes it when it stops or fails. compose.yml mounts that folder into tftpd-hpa and sets
+`TFTP_RULE_MARKER`, and tftpd-hpa refuses to start without the marker, so a rule that failed to
+load at boot means no TFTP rather than TFTP on every interface. Docker's restart policy tries
+again, so tftpd-hpa starts within a minute of the rule loading. A tftpd-hpa already running when
+the marker goes turns unhealthy. The refusal needs both this compose.yml and a tftpd-hpa image
+built from this tree: an older image ignores `TFTP_RULE_MARKER`, so a `TFTPD_IMAGE` or
+`TFTPD_HPA_DIGEST` in `.env` pinning one runs unguarded if the rule fails.
+
+`install.sh` installs nftables and the script (`/usr/local/sbin/nodescale-tftp-mesh-only`), and
+runs it with `nodescale-tftp-mesh-only.service` before the stack starts, at every boot before
+Docker, and whenever `nftables.service` starts, restarts or reloads (its ruleset flushes every
+table). A re-run of `install.sh` loads it again if it is gone or its marker is missing.
+`nodescale-gateway status` says whether it is loaded, and exits 1 when it is not. Without
+the installer, do the same by hand before the radio profile starts tftpd-hpa:
+
+```bash
+sudo apt-get install -y nftables
+sudo install -m 755 deploy/host/nodescale-tftp-mesh-only /usr/local/sbin/
+sudo install -m 644 deploy/host/systemd/nodescale-tftp-mesh-only.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now nodescale-tftp-mesh-only.service
+sudo nft list table inet tftp_mesh_only       # shows the rule
+```
+
+The rule matches interfaces by name, so it holds before the mesh interface exists and across a
+border router restart or a new mesh prefix. It filters only the request port: tftpd answers each
+request from a port of its own, and a transfer starts only from a request that got through. Its
+table is its own, so an accept in another table (Docker's, a VPN's) never lets a request past it.
+
+The rule trusts both mesh names on every gateway, whether or not that border router runs. A VPN
+on the gateway must use another device name: OpenVPN's default `tun` device takes `tun0` when it
+is free, which on a gateway without Wi-SUN would let every VPN peer reach TFTP. Set `dev tun1`
+(or a name of your own) in its configuration.
 
 ## The host command
 
@@ -417,13 +469,15 @@ nodescale-gateway update keys --manifest https://example.org/gateway/release.jso
 A gateway that never receives a statement keeps trusting the keys it has; one with an owner key
 ignores statements altogether.
 
-Three systemd units in `host/systemd/` go in `/etc/systemd/system/`:
+Five systemd units in `host/systemd/` go in `/etc/systemd/system/`:
 
 | Unit | What it does |
 |---|---|
 | `nodescale-update-recover.service` | At boot, `update recover`: an update a shutdown or power cut interrupted is finished if its new image turns healthy, and rolled back if not |
 | `nodescale-update.timer` | Daily, `nodescale-update.service`: `update scheduled` |
 | `nodescale-update.service` | Checks the release `UPDATE_MANIFEST_URL` names, and applies it only when `UPDATE_AUTO_APPLY=true` |
+| `nodescale-tftp-mesh-only.service` | At boot, before Docker, runs `nodescale-tftp-mesh-only`: TFTP from the mesh only, and tftpd-hpa refuses to start until it has ("TFTP from the mesh only", above) |
+| `nodescale-zigbee-coordinator.service` | Run by `99-nodescale-zigbee.rules` each time the Zigbee coordinator appears, and at boot after Docker: `nodescale-gateway zigbee-coordinator` ("Zigbee", above) |
 
 Both settings are in `update.conf` beside compose.yml (`host/update.conf.example`), not in
 `.env`, because gateway-server reads all of `.env`. Out of the box the timer checks nothing;
@@ -442,7 +496,7 @@ only once you turn that on.
 | openthread | (Thread overlay) | The Thread border router |
 | zigbee2mqtt | (Zigbee overlay) | Zigbee2MQTT, on the Zigbee coordinator |
 | mosquitto | 127.0.0.1:1883 (Zigbee overlay) | The MQTT broker between Zigbee2MQTT and gateway-server |
-| tftpd-hpa | UDP 69 (radio) | Firmware images for nodes |
+| tftpd-hpa | UDP 69, from the mesh only (radio) | Firmware images for nodes |
 
 Every service is host-networked and logs to journald (`journalctl CONTAINER_NAME=caddy`).
 AGENTS.md has the rules for changing anything here.
