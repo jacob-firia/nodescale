@@ -21,6 +21,16 @@ from . import schema as sch
 #: The sets the node's core image compiles in. Every other set, a core pack's included, is
 #: registered by the application that uses it.
 COMPILED = ("node", "pwr", "thrdnet", "app")
+#: The access codes of a command (``rw``) and a setting (``rw_nv``), as ``set_v1`` has them.
+_RW, _RW_NV = 0x03, 0x07
+#: The most ``dm.validate`` groups a node holds.
+_MAX_GROUPS = 4
+#: ``dm.REFUSED_ERROR``: the callback raised, or returned something other than None or 1 to 239.
+REFUSED_ERROR = 253
+
+
+def _scalar(prop: sch.Prop) -> bool:
+    return not (prop.type.endswith("_array") or prop.type in ("byte_string", "text"))
 
 
 def _max_app_sets() -> int:
@@ -39,6 +49,10 @@ class SetState:
     on_written: Callable[[ModuleType], Any] | None = None
     module: ModuleType | None = None
     writes: list[tuple[int, Any]] = field(default_factory=list)
+    #: ``dm.validate`` groups: the group's keys, sorted -> [callback, the candidate it last refused].
+    groups: dict[tuple[int, ...], list[Any]] = field(default_factory=dict)
+    #: Each refusal, as the node reports it in ``app.wrRefused``: ``(code, {key: value})``.
+    refusals: list[tuple[int, dict[int, Any]]] = field(default_factory=list)
 
 
 def _name(module: Any) -> str:
@@ -162,9 +176,37 @@ class DataModel:
         prop = self.prop(name, state, key)
         if not state.app_owned:
             raise ValueError("the core owns %s" % name)
-        if prop.gateway_writes:
+        if prop.gateway_writes and prop.access != _RW:
             raise ValueError("%s.%s is the gateway's to write" % (name, prop.name))
         state.values[prop.key] = coerce(name, prop, value)
+
+    def validate(self, module: ModuleType, callback: Callable[..., Any] | None, props: Any) -> None:
+        name = _name(module)
+        state = self.state(module)
+        if not state.app_owned:
+            raise ValueError("the core owns %s" % name)
+        if callback is not None and not callable(callback):
+            raise TypeError("the callback must be callable or None")
+        assert state.schema is not None
+        if props is None:
+            keys = tuple(sorted(p.key for p in state.schema.props if p.access == _RW_NV and _scalar(p)))
+        else:
+            keys = tuple(sorted(self.prop(name, state, k).key for k in props))
+        if not keys:
+            raise ValueError("%s: a group names at least one property" % name)
+        for k in keys:
+            p = self.prop(name, state, k)
+            if p.access != _RW_NV or not _scalar(p):
+                raise ValueError("%s.%s is not an RW_NV scalar" % (name, p.name))
+            for other in state.groups:
+                if other != keys and k in other:
+                    raise ValueError("%s.%s is in another group" % (name, p.name))
+        if callback is None:
+            state.groups.pop(keys, None)
+            return
+        if keys not in state.groups and sum(len(s.groups) for s in self.sets.values()) >= _MAX_GROUPS:
+            raise ValueError("%d groups already exist" % _MAX_GROUPS)
+        state.groups[keys] = [callback, None]
 
     def _quartet(self, name: str, state: SetState) -> tuple[sch.Prop, sch.Prop, sch.Prop, sch.Prop | None]:
         schema = state.schema
@@ -231,12 +273,45 @@ class DataModel:
         state, p = self.resolve(name, prop)
         if not p.gateway_writes:
             raise ValueError("%s.%s is the node's to write, not the gateway's" % (name, p.name))
-        state.values[p.key] = coerce(name, p, value)
+        value = coerce(name, p, value)
+        if not self._approved(state, p.key, value):
+            return
+        state.values[p.key] = value
         state.writes.append((p.key, state.values[p.key]))
         if p.name == "alarms_ack":
             self._ack(name, state)
         if state.on_written is not None and state.module is not None:
             self._call(state.on_written, state.module)
+
+    def _approved(self, state: SetState, key: int, value: Any) -> bool:
+        """Whether a gateway write may apply: asks the ``dm.validate`` group that holds *key*, if any.
+
+        As on the node: a write that leaves the group as it is applies without asking, a refused
+        candidate is refused again without asking, and an accepted one forgets the refusal.
+        """
+        for keys, group in state.groups.items():
+            if key not in keys:
+                continue
+            if state.values[key] == value:
+                return True
+            current = {k: state.values[k] for k in keys}
+            candidate = dict(current)
+            candidate[key] = value
+            if group[1] == candidate:
+                return False
+            try:
+                code = group[0](candidate, current)
+            except Exception:
+                code = REFUSED_ERROR
+            if code is not None and not (isinstance(code, int) and 1 <= code <= 239):
+                code = REFUSED_ERROR
+            if code is None:
+                group[1] = None
+                return True
+            group[1] = candidate
+            state.refusals.append((code, candidate))
+            return False
+        return True
 
     def _ack(self, name: str, state: SetState) -> None:
         alarm, active, rtn, ack = self._quartet(name, state)

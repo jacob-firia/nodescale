@@ -7,7 +7,7 @@
     python3 firmware/python/tools/render_docs.py           # writes docs/html/index.html
     python3 firmware/python/tools/render_docs.py --check   # exits 1 if it is stale
 
-Reads firmware/python/docs/AppGuide.md and EnvSensor.md, in that order, and
+Reads firmware/python/docs/AppGuide.md, EnvSensor.md and Actuator.md, in that order, and
 writes firmware/python/docs/html/index.html: inline CSS, a sidebar table of
 contents, light and dark themes, syntax-highlighted code, no external assets
 and no script. The output is deterministic (no timestamps), so the committed
@@ -35,10 +35,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 DOCS = os.path.normpath(os.path.join(HERE, "..", "docs"))
 OUT = os.path.join(DOCS, "html", "index.html")
-SOURCES = ["AppGuide.md", "EnvSensor.md"]
+SOURCES = ["AppGuide.md", "EnvSensor.md", "Actuator.md"]
 TITLE = "NodeScale Application Guide"
 DESCRIPTION = ("How to write, test and ship a MicroPython application for a NodeScale node: "
-               "a quick start, the reference sections and the reference application.")
+               "a quick start, the reference sections, the reference application and the actuator.")
 # Links into the generated API reference (docs/html/api/), checked only when it exists.
 API_PREFIX = "html/api/"
 

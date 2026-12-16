@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# yaml-language-server: $schema=../../firmware/python/sdk/src/nodescale_sdk/pack.schema.json
+# The actuator pack: the actuator application, which drives one valve, damper,
+# gate, linear actuator or switched load to where the gateway wants it
+# (firmware/python/docs/Actuator.md). Its feature set, actuator, is declared in
+# the application, so the gateway learns it from the bundle and needs no code of
+# this pack's: no gateway package, no console pages.
+apiVersion: nodescale/v1alpha2
+kind: Pack
+metadata:
+  name: actuator
+  title: Actuator
+spec:
+  owner: NodeScale
+  firmware:
+    # Build its bundle with `bundle.py build actuator --apps packs/actuator/apps`.
+    apps:
+      - packs/actuator/apps/actuator
+  agent:
+    path: packs/actuator/agent

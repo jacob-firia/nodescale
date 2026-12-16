@@ -24,6 +24,9 @@ Three things go together:
   links to it rather than restating the calls (1.4).
 - **[EnvSensor.md](EnvSensor.md)**: the reference application, `envsensor`, as a worked example
   and as a specification of what it does.
+- **[Actuator.md](Actuator.md)**: `actuator`, an application that drives a valve, damper, gate or
+  other actuator: a worked example of an application's own *feature set* (3.6), safe outputs
+  (1.9), commands, validated writes (3.4) and a fault latch.
 
 How the core works inside (tasks, the data model engine, the network, flash) is
 [TheoryOfOps.md](../../docs/TheoryOfOps.md), and how it installs firmware and
@@ -596,6 +599,9 @@ ka.renew()               # from the application's own loop, well inside 500 ms
 ka.frames(new_a, new_b)  # the channels changed
 status = ka.reply()      # the status byte the last frame clocked back
 ```
+
+The `actuator` application drives every line that energises its actuator this way, on a lease
+renewed each tick ([Actuator.md 2](Actuator.md#2-wiring)).
 
 **Counting.** Edges a `Pin.irq()` would miss go to `machine.Counter` (a flow meter, any
 pulse-output meter). An RS-485 transceiver is
@@ -1962,7 +1968,7 @@ with the section of this guide that explains it.
 | Boot, install, rollback, failures | `firmware/node/mp/modules/_boot.py`, `_install.py`; `firmware/node/bundle_mgr.c`, `supervisor.c`, `mp/vm.c` |
 | The data model | `shared/features_<pack>.py`, `shared/feature_allocation.lock.yaml`; `firmware/core/data_model.c` |
 | The bundle format | `firmware/core/ota/bundle.h`, `firmware/python/tools/bundle.py` |
-| A worked application | `packs/demo/apps/envsensor/`, [EnvSensor.md](EnvSensor.md) |
+| A worked application | `packs/demo/apps/envsensor/`, [EnvSensor.md](EnvSensor.md); one that declares its own set and drives an output, `packs/actuator/apps/actuator/`, [Actuator.md](Actuator.md) |
 
 **Never edit:** `firmware/python/gen/nodescale_features/` (regenerate it, 3.2), `features.h` and
 `features.c` anywhere, the symlinked copies of `shared/` files, the vendored

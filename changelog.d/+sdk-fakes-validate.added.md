@@ -1,0 +1,1 @@
+The SDK's laptop fakes now have `nodescale.dm.validate()`, `nodescale.net.contact()` and `gateway_status()`, and let an application reset an `rw` command with `dm.set()`, as a node does; `Node.gateway_silent()` stops the gateway being heard.

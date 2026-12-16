@@ -1,0 +1,69 @@
+{
+  "v": 1,
+  "sets": {
+    "actuator": {
+      "label": "Actuator",
+      "help": "A valve, damper, gate, linear actuator or switched load. 0 % is the closed end.",
+      "alarms": {
+        "state": 25, "active": 26, "rtn": 27, "ack": 28,
+        "bits": {
+          "0": {"label": "Move did not arrive", "severity": "critical"},
+          "1": {"label": "Both limit inputs made", "severity": "critical"},
+          "2": {"label": "Gateway lost", "severity": "warning"},
+          "3": {"label": "Stopped by command", "severity": "info"}
+        }
+      },
+      "props": {
+        "1": {"label": "Setpoint", "unit": "%", "decimals": 0, "min": 0, "max": 100, "kind": "setting",
+              "writable": true,
+              "help": "Where it should be. On/off: 50 % or more is open. Refused while it is latched off."},
+        "2": {"label": "Stop", "kind": "command", "writable": true,
+              "help": "Stop now and latch off. Fault clear lets it move again."},
+        "3": {"label": "Fault clear", "kind": "command", "writable": true,
+              "help": "Clear the latch, so it follows the setpoint again."},
+        "4": {"label": "Calibrate", "kind": "command", "writable": true,
+              "help": "Run to the closed end and, with limit inputs, on to the open end, timing the stroke."},
+        "5": {"label": "Position", "unit": "%", "decimals": 0, "min": 0, "max": 100, "kind": "measurement"},
+        "6": {"label": "Position from", "kind": "state",
+              "enum": {"0": "Unknown", "1": "Limit input", "2": "Run time", "3": "Feedback"}},
+        "7": {"label": "Motion", "kind": "state",
+              "enum": {"0": "Stopped", "1": "Opening", "2": "Closing", "3": "Calibrating"}},
+        "8": {"label": "Closed limit", "kind": "state"},
+        "9": {"label": "Open limit", "kind": "state"},
+        "10": {"label": "Fault", "kind": "state",
+               "enum": {"0": "None", "1": "Move did not arrive", "2": "Both limit inputs made",
+                        "3": "Stopped by command"}},
+        "11": {"label": "Latched off", "kind": "state"},
+        "12": {"label": "Measured stroke", "unit": "s", "decimals": 1, "kind": "diagnostic"},
+        "13": {"label": "Moves", "kind": "counter"},
+        "14": {"label": "Following", "kind": "state",
+               "enum": {"0": "Setpoint", "1": "Start-up rule", "2": "Lost-gateway rule"}},
+        "15": {"label": "Profile", "kind": "setting", "writable": true, "commission": true,
+               "enum": {"0": "On/off", "1": "Positioner"}},
+        "16": {"label": "Drive", "kind": "setting", "writable": true, "commission": true,
+               "enum": {"0": "None", "1": "Spring return", "2": "Open and close lines", "3": "H-bridge"}},
+        "17": {"label": "Limit inputs", "kind": "setting", "writable": true, "commission": true,
+               "enum": {"0": "None", "1": "Switches to ground", "2": "Active high"}},
+        "18": {"label": "Stroke time", "unit": "s", "decimals": 1, "min": 0.5, "max": 600, "kind": "setting",
+               "writable": true, "commission": true,
+               "help": "End to end, for a position estimated from run time."},
+        "19": {"label": "Move timeout", "unit": "s", "min": 1, "max": 3600, "kind": "setting", "writable": true,
+               "help": "More than the stroke time and a tenth: a move still driving after this long latches off."},
+        "20": {"label": "Deadband", "unit": "%", "decimals": 1, "min": 0.5, "max": 25, "kind": "setting",
+               "writable": true},
+        "21": {"label": "Gateway lost after", "unit": "s", "min": 0, "max": 65535, "kind": "setting",
+               "writable": true, "help": "0: never."},
+        "22": {"label": "With the gateway lost", "kind": "setting", "writable": true,
+               "enum": {"0": "Keep the setpoint", "1": "Go to 0 %", "2": "Go to 100 %"}},
+        "23": {"label": "At start-up", "kind": "setting", "writable": true,
+               "enum": {"0": "Stay", "1": "Go to 0 %", "2": "Go to 100 %", "3": "Follow the setpoint"},
+               "help": "Applies from the node's start until the gateway is in touch again."},
+        "24": {"label": "Reverse direction", "kind": "setting", "writable": true},
+        "25": {"label": "Alarm", "kind": "alarm_state"},
+        "26": {"label": "Active alarms", "kind": "alarm_bits"},
+        "27": {"label": "Returned alarms", "kind": "alarm_bits"},
+        "28": {"label": "Alarm acknowledge", "kind": "alarm_ack"}
+      }
+    }
+  }
+}

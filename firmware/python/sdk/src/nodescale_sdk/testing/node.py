@@ -122,6 +122,10 @@ class Node:
         self.net_state = "up"
         self.net_registered = True
         self.net_callback: Callable[[str, bool], Any] | None = None
+        #: When the gateway was last heard, on the clock; ``None`` while it is heard all the time.
+        self.heard_at: float | None = None
+        #: The status word the gateway's advertisements carry; ``None`` before the first.
+        self.gateway_word: int | None = None
         self.led_state = 0
         self.led_pattern = (500, 500)
         self.ble_scan: dict[str, Any] | None = None
@@ -264,12 +268,29 @@ class Node:
     def net_down(self) -> None:
         """The node loses the mesh, and with it the gateway's registration."""
         self.net_state, self.net_registered = "down", False
+        self.gateway_silent()
         self._net_changed(False)
 
     def net_up(self, *, registered: bool = True, rejoined: bool = True) -> None:
         """The node is back on the mesh; *registered* once the gateway has polled it."""
         self.net_state, self.net_registered = "up", registered
+        if registered:
+            self.heard_at = None
         self._net_changed(rejoined)
+
+    def gateway_silent(self) -> None:
+        """The gateway stops being heard (its advertisements and its requests), the link up or not.
+
+        ``nodescale.net.contact()`` counts from now until ``net_up()``.
+        """
+        if self.heard_at is None:
+            self.heard_at = self.clock
+
+    def gateway_silence_ms(self) -> int:
+        """Milliseconds since the gateway was last heard, held at 2**30 - 1 as the core holds it."""
+        if self.heard_at is None:
+            return 0
+        return min(int((self.clock - self.heard_at) * 1000), (1 << 30) - 1)
 
     def _net_changed(self, rejoined: bool) -> None:
         if self.net_callback is not None:
