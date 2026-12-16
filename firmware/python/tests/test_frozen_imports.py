@@ -20,9 +20,14 @@ unless each module is:
   (with py/mpconfig.h's defaults); or
 - in APP_SIDE below, with the reason it is never needed by the core itself.
 
+A from-import of a frozen package (`from asyncio import task`, or `from . import task` inside
+it) loads each name as the package's own module when the package has no such attribute, so a name
+with a module file in the package's folder must be frozen too; a name with none is an attribute.
+
 An import in an except clause that catches ImportError (a bare except does) is a fallback for a
-module the try's own import found missing, so it is not checked. Imports made by __import__() with a computed name are not
-seen.
+module the try's own import found missing, so it is not checked. Imports made by __import__() with
+a computed name are not seen, nor are the modules a package's __getattr__ loads lazily (asyncio's
+_attrs, which its own manifest freezes).
 """
 
 import ast
@@ -121,8 +126,8 @@ def _fallbacks(node):
 
 
 def imports_of(source, module, is_package=False):
-    """[(imported module, line)] for every import statement in @p source, the module named
-    @p module, at any depth, but an import's fallback (_fallbacks())."""
+    """[(imported module, line, names a from-import takes from it)] for every import statement in
+    @p source, the module named @p module, at any depth, but an import's fallback (_fallbacks())."""
     found = []
     package = module if is_package else module.rpartition(".")[0]
 
@@ -133,7 +138,7 @@ def imports_of(source, module, is_package=False):
         if id(node) in skip:
             return
         if isinstance(node, ast.Import):
-            found.extend((a.name, node.lineno) for a in node.names)
+            found.extend((a.name, node.lineno, ()) for a in node.names)
         elif isinstance(node, ast.ImportFrom):
             if node.level:
                 base = package.split(".") if package else []
@@ -141,7 +146,7 @@ def imports_of(source, module, is_package=False):
                 name = ".".join(base + ([node.module] if node.module else []))
             else:
                 name = node.module
-            found.append((name, node.lineno))
+            found.append((name, node.lineno, tuple(a.name for a in node.names if a.name != "*")))
         for child in ast.iter_child_nodes(node):
             walk(child)
 
@@ -156,9 +161,9 @@ def test_imports_inside_functions_and_from_forms_are_found():
            "try:\n    import l\nexcept:\n    import m\n"
            "try:\n    x = 1\n    import n\nexcept Exception:\n    import o\n")
     # A fallback is skipped; a recovery path after other work (o) is not.
-    assert sorted(n for n, _ in imports_of(src, "m")) == ["a", "b.c", "d", "g", "h", "j", "l", "n", "o"]
-    assert [n for n, _ in imports_of("from . import core\nfrom .task import T\n", "pkg", True)] == \
-        ["pkg", "pkg.task"]
+    assert sorted(n for n, _, _ in imports_of(src, "m")) == ["a", "b.c", "d", "g", "h", "j", "l", "n", "o"]
+    assert [(n, names) for n, _, names in imports_of("from . import core\nfrom .task import T\n", "pkg", True)] == \
+        [("pkg", ("core",)), ("pkg.task", ("T",))]
 
 
 # --- What the node provides ------------------------------------------------------------------
@@ -182,35 +187,67 @@ def _defines(path, only_defaults):
     return out
 
 
+def _conditional_defines(path):
+    """{macro: [(the #if conditions in force, value text)]} for the defines in @p path that are
+    not an `#ifndef` default: plain constants (MICROPY_FLOAT_IMPL_FLOAT), and those under some other
+    #if, as mpconfig.h sets MICROPY_PY_BUILTINS_FLOAT in MICROPY_FLOAT_IMPL's #if chain. The
+    include guard is left out."""
+    with open(path) as f:
+        lines = f.readlines()
+    out = {}
+    for line, conds in _with_conditions(lines):
+        m = re.match(r"\s*#\s*define\s+(\w+)(?:\s+(.*?))?\s*(?://.*)?$", line.strip())
+        if not m:
+            continue
+        conds = [c for c in conds if not re.fullmatch(r"!defined\(MICROPY_INCLUDED_\w+\)", c)]
+        if not conds or conds[-1] != "!defined(%s)" % m.group(1):
+            out.setdefault(m.group(1), []).append((conds, m.group(2) or "1"))
+    return out
+
+
 class Config:
     """The port's preprocessor configuration: mpconfigport.h over py/mpconfig.h's defaults.
 
-    A macro that no header of MicroPython's py/ or extmod/ or of the port defines is 0, as the C
-    preprocessor has it; one defined there in any other way (under some other #if) is one this
-    cannot resolve, and a module behind it does not count as built in."""
+    A define under some other #if in py/mpconfig.h takes the value of the branch whose conditions
+    hold. A macro that no header of MicroPython's py/ or extmod/ or of the port defines is 0, as
+    the C preprocessor has it; one defined there in any other way is one this cannot resolve, and
+    a module behind it does not count as built in."""
 
     def __init__(self):
         self.macros = _defines(MPCONFIG, only_defaults=True)
         self.macros.update(_defines(MPCONFIGPORT, only_defaults=False))
+        self.conditional = _conditional_defines(MPCONFIG)
         self.anywhere = set()
         for folder in (os.path.join(MPY_DIR, "py"), os.path.join(MPY_DIR, "extmod"), PORT_DIR):
             for fn in os.listdir(folder):
                 if fn.endswith(".h"):
                     self.anywhere |= set(_defines(os.path.join(folder, fn), only_defaults=False))
 
-    def _known(self, name):
-        if name in self.macros:
-            return True
-        if name in self.anywhere:
-            raise LookupError(name)
-        return False
+    def _branch(self, name, seen):
+        """The value text of @p name's conditional define whose conditions hold, or None."""
+        for conds, text in self.conditional[name]:
+            if all(self.eval(c, seen) for c in conds):
+                return text
+        return None
 
-    def value(self, name, seen=()):
-        if not self._known(name):
-            return 0
+    def _text(self, name, seen=()):
+        """@p name's value text, or None when it is not defined."""
         if name in seen:
             raise LookupError(name + " refers to itself")
-        return self.eval(self.macros[name], seen + (name,))
+        if name in self.macros:
+            return self.macros[name]
+        if name in self.conditional:
+            return self._branch(name, seen + (name,))
+        if name in self.anywhere:
+            raise LookupError(name)
+        return None
+
+    def _known(self, name):
+        return self._text(name) is not None
+
+    def value(self, name, seen=()):
+        text = self._text(name, seen)
+        return 0 if text is None else self.eval(text, seen + (name,))
 
     def eval(self, expr, seen=()):
         """An #if expression's value; LookupError when it names a macro this cannot resolve."""
@@ -234,10 +271,11 @@ class Config:
 REGISTER = re.compile(r"^\s*MP_REGISTER_(?:EXTENSIBLE_)?MODULE\(\s*MP_QSTR_(\w+)\s*,")
 
 
-def _conditions(lines, upto):
-    """The #if conditions in force at line @p upto, as expressions."""
+def _with_conditions(lines):
+    """(line, the #if conditions in force there, as expressions) for each of @p lines."""
     stack = []
-    for line in lines[:upto]:
+    for line in lines:
+        yield line, [now for _, now in stack]
         s = line.strip()
         m = re.match(r"#\s*(if|ifdef|ifndef|elif|else|endif)\b\s*(.*)", s)
         if not m:
@@ -257,7 +295,6 @@ def _conditions(lines, upto):
             stack[-1] = [taken, "!(%s)" % taken]
         elif kind == "endif":
             stack.pop()
-    return [now for _, now in stack]
 
 
 def registered_modules(config):
@@ -273,12 +310,12 @@ def registered_modules(config):
                 path = os.path.join(root, fn)
                 with open(path, errors="replace") as f:
                     lines = f.readlines()
-                for i, line in enumerate(lines):
+                for line, conds in _with_conditions(lines):
                     m = REGISTER.match(line)
                     if not m:
                         continue
                     try:
-                        on = all(config.eval(c) for c in _conditions(lines, i))
+                        on = all(config.eval(c) for c in conds)
                     except LookupError as e:
                         on = "unresolved " + str(e)
                     out.setdefault(m.group(1), []).append((os.path.relpath(path, REPO), on))
@@ -297,7 +334,8 @@ def builtins_of(registered):
 def test_the_port_s_configuration_decides_what_is_built_in(provided):
     names = builtins_of(provided)
     # Registered and on for this port: the ones the core's own modules use.
-    for name in ("sys", "os", "vfs", "json", "binascii", "nodescale", "_flashbdev"):
+    # math: mpconfig.h defines MICROPY_PY_BUILTINS_FLOAT in MICROPY_FLOAT_IMPL's #if chain.
+    for name in ("sys", "os", "vfs", "json", "binascii", "nodescale", "_flashbdev", "math"):
         assert name in names, f"{name}: {provided.get(name)}"
     # Registered in MicroPython, but this port turns them off (mpconfigport.h), or nothing enables them.
     for name in ("framebuf", "uctypes", "cmath", "hashlib", "socket", "ssl"):
@@ -307,25 +345,62 @@ def test_the_port_s_configuration_decides_what_is_built_in(provided):
 # --- The check ---------------------------------------------------------------------------------
 
 
-def test_every_module_the_frozen_code_imports_is_on_the_node(frozen, provided):
-    assert {"_boot", "_install", "_paths", "board", "_profile"} <= set(frozen), sorted(frozen)
+def unfrozen_modules_of(package, names, frozen):
+    """The modules of frozen @p package that `from package import names` loads but the freeze list
+    leaves out: each name with a module file in the package's folder and no frozen module."""
+    path = frozen.get(package)
+    if not path or os.path.basename(path) != "__init__.py":
+        return []
+    folder = os.path.dirname(path)
+    return [package + "." + n for n in names if package + "." + n not in frozen and
+            (os.path.exists(os.path.join(folder, n + ".py")) or
+             os.path.exists(os.path.join(folder, n, "__init__.py")))]
+
+
+def missing_imports(frozen, provided):
+    """Each import in a frozen module that the node cannot meet, as `file:line imports name (why)`."""
     builtins = builtins_of(provided)
     missing = []
     for module, path in sorted(frozen.items()):
         with open(path) as f:
             src = f.read()
         is_package = os.path.basename(path) == "__init__.py"
-        for name, line in imports_of(src, module, is_package):
+        where = os.path.relpath(path, REPO)
+        for name, line, names in imports_of(src, module, is_package):
             top = name.split(".")[0]
             if name in frozen or top in builtins or top in APP_SIDE:
+                missing.extend(f"{where}:{line} imports {sub} (its package is frozen, this module of it is not)"
+                               for sub in unfrozen_modules_of(name, names, frozen))
                 continue
-            where = os.path.relpath(path, REPO)
             hint = ""
             if os.path.exists(os.path.join(PORT_DIR, "modules", top + ".py")):
                 hint = " (it is in node/mp/modules/ but not in the freeze list)"
+            elif any(isinstance(on, str) for _, on in provided.get(top, ())):
+                hint = (f" (registered under a condition this test cannot resolve: {provided[top]}; "
+                        "if the port builds it, teach Config that macro)")
             elif top in provided:
                 hint = f" (registered, but not built for this port: {provided[top]})"
             missing.append(f"{where}:{line} imports {name}{hint}")
+    return missing
+
+
+def test_a_from_import_of_a_frozen_package_needs_each_module_it_names_frozen(frozen, provided, tmp_path):
+    # asyncio is frozen but its task.py is not (the C _asyncio module stands in for it); sleep_ms
+    # is an attribute and core a frozen module of it, so only task is missing.
+    probes = {"_probe": "from asyncio import task, sleep_ms, core\n",
+              "asyncio._probe": "from . import task\n"}
+    with_probes = dict(frozen)
+    for module, src in probes.items():
+        with_probes[module] = str(tmp_path / (module + ".py"))
+        with open(with_probes[module], "w") as f:
+            f.write(src)
+    found = [m.split(" imports ")[1].split(" ")[0] for m in missing_imports(with_probes, provided)]
+    assert found == ["asyncio.task", "asyncio.task"], found
+
+
+def test_every_module_the_frozen_code_imports_is_on_the_node(frozen, provided):
+    assert {"_boot", "_install", "_paths", "board", "_profile"} <= set(frozen), sorted(frozen)
+    missing = missing_imports(frozen, provided)
     assert not missing, ("modules the node does not have, which firmware/node/mp/manifest.py must "
                          "freeze:\n  " + "\n  ".join(missing))
 
@@ -334,5 +409,5 @@ def test_each_app_side_import_is_still_imported(frozen):
     seen = set()
     for module, path in frozen.items():
         with open(path) as f:
-            seen |= {n.split(".")[0] for n, _ in imports_of(f.read(), module, path.endswith("__init__.py"))}
+            seen |= {n.split(".")[0] for n, _, _ in imports_of(f.read(), module, path.endswith("__init__.py"))}
     assert set(APP_SIDE) <= seen, f"APP_SIDE names a module no frozen module imports: {set(APP_SIDE) - seen}"
