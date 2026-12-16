@@ -1395,6 +1395,7 @@ python3 firmware/python/tools/render_docs.py                                <spa
 <tr><td>2, lost-gateway rule</td><td><code>silence_do</code> while the gateway has been unheard for longer than <code>silence_s</code> (0, the default, never): keep the setpoint (the default), go to 0 %, go to 100 %. The setpoint again once the gateway is heard</td></tr>
 </tbody></table></div>
 <p>"Unheard" is both of the gateway's paths silent, its advertisements and its requests (<code>nodescale.net.contact()</code>, <a href="#appguide-27-the-network">AppGuide.md 2.7</a>), since an advertisement alone is often lost for minutes deep in a mesh.</p>
+<p>With a gateway on the network, the start-up rule lasts only the seconds until the node is heard again. The node then follows the <code>setpoint</code> it kept, which is the last one it took. If the gateway's setpoint changed while the node was off the network, the actuator can start briefly toward that old value. It turns round at the gateway's next poll, which re-sends the setpoint the node does not yet report. Where even a brief move matters (a valve a person may be working on, say), have the gateway write the setpoint it wants as soon as it hears the node again.</p>
 <p>The commands are <code>rw</code> properties the gateway sends once; the application resets each in the same batch it reads it in (<a href="#appguide-33-what-an-application-may-write">AppGuide.md 3.3</a>), clear first, then stop, then calibrate:</p>
 <div class="table-wrap"><table>
 <thead><tr>

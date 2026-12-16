@@ -114,6 +114,13 @@ The target is `setpoint`, unless a rule puts something in its place; `override` 
 (`nodescale.net.contact()`, [AppGuide.md 2.7](AppGuide.md#27-the-network)), since an
 advertisement alone is often lost for minutes deep in a mesh.
 
+With a gateway on the network, the start-up rule lasts only the seconds until the node is heard
+again. The node then follows the `setpoint` it kept, which is the last one it took. If the
+gateway's setpoint changed while the node was off the network, the actuator can start briefly
+toward that old value. It turns round at the gateway's next poll, which re-sends the setpoint the
+node does not yet report. Where even a brief move matters (a valve a person may be working on,
+say), have the gateway write the setpoint it wants as soon as it hears the node again.
+
 The commands are `rw` properties the gateway sends once; the application resets each in the same
 batch it reads it in ([AppGuide.md 3.3](AppGuide.md#33-what-an-application-may-write)), clear
 first, then stop, then calibrate:
