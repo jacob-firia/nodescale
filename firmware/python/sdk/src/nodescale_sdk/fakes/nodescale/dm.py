@@ -38,5 +38,14 @@ def alarm_set(set, alarm_id, active):  # noqa: A002
     _node.dm.alarm_set(set, alarm_id, active)
 
 
+REFUSED_ERROR = 253
+REFUSED_BUSY = 254
+REFUSED_NO_APP = 255
+
+
+def validate(set, callback, props=None):  # noqa: A002
+    _node.dm.validate(set, callback, props)
+
+
 def on_written(set, callback):  # noqa: A002
     _node.dm.on_written(set, callback)

@@ -210,6 +210,53 @@ def test_net_state_and_its_callback(app):
     assert node.load("__main__").changes == [("down", False, False), ("up", False, False)]
 
 
+def test_net_contact_counts_the_gateways_silence(app):
+    node = app("""
+        from nodescale import net, sys
+        buf = [7, 7]
+        sys.ready()
+    """).start()
+    main = node.load("__main__")
+    net = node.load("nodescale.net")
+    assert net.contact(main.buf) is main.buf and main.buf == [0, 0]
+    assert net.gateway_status() is None
+    node.gateway_silent()
+    node.run_for(2.5)
+    assert net.contact() == (2500, 2500)
+    node.net_up()
+    assert net.contact(main.buf) == [0, 0]
+    node.gateway_word = 5
+    assert net.gateway_status() == (5, 0)
+    with pytest.raises(TypeError):
+        net.contact((0, 0))
+
+
+def test_dm_validate_holds_a_group_whole_and_remembers_a_refusal(app):
+    node = app("""
+        from nodescale import dm, sys
+        from nodescale_features import probe
+        asked = []
+        def check(candidate, current):
+            asked.append(candidate[probe.SAMPLE_INTERVAL])
+            return 7 if candidate[probe.SAMPLE_INTERVAL] > 100 else None
+        with dm.batch():
+            dm.register(probe)
+            dm.validate(probe, check, (probe.SAMPLE_INTERVAL,))
+        sys.ready()
+    """).start()
+    main = node.load("__main__")
+    node.write("probe", "sample_interval", 500)
+    assert node.read("probe", "sample_interval") == 10
+    assert node.dm.by_name("probe").refusals == [(7, {2: 500})]
+    node.write("probe", "sample_interval", 500)            # the same candidate: not asked again
+    node.write("probe", "sample_interval", 10)             # unchanged: applies without asking
+    node.write("probe", "sample_interval", 20)
+    assert main.asked == [500, 20] and node.read("probe", "sample_interval") == 20
+    dm = node.load("nodescale.dm")
+    with pytest.raises(ValueError, match="RW_NV"):
+        dm.validate(main.probe, main.check, (1,))     # samples: read-only
+
+
 def test_nv_records(app):
     node = app("""
         from nodescale import nv, sys

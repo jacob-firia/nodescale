@@ -83,8 +83,11 @@ reads each set's properties and display facts from
 `GET /api/v1/nodes/{id}/advanced/schema`. A card of its own is a change in the pack's console
 pages, in its web side (the reference application's is [`packs/demo/web/`](../packs/demo/web/)).
 
-## An example
+## Examples
 
 The reference application's walkthrough,
 [`packs/demo/docs/walkthrough.md`](../packs/demo/docs/walkthrough.md), names the files these
-steps touch for its `envsns` set.
+steps touch for its `envsns` set, which its pack's fragment holds. The actuator application
+declares its set itself: [`sets/actuator.json`](../packs/actuator/apps/actuator/sets/actuator.json)
+and [`spec.json`](../packs/actuator/apps/actuator/spec.json) beside its `main.py`
+([`Actuator.md`](../firmware/python/docs/Actuator.md) section 6).
