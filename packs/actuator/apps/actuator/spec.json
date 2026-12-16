@@ -57,7 +57,7 @@
                "enum": {"0": "Keep the setpoint", "1": "Go to 0 %", "2": "Go to 100 %"}},
         "23": {"label": "At start-up", "kind": "setting", "writable": true,
                "enum": {"0": "Stay", "1": "Go to 0 %", "2": "Go to 100 %", "3": "Follow the setpoint"},
-               "help": "Applies until the setpoint changes."},
+               "help": "Applies from the node's start until the gateway is in touch again."},
         "24": {"label": "Reverse direction", "kind": "setting", "writable": true},
         "25": {"label": "Alarm", "kind": "alarm_state"},
         "26": {"label": "Active alarms", "kind": "alarm_bits"},

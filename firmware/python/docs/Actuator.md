@@ -51,7 +51,7 @@ while the enable is off, and it changes only while the enable is off.
 A drive never energises both directions, and after any change of direction keeps every line off
 for 200 ms before energising again, so a relay pair never shorts a motor and an H-bridge never
 reverses under load. A drive set up anew (at start, or after a change of wiring) waits the same
-200 ms before it energises anything. `invert` swaps the two directions, for an actuator wired the
+200 ms, counted from its first tick, before it energises anything, a spring-return drive included. `invert` swaps the two directions, for an actuator wired the
 other way round.
 
 `limits` says whether limit inputs are wired, `LIMIT_MIN` at the closed end and `LIMIT_MAX` at the
@@ -107,7 +107,7 @@ The target is `setpoint`, unless a rule puts something in its place; `override` 
 | `override` | The target |
 |---|---|
 | 0, setpoint | `setpoint`. In the on/off profile, 50 % or more is open |
-| 1, start-up rule | `boot_do` from the node's start until `setpoint` changes: stay (the default), go to 0 %, go to 100 %. `boot_do` 3 follows `setpoint` from the start. A soft restart of the application (a crash, the heap guard) is not a start: it carries on following `setpoint` |
+| 1, start-up rule | `boot_do` from the node's start until the gateway is in touch again (it has the node's registration, or it writes anything): stay (the default), go to 0 %, go to 100 %. `boot_do` 3 follows `setpoint` from the start. It covers a node that starts with no gateway to follow; once the gateway is back, the `setpoint` the node kept is the gateway's again. A soft restart of the application (a crash, the heap guard) is not a start: it carries on following `setpoint` |
 | 2, lost-gateway rule | `silence_do` while the gateway has been unheard for longer than `silence_s` (0, the default, never): keep the setpoint (the default), go to 0 %, go to 100 %. The setpoint again once the gateway is heard |
 
 "Unheard" is both of the gateway's paths silent, its advertisements and its requests

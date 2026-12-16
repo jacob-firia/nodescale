@@ -192,6 +192,17 @@ def test_a_positioner_stops_at_the_setpoint_and_keeps_the_deadband():
     assert abs(plant.pos - 20.0) <= 1.0 and mot.moves == moves + 1
 
 
+def test_a_positioner_turned_round_mid_move_goes_to_its_new_setpoint():
+    mot, plant = rig(profile=m.POSITIONER, limits=True)
+    run(mot, plant, 0.0, 1)
+    ran = run(mot, plant, 80.0, 4)
+    assert mot.out == 1 and 30.0 < plant.pos < 50.0
+    for _ in range(80):
+        plant.move(ran, TICK)
+        ran = mot.step(TICK, ran, 30.0, plant.at_min(), plant.at_max())
+    assert abs(plant.pos - 30.0) <= 1.0 and abs(mot.pos - 30.0) <= 1.0 and mot.out == 0
+
+
 def test_a_positioner_to_an_end_seats_on_the_limit():
     mot, plant = rig(profile=m.POSITIONER, limits=True)
     run(mot, plant, 100.0, 11)
@@ -297,7 +308,7 @@ def test_a_change_of_drive_forgets_the_position():
 
 def settled(d):
     """A new drive, once its first dead time has run."""
-    for _ in range(drives.DEAD_MS // TICK):
+    for _ in range(drives.DEAD_MS // TICK + 1):     # its first tick counts from itself
         d.apply(0, TICK)
     return d
 
@@ -305,7 +316,17 @@ def settled(d):
 def test_a_new_drive_waits_the_dead_time_before_it_energises():
     a, b = Line(), Line()
     d = drives.Pair(a, b)
-    assert [d.apply(1, TICK) for _ in range(3)] == [0, 1, 1]      # 200 ms after it was made
+    # The first tick's time passed before the drive was made: the dead time starts there.
+    assert [d.apply(1, TICK) for _ in range(4)] == [0, 0, 1, 1]
+
+
+def test_a_new_spring_return_drive_waits_the_dead_time_too():
+    line = Line()
+    d = drives.Single(line)
+    assert [d.apply(1, TICK) for _ in range(4)] == [0, 0, 1, 1] and line.duty
+    d.apply(0, TICK)
+    assert line.duty == 0
+    assert d.apply(1, TICK) == 0, "off, then on again: the dead time again"
 
 
 def test_a_pair_never_energises_both_and_waits_the_dead_time_to_reverse():
@@ -342,7 +363,7 @@ def test_an_hbridge_changes_direction_only_with_the_enable_off():
 
 def test_every_tick_renews_the_lease_so_a_stalled_loop_lets_go():
     line = Line()
-    d = drives.Single(line)
+    d = settled(drives.Single(line))
     for _ in range(5):
         d.apply(1, TICK)
         line.tick(TICK)
@@ -355,20 +376,21 @@ def test_every_tick_renews_the_lease_so_a_stalled_loop_lets_go():
 # ------------------------------------------------------------ intent
 
 
-def test_at_start_up_stay_holds_until_the_setpoint_changes():
-    aim = it.Intent(it.BOOT_STAY, 40.0)
+def test_at_start_up_stay_holds_until_the_gateway_is_heard():
+    aim = it.Intent(it.BOOT_STAY)
     assert aim.target(40.0, it.LOST_KEEP, False) is None and aim.override == it.BOOT
-    assert aim.target(55.0, it.LOST_KEEP, False) == 55.0 and aim.override == it.FOLLOW
-    assert aim.target(40.0, it.LOST_KEEP, False) == 40.0, "the rule does not come back"
+    aim.heard()
+    assert aim.target(40.0, it.LOST_KEEP, False) == 40.0 and aim.override == it.FOLLOW
+    assert aim.target(40.0, it.LOST_KEEP, True) == 40.0, "the rule does not come back"
 
 
 @pytest.mark.parametrize(("rule", "want"), [(it.BOOT_TO_0, 0.0), (it.BOOT_TO_100, 100.0), (it.BOOT_FOLLOW, 40.0)])
 def test_the_other_start_up_rules(rule, want):
-    assert it.Intent(rule, 40.0).target(40.0, it.LOST_KEEP, False) == want
+    assert it.Intent(rule).target(40.0, it.LOST_KEEP, False) == want
 
 
 def test_a_lost_gateway_rule_wins_while_lost_then_the_setpoint_again():
-    aim = it.Intent(it.BOOT_FOLLOW, 40.0)
+    aim = it.Intent(it.BOOT_FOLLOW)
     assert aim.target(40.0, it.LOST_TO_0, True) == 0.0 and aim.override == it.LOST
     assert aim.target(40.0, it.LOST_TO_0, False) == 40.0 and aim.override == it.FOLLOW
     assert aim.target(40.0, it.LOST_KEEP, True) == 40.0

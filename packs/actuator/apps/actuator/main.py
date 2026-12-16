@@ -184,6 +184,7 @@ def commands():
 
 def written(s):
     pending[0] = True
+    aim.heard()
 
 
 def publish(lost):
@@ -222,6 +223,8 @@ async def control():
         net.contact(contact)
         silent = contact[0] if contact[0] < contact[1] else contact[1]
         lost = it.lost(silent, cfg[1])
+        if aim.boot and net.registered():
+            aim.heard()
         target = aim.target(cfg[0], cfg[2], lost)
         read_limits()
         out = mot.step(dt, ran, target, limit_made[0], limit_made[1])
@@ -269,12 +272,12 @@ if kept:
     latch_saved[0] = kept[0]
     if not mot.latched:
         mot.trip(kept[0])           # latched before a reboot: still latched
-if stopped:
-    mot.trip(m.FAULT_STOPPED)
+if stopped and not mot.latched:
+    mot.trip(m.FAULT_STOPPED)       # a latch already held keeps its own cause
 
 # The start-up rule is for a node that starts; a soft restart (a crash, the heap guard)
 # carries on following the setpoint.
-aim = it.Intent(it.BOOT_FOLLOW if started == "same" else dm.get(A, A.BOOT_DO), cfg[0])
+aim = it.Intent(it.BOOT_FOLLOW if started == "same" else dm.get(A, A.BOOT_DO))
 dm.on_written(A, written)
 cli.register("act", status, "actuator: position, activity, latch and its cause")
 sys.ready()

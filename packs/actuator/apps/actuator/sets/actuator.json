@@ -47,7 +47,7 @@
     "22": {"name": "silence_do", "type": "uint8", "access": "rw_nv", "init": 0,
            "description": "With the gateway lost: keep setpoint, go to 0, go to 100"},
     "23": {"name": "boot_do", "type": "uint8", "access": "rw_nv", "init": 0,
-           "description": "At start, until setpoint changes: stay, go to 0, go to 100, follow setpoint"},
+           "description": "From the node's start until the gateway is heard: stay, go to 0, go to 100, follow setpoint"},
     "24": {"name": "invert", "type": "bool", "access": "rw_nv",
            "description": "Swap the drive's two directions"},
     "25": {"name": "alarm", "type": "uint8", "access": "read",

@@ -247,6 +247,7 @@ class Motion:
 
     def _start(self, goal):
         self._goal = goal
+        self.out = 0                        # each move chooses its own direction
         self._arrived = goal == _STAY
         self._drove = False
         self._out_ms = 0

@@ -23,7 +23,20 @@ FULL = 65535
 
 
 class Drive:
-    """No drive: nothing is wired, so nothing moves."""
+    """No drive: nothing is wired, so nothing moves.
+
+    A drive is set up anew at start and after any change of wiring, maybe a moment after
+    another drive ran on the same lines. So a new drive waits DEAD_MS before it energises
+    anything, counted from its first tick: the time before that passed under the old one.
+    """
+
+    def __init__(self):
+        self.quiet_ms = None           # off this long; None until its first tick
+
+    def _quiet(self, dt_ms):
+        """Count ``dt_ms`` more off; True once off for DEAD_MS."""
+        self.quiet_ms = 0 if self.quiet_ms is None else self.quiet_ms + dt_ms
+        return self.quiet_ms >= DEAD_MS
 
     def apply(self, out, dt_ms):
         """Apply Motion's output for the next tick; returns what runs now (-1, 0, +1)."""
@@ -37,32 +50,35 @@ class Single(Drive):
     """One line energises it toward 100, and a spring returns it to 0 when the line is off."""
 
     def __init__(self, line):
+        Drive.__init__(self)
         self.line = line
         self.on = False
 
     def apply(self, out, dt_ms):
-        if out > 0:
+        if out > 0 and (self.on or self._quiet(dt_ms)):
             self.line.drive(FULL, LEASE_MS)
             self.on = True
             return 1
         if self.on:
             self.line.safe()
             self.on = False
+            self.quiet_ms = 0
+        elif out <= 0:
+            self._quiet(dt_ms)
         return 0
 
     def safe(self):
         self.line.safe()
         self.on = False
+        self.quiet_ms = 0
 
 
 class _Reversing(Drive):
     """What a pair and an H-bridge share: the direction now, and the dead time."""
 
     def __init__(self):
+        Drive.__init__(self)
         self.running = 0
-        # A new drive waits the dead time before it energises anything: the drive it
-        # replaces may have been running a moment ago, on these lines or the other way.
-        self.quiet_ms = 0
         self.last = 0                  # the direction it last ran
 
     def apply(self, out, dt_ms):
@@ -73,9 +89,10 @@ class _Reversing(Drive):
             self._off()
             self.running = 0
             self.quiet_ms = 0
+            quiet = False
         else:
-            self.quiet_ms += dt_ms
-        if out and (out == self.last or self.quiet_ms >= DEAD_MS):
+            quiet = self._quiet(dt_ms)
+        if out and (quiet or out == self.last):
             if out != self.last:
                 self._direction(out)
             self._energise(out)

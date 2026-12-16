@@ -81,12 +81,39 @@ def commission(node, drive=PAIR, limits=TO_GROUND, **settings):
 
 
 def test_it_starts_still_with_its_position_unknown(node):
+    node.net_registered = False                 # a node just started: no gateway yet
     node.start()
     node.run_for(2)
     assert node.read(SET, "activity") == 0 and node.read(SET, "pos_src") == 0
     assert node.read(SET, "pos") != node.read(SET, "pos"), "NaN: unknown, not closed"
-    assert node.read(SET, "override") == 1, "the start-up rule (stay) holds until the setpoint changes"
+    assert node.read(SET, "override") == 1, "the start-up rule (stay) holds until the gateway is heard"
     assert node.outputs == [], "no drive set up: no line declared"
+    node.net_up()
+    node.run_for(0.3)
+    assert node.read(SET, "override") == 0
+
+
+def test_the_start_up_rule_ends_on_any_gateway_write(node):
+    node.net_registered = False
+    node.start()
+    node.run_for(1)
+    node.write(SET, "deadband", 3.0)
+    node.run_for(0.3)
+    assert node.read(SET, "override") == 0
+
+
+def test_a_change_to_spring_return_mid_move_waits_the_dead_time(node):
+    plant = commission(node)
+    node.write(SET, "setpoint", 100.0)
+    plant.run(3)
+    assert plant.line(board.MB1_PWM)
+    node.write(SET, "wiring", 1)
+    node.run_for(0.1)
+    assert plant.line(board.MB1_PWM) == 0 and plant.line(board.MB1_RST) == 0
+    node.run_for(0.1)
+    assert plant.line(board.MB1_PWM) == 0, "still within the dead time"
+    node.run_for(0.2)
+    assert plant.line(board.MB1_PWM), "energised again, after it"
 
 
 def test_a_setpoint_opens_it_to_the_open_limit(node):

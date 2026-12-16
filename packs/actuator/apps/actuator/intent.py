@@ -37,21 +37,23 @@ REFUSED_VALUE = 5          # a setting outside what it can take
 class Intent:
     """The target each tick: the setpoint, or what a rule puts in its place.
 
-    The start-up rule holds from the application's start until the setpoint changes:
-    a write from the gateway is the gateway taking over again. The lost-gateway rule
-    holds while the gateway is unheard for longer than ``silence_s``.
+    The start-up rule covers a node that starts with no gateway to follow: it holds from
+    the start until the gateway is back in touch (``heard``: it has the node's registration,
+    or it wrote anything). The setpoint the node kept is then the gateway's again. The
+    lost-gateway rule holds while the gateway is unheard for longer than ``silence_s``.
     """
 
-    def __init__(self, boot_do, setpoint):
+    def __init__(self, boot_do):
         self.boot_do = boot_do
         self.boot = boot_do != BOOT_FOLLOW
-        self.boot_setpoint = setpoint
         self.override = BOOT if self.boot else FOLLOW
+
+    def heard(self):
+        """The gateway is in touch: the start-up rule ends, for good."""
+        self.boot = False
 
     def target(self, setpoint, silence_do, lost):
         """The wanted position, 0 to 100, or None to stay; sets ``override``."""
-        if self.boot and setpoint != self.boot_setpoint:
-            self.boot = False
         if lost and silence_do != LOST_KEEP:
             self.override = LOST
             return 0.0 if silence_do == LOST_TO_0 else 100.0
