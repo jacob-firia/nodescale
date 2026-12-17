@@ -286,10 +286,12 @@ macro(nodescale_core _nc_target)
     # generated project sources and data model, the shared core's own C (the
     # data model, the gateway protocol, the coprocessor link and its RPC), the
     # node's own C but its port glue (port_core.c), and the runtime's services
-    # (the RTOS setup, LEDs, NV and reset). The VM's bridge, each mesh's node
-    # code (ports/<mesh>/node), the runtime's app loop and its core port stay at
-    # -Og, where a debugger is most wanted; to step through one of the others,
-    # drop it from this list locally.
+    # (the RTOS setup, LEDs, NV and reset). The VM's port is below. What stays
+    # at -Og is the glue, where a debugger is most wanted: each mesh's node code
+    # (ports/<mesh>/node), the node's port glue and network port selection, the
+    # runtime's app loop, core port and UART driver, and the project's target
+    # and mesh tables; to step through one of the others, drop it from this list
+    # locally.
     sisdk_sources(_nc_slc_sdk_src slc)
     file(GLOB _nc_qcbor_src ${_fw}/core/cbor/src/*.c)
     file(GLOB _nc_core_ota_src ${_fw}/core/ota/*.c)
@@ -413,9 +415,8 @@ macro(nodescale_core_vm_ _nc_target)
     set_property(SOURCE ${MICROPY_SOURCE_PY} ${MICROPY_SOURCE_EXTMOD} ${MICROPY_SOURCE_LIB}
         APPEND PROPERTY COMPILE_OPTIONS -Wno-unused-parameter -Wno-missing-field-initializers -Wno-sign-compare -Wno-shadow)
     # The VM's port (firmware/node/mp) at -Os in a debug build too: with it at
-    # -Og the debug image outgrows the flash region. The core's own C beside
-    # it stays at -Og; to step through a native module, drop it from this list
-    # locally.
+    # -Og the debug image outgrows the flash region. To step through a native
+    # module, drop it from this list locally.
     file(GLOB _nc_mp_port_src ${MICROPY_PORT_DIR}/*.c)
     set_property(SOURCE ${_nc_mp_port_src} APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:debug>:-Os>")
     # The frozen modules' generated tables (mkrules.cmake's frozen_content.c).
