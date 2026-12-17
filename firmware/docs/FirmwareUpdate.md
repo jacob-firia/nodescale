@@ -725,9 +725,9 @@ A goal whose `.fpz` the gateway does not have, or whose `.fpz` did not stage (a 
 a CRC that is not the header's, no heap for the dictionary), is fetched as the `.sfpk` at once, in
 the same attempt, and as the `.fpk` when the gateway has no `.sfpk` (a secure build ends the
 attempt there instead), each from then on until the goal changes. On a secure build, a fallback
-reached only because each form before it was missing ends with that attempt (§4.2). A `.sfpk` the gateway has that
-does not stage ends the attempt: the bundle unsigned would not serve either. A transfer that failed is tried again in the form it asked for. Over USB
-(§7) a bundle goes whole.
+reached only because each form before it was missing ends with that attempt (§4.2). A `.sfpk`
+the gateway has that does not stage ends the attempt: the bundle unsigned would not serve either.
+A transfer that failed is tried again in the form it asked for. Over USB (§7) a bundle goes whole.
 
 A bundle expanded or patched that stages but then fails its check (§4.3: a header this core
 cannot read, another application or version, its SHA-256, or its signature on a secure build) is
