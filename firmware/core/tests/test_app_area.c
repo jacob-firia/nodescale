@@ -1783,6 +1783,62 @@ static void a_bundle_in_transit_that_does_not_expand(void)
   CHECK(fw_slot_app_staged_size() == 0 && image_is(0xA1) && fw_slot_begin(FW_IMAGE_APP, PAGE));
 }
 
+// The bundle bundle_z writes, and the end of its furthest write.
+static uint8_t s_made[200 * 1024];
+static uint32_t s_made_end;
+
+static bool record_write(uint32_t offset, const uint8_t *buf, size_t len)
+{
+  CHECK(offset % 4 == 0 && len % 4 == 0 && offset + len <= sizeof s_made);
+  if (offset + len > sizeof s_made) {
+    return false;
+  }
+  memcpy(s_made + offset, buf, len);
+  if (offset + len > s_made_end) {
+    s_made_end = (uint32_t)(offset + len);
+  }
+  return true;
+}
+
+// A stream that makes more than the header's size, under a CRC-32 of the
+// bundle the header names: the expansion stops at that size and writes
+// nothing past its last word, wherever in a step or a word the size ends.
+static void a_stream_longer_than_its_bundle_writes_nothing_past_it(void)
+{
+  static uint8_t bad[sizeof s_fpz];
+  static const uint32_t shorter[] = { 1, 61, 300, 1023, 1024, 3000 };
+  static const uint32_t steps[] = { 64, 512, 1000, 4096 };
+  for (size_t i = 0; i < sizeof shorter / sizeof shorter[0]; i++) {
+    uint32_t size = s_fpk_len - shorter[i];
+    memcpy(bad, s_fpz, s_fpz_len);
+    uint32_t crc = crc32_update(0, s_fpk, size);
+    for (int k = 0; k < 4; k++) {
+      bad[12 + k] = (uint8_t)(size >> (8 * k));
+      bad[16 + k] = (uint8_t)(crc >> (8 * k));
+    }
+    for (size_t j = 0; j < sizeof steps / sizeof steps[0]; j++) {
+      bundle_z_t z;
+      memset(s_made, 0, sizeof s_made);
+      s_made_end = 0;
+      CHECK(bundle_z_parse(bad, s_fpz_len, &z) && z.size == size);
+      CHECK(bundle_z_begin(bad, s_fpz_len, &z, record_write, NULL, 0));
+      bundle_z_status_t st;
+      do {
+        st = bundle_z_step(steps[j]);
+        CHECK(bundle_z_out() <= size);
+      } while (st == BUNDLE_Z_MORE);
+      bool ok = st == BUNDLE_Z_DONE && s_made_end == ((size + 3u) & ~3u) && memcmp(s_made, s_fpk, size) == 0;
+      if (!ok) {
+        printf("  %u bytes shorter, steps of %u: status %d, writes end at %u for %u bytes (%s)\n",
+               (unsigned)shorter[i], (unsigned)steps[j], (int)st, (unsigned)s_made_end, (unsigned)size,
+               st == BUNDLE_Z_FAILED ? bundle_z_why() : "");
+      }
+      CHECK(ok);
+      bundle_z_end();
+    }
+  }
+}
+
 // Where the transit file does not fit below the area as it is, it is
 // refused, and never takes the copy; where it fits but its bundle would not
 // fit beneath it, the expansion is refused. The copy stays either way.
@@ -2921,6 +2977,7 @@ int main(int argc, char *argv[])
     CHECK(s_fpk_len > 64 * 1024 && s_fpz_len > BUNDLE_Z_HEADER_LEN && s_fpz_len < sizeof s_fpz);
     a_bundle_in_transit_expands_beneath_the_application();
     a_bundle_in_transit_that_does_not_expand();
+    a_stream_longer_than_its_bundle_writes_nothing_past_it();
     a_bundle_in_transit_without_room_is_refused_at_its_first_block();
     a_bundle_in_transit_too_big_beside_the_copy_takes_it();
   } else {

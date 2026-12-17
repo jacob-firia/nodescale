@@ -366,7 +366,8 @@ bundle_z_status_t bundle_z_step(uint32_t out_bytes)
   if (!s_z.active) {
     return BUNDLE_Z_FAILED;
   }
-  uint32_t goal = s_z.out + out_bytes;
+  // The bundle ends at the header's size, whatever more the stream would make.
+  uint32_t goal = out_bytes < s_z.size - s_z.out ? s_z.out + out_bytes : s_z.size;
   uint32_t fed = 0;   // the stream's output this step: a delta's patch may make less
   while (s_z.out < s_z.size && s_z.out < goal && fed < out_bytes) {
     // A patch byte makes at most one bundle byte (its varints make none), so

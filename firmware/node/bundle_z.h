@@ -45,7 +45,9 @@ bool bundle_z_begin_flat(const uint8_t *src, uint32_t len, const bundle_z_t *z, 
                          const uint8_t *base, uint32_t base_len);
 
 /** Expand at most @p out_bytes more of the bundle: its writes end by the
- *  output bundle_z_out() gave before it plus @p out_bytes. */
+ *  output bundle_z_out() gave before it plus @p out_bytes, and never past the
+ *  header's size: a stream that would make more ends there, and the CRC-32
+ *  is of those bytes. */
 bundle_z_status_t bundle_z_step(uint32_t out_bytes);
 
 /** How much of the bundle the steps have made. */
