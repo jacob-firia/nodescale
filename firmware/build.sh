@@ -207,13 +207,13 @@ resolve_slt_tools() {
             && [[ -n "$slt_gcc" ]] && export ARM_GCC_DIR="$slt_gcc"
     fi
 
-    # cmake, ninja, commander: prepend slt install dirs to PATH if tool not already present
-    # slt where returns the install root; binary may be in root or bin/ depending on package
+    # cmake, ninja, commander: the pinned slt install's folder goes ahead on PATH
+    # when the tool is not already there.
     for tool in cmake ninja commander; do
         if ! command -v "$tool" &>/dev/null; then
-            local slt_path
-            slt_path=$(slt where "$tool/$(sdk_pin "$tool")" 2>/dev/null) || continue
-            export PATH="$slt_path/bin:$slt_path:$PATH"
+            local tool_dir
+            tool_dir=$(sdk_tool_dir "$tool") || continue
+            export PATH="$tool_dir:$PATH"
         fi
     done
 }

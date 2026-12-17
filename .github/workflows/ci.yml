@@ -5,7 +5,8 @@
 # change to keep passing, in a stock Python image pinned by digest, with tools downloaded at
 # pinned versions and checked against their SHA-256 sums. The token is read-only, every action
 # is pinned to a commit, and nothing here runs with secrets, so a fork's pull request runs it as
-# safely as a push. A branch ruleset can then require this check before a merge.
+# safely as a push. The tests and the firmware build run side by side, and the `check` job passes
+# only when both did, so a branch ruleset requires that one check before a merge.
 name: ci
 
 on:
@@ -22,7 +23,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     container:
@@ -109,3 +110,47 @@ jobs:
 
       - name: The console fetches nothing off the host
         run: node gateway/scripts/check-external-assets.mjs --self-test && node gateway/scripts/check-external-assets.mjs
+
+  firmware:
+    # Building a node image runs the checks that need the port's own SDK and so cannot run on the
+    # host: the coprocessor application's static assertions, such as Thread's default transmit
+    # power matching the node's. firmware/build.sh fetches the toolchain firmware/pkg.slt pins,
+    # with the installer checked against firmware/tools/slt-installers.txt; nothing it fetches is
+    # kept or published.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container:
+      image: public.ecr.aws/docker/library/python:3.12-trixie@sha256:cad37dd20c7cac861af9003af8796d03ea7a998ec1e3a664429740fc9d7d2691
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Build the coprocessor application
+        run: firmware/build.sh wp2_mg24_app
+
+      - name: Disk left
+        # The fetched toolchain takes about 9 GB of the runner's disk.
+        if: always()
+        run: df -h / "$HOME"
+
+  check:
+    # The check a branch ruleset requires. It runs even when a job it needs failed, so a failure
+    # there fails it rather than skipping it, which a ruleset would count as passing.
+    if: always()
+    needs: [tests, firmware]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every job passed
+        env:
+          TESTS: ${{ needs.tests.result }}
+          FIRMWARE: ${{ needs.firmware.result }}
+        run: |
+          echo "tests: $TESTS, firmware: $FIRMWARE"
+          [ "$TESTS" = success ] && [ "$FIRMWARE" = success ]
