@@ -11,9 +11,11 @@
  *
  *   - The dry run, at the check that arms a delta: nothing is written. A
  *     second decoder, set up as the bootloader's (an 8 KB dictionary, 10 KB
- *     of probabilities), expands the stream as it comes, and both the image
- *     and what it expands to must hash to the delta's SHA-256. It gives the
- *     stream's length and CRC-32.
+ *     of probabilities), expands the stream as it comes, at most about a
+ *     step's bytes of image in a step (a few bytes of stream can stand for a
+ *     long run of 0xFF), holding the rest of the stream until it is taken, and
+ *     both the image and what it expands to must hash to the delta's SHA-256.
+ *     It gives the stream's length and CRC-32.
  *   - The commit: the GBL is written from the slot's start through @p write
  *     (the head, the LZMA program tag and its stream, whose length the dry run
  *     gave), all but its end. Then the GBL is read back from flash and
@@ -21,7 +23,7 @@
  *     core_z_finish_gbl() write the end tag, which is what makes the slot hold
  *     a GBL the bootloader would take.
  *
- * All of its memory (about 108 KB at most) comes from the C heap at
+ * All of its memory (about 112 KB at most) comes from the C heap at
  * core_z_begin() and goes back at core_z_end(); none of it is the VM's.
  *
  * NODESCALE_CORE_DELTA 0 builds none of it (the build system sets it so in a
@@ -59,12 +61,16 @@ typedef enum {
 bool core_z_begin(const uint8_t *src, uint32_t len, const core_delta_t *d, const uint8_t *base, core_z_write_fn write,
                   uint32_t stream_len, uint32_t stream_crc);
 
-/** Rebuild about @p bytes more of the image. */
+/** Rebuild about @p bytes more of the image, or in a dry run expand about
+ *  @p bytes more of the stream held for the checking decoder. */
 core_z_status_t core_z_step(uint32_t bytes);
 
 /** The stream's length and CRC-32, once a rebuild is done. */
 uint32_t core_z_stream_len(void);
 uint32_t core_z_stream_crc(void);
+
+/** The bytes of image the checking decoder has expanded: the dry run's, or the read-back's. */
+uint32_t core_z_checked(void);
 
 /** Whether the next step ends the stream: the encoder's flush and the
  *  image's checks, longer than a step of the image. */

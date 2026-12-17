@@ -31,6 +31,10 @@ void *core_z_test_malloc(size_t size);
 #define BTL_PROBS_MAX   (10u * 1024u)
 #define BTL_DICT_MAX    (8u * 1024u)
 #define CHECK_OUT       768u
+/* The dry run's stream, held from the encoder until the checking decoder has
+ * expanded it: a step's image (256 B, fw_slot.c) encodes to well under 2 KB
+ * even at LZMA's worst, and the encoder takes no more while any is held. */
+#define CHECK_PEND      4096u
 /* The GBL gathered into whole words for the slot. */
 #define GBL_BUF         256u
 
@@ -59,11 +63,14 @@ static struct {
   sha256_ctx_t check_sha;
   uint32_t check_out;
   uint32_t read;         /* the read-back's stream bytes taken */
+  uint8_t *pend;         /* the dry run's stream the checking decoder has yet to take */
+  uint32_t pend_len;
   /* the GBL, as written */
   uint32_t gbl_off;      /* bytes handed to write, a word multiple */
   uint32_t gbl_crc;
   uint32_t buf_len;
   bool patched;          /* the image is whole: the next step ends the stream */
+  bool finished;         /* the stream has ended (a dry run may have some of it to check) */
   bool rebuilt;
   const char *why;
 } s_c;
@@ -112,9 +119,14 @@ uint32_t core_z_stream_crc(void)
   return s_c.stream_crc;
 }
 
+uint32_t core_z_checked(void)
+{
+  return s_c.check_out;
+}
+
 bool core_z_ending(void)
 {
-  return s_c.active && s_c.patched && !s_c.rebuilt;
+  return s_c.active && s_c.patched && !s_c.finished;
 }
 
 uint32_t core_z_gbl_len(void)
@@ -137,6 +149,9 @@ void core_z_end(void)
   free(s_c.enc_mem);
   s_c.enc_mem = NULL;
   s_c.enc = NULL;
+  free(s_c.pend);
+  s_c.pend = NULL;
+  s_c.pend_len = 0;
   s_c.active = false;
 }
 
@@ -276,11 +291,14 @@ static bool stream_out(void *ctx, const uint8_t *buf, size_t len)
   s_c.stream_len += (uint32_t)len;
   s_c.stream_crc = crc32_update(s_c.stream_crc, buf, len);
   if (s_c.dry) {
-    size_t used;
-    if (!check_feed(buf, len, &used, UINT32_MAX)) {   // with no cap it takes all of it
-      s_c.why = "the stream fails the bootloader's decoder";
+    // Held for the checking decoder, which expands it a step's worth at a
+    // time: a few bytes of stream can stand for a long run of the image.
+    if (len > CHECK_PEND - s_c.pend_len) {
+      s_c.why = "the stream outran the dry run's buffer";
       return false;
     }
+    memcpy(s_c.pend + s_c.pend_len, buf, len);
+    s_c.pend_len += (uint32_t)len;
     return true;
   }
   if (s_c.stream_len > s_c.expect_len) {
@@ -324,7 +342,7 @@ bool core_z_begin(const uint8_t *src, uint32_t len, const core_delta_t *d, const
     (void)failed("no heap for the encoder");
     return false;
   }
-  if (s_c.dry && !check_begin(props)) {
+  if (s_c.dry && ((s_c.pend = malloc(CHECK_PEND)) == NULL || !check_begin(props))) {
     (void)failed("no heap for the checking decoder");
     return false;
   }
@@ -343,10 +361,35 @@ bool core_z_begin(const uint8_t *src, uint32_t len, const core_delta_t *d, const
   return true;
 }
 
+// The dry run's step while stream is held: the checking decoder expands at
+// most about @p bytes of it, and once the stream has ended and all of it is
+// expanded, it must be the image.
+static core_z_status_t check_step(uint32_t bytes)
+{
+  size_t used;
+  if (!check_feed(s_c.pend, s_c.pend_len, &used, bytes)) {
+    return failed("the stream fails the bootloader's decoder");
+  }
+  memmove(s_c.pend, s_c.pend + used, s_c.pend_len - used);
+  s_c.pend_len -= (uint32_t)used;
+  if (s_c.pend_len != 0 || !s_c.finished) {
+    return CORE_Z_MORE;
+  }
+  if (!check_whole()) {
+    return failed("the stream does not expand to the image");
+  }
+  s_c.rebuilt = true;
+  core_z_end();
+  return CORE_Z_DONE;
+}
+
 core_z_status_t core_z_step(uint32_t bytes)
 {
   if (!s_c.active || s_c.rebuilt) {
     return CORE_Z_FAILED;
+  }
+  if (s_c.dry && (s_c.pend_len != 0 || s_c.finished)) {
+    return check_step(bytes);
   }
   if (!s_c.patched) {
     switch (bundle_z_step(bytes)) {
@@ -372,14 +415,11 @@ core_z_status_t core_z_step(uint32_t bytes)
   free(s_c.enc_mem);
   s_c.enc_mem = NULL;
   s_c.enc = NULL;
-  s_c.rebuilt = true;
+  s_c.finished = true;
   if (s_c.dry) {
-    if (!check_whole()) {
-      return failed("the stream does not expand to the image");
-    }
-    core_z_end();
-    return CORE_Z_DONE;
+    return CORE_Z_MORE;   // what the encoder's flush held is expanded in the next steps
   }
+  s_c.rebuilt = true;
   if (s_c.stream_len != s_c.expect_len || s_c.stream_crc != s_c.expect_crc) {
     return failed("the stream is not the dry run's");
   }
@@ -491,6 +531,7 @@ core_z_status_t core_z_readback_step(const uint8_t *gbl, uint32_t bytes, uint32_
 
 uint32_t core_z_stream_len(void) { return 0; }
 uint32_t core_z_stream_crc(void) { return 0; }
+uint32_t core_z_checked(void) { return 0; }
 bool core_z_ending(void) { return false; }
 uint32_t core_z_gbl_len(void) { return 0; }
 bool core_z_finish_gbl(void) { return false; }

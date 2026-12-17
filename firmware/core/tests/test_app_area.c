@@ -2140,29 +2140,34 @@ enum {
   CD_BAD_COUNT
 };
 static const char *s_cd_bad_path;
-// The larger pair (core-big.gbds): base, image, delta.
+// The larger pair (core-big.gbds) and the pair with a run of 0xFF
+// (core-gap.gbds), each: base, image, delta.
 static uint8_t *s_big_file, *s_big_base, *s_big_image, *s_big_gbd;
 static uint32_t s_big_base_len, s_big_image_len, s_big_gbd_len;
+static uint8_t *s_gap_file, *s_gap_base, *s_gap_image, *s_gap_gbd;
+static uint32_t s_gap_base_len, s_gap_image_len, s_gap_gbd_len;
 
 static uint8_t *read_whole(const char *path, uint32_t *len);
 
-static bool big_split(const char *path)
+static bool pair_split(const char *path, uint8_t **file_out, uint8_t **base, uint32_t *base_len, uint8_t **image, uint32_t *image_len,
+                       uint8_t **gbd, uint32_t *gbd_len)
 {
   uint32_t len, at = 0;
-  uint8_t **out[] = { &s_big_base, &s_big_image, &s_big_gbd };
-  uint32_t *out_len[] = { &s_big_base_len, &s_big_image_len, &s_big_gbd_len };
-  s_big_file = read_whole(path, &len);
+  uint8_t **out[] = { base, image, gbd };
+  uint32_t *out_len[] = { base_len, image_len, gbd_len };
+  uint8_t *file = read_whole(path, &len);
+  *file_out = file;
   for (int k = 0; k < 3; k++) {
-    if (s_big_file == NULL || at + 4 > len) {
+    if (file == NULL || at + 4 > len) {
       return false;
     }
-    uint32_t n = (uint32_t)s_big_file[at] | (uint32_t)s_big_file[at + 1] << 8 | (uint32_t)s_big_file[at + 2] << 16 |
-                 (uint32_t)s_big_file[at + 3] << 24;
+    uint32_t n = (uint32_t)file[at] | (uint32_t)file[at + 1] << 8 | (uint32_t)file[at + 2] << 16 |
+                 (uint32_t)file[at + 3] << 24;
     at += 4;
     if (n > len - at) {
       return false;
     }
-    *out[k] = s_big_file + at;
+    *out[k] = file + at;
     *out_len[k] = n;
     at += n;
   }
@@ -2575,6 +2580,35 @@ static void a_core_delta_slice_ends_inside_its_budget(void)
   if (dry_ms > CHECK_SLICE_MS || s_stats.longest_ms > CHECK_SLICE_MS) {
     printf("  slices: the dry run's longest %lu, the commit's %lu\n", (unsigned long)dry_ms,
            (unsigned long)s_stats.longest_ms);
+  }
+}
+
+// A core with a 96 KB run of 0xFF (core-gap.gbds): a few bytes of the stream
+// the encoder makes stand for the whole run, and still no step of the dry run
+// has its checking decoder expand more than the step's bytes and one of its
+// buffers (core_z.c's CHECK_OUT, 768 B).
+static void a_core_delta_dry_run_expands_a_step_at_a_time(void)
+{
+  if (s_gap_gbd == NULL) {
+    return;
+  }
+  core_delta_t d;
+  CHECK(core_delta_parse(s_gap_gbd, s_gap_gbd_len, &d) && d.stream.size == s_gap_image_len);
+  CHECK(core_z_begin(s_gap_gbd, s_gap_gbd_len, &d, s_gap_base, NULL, 0, 0));
+  uint32_t before = 0, most = 0, steps = 0;
+  core_z_status_t st;
+  do {
+    st = core_z_step(CD_STEP_BYTES);
+    uint32_t now = core_z_checked();
+    if (now - before > most) {
+      most = now - before;
+    }
+    before = now;
+  } while (st == CORE_Z_MORE && ++steps < 10000000u);
+  CHECK(st == CORE_Z_DONE && core_z_checked() == s_gap_image_len);
+  CHECK(most <= CD_STEP_BYTES + 768u);
+  if (most > CD_STEP_BYTES + 768u) {
+    printf("  the dry run's checking decoder expanded %lu B in one step\n", (unsigned long)most);
   }
 }
 
@@ -3005,9 +3039,15 @@ int main(int argc, char *argv[])
     s_cd_image = read_whole(argv[7], &s_cd_image_len);
     s_cd_gbd = read_whole(argv[8], &s_cd_gbd_len);
     s_cd_bad_path = argv[9];
-    if (argc >= 11 && !big_split(argv[10])) {
+    if (argc >= 11 && !pair_split(argv[10], &s_big_file, &s_big_base, &s_big_base_len, &s_big_image, &s_big_image_len, &s_big_gbd,
+                                  &s_big_gbd_len)) {
       CHECK(!"the larger core delta pair reads");
       s_big_base = NULL;
+    }
+    if (argc >= 16 && !pair_split(argv[15], &s_gap_file, &s_gap_base, &s_gap_base_len, &s_gap_image, &s_gap_image_len, &s_gap_gbd,
+                                  &s_gap_gbd_len)) {
+      CHECK(!"the core delta pair with a run of 0xFF reads");
+      s_gap_gbd = NULL;
     }
     bool ok = s_cd_base_len > 64 * 1024 && s_cd_image_len > 64 * 1024 && s_cd_gbd_len > CORE_DELTA_FIXED_LEN &&
               cd_bad_split();
@@ -3018,6 +3058,7 @@ int main(int argc, char *argv[])
       a_core_delta_arms_and_commits(60, true);
       a_core_delta_step_makes_what_it_asks();
       a_core_delta_slice_ends_inside_its_budget();
+      a_core_delta_dry_run_expands_a_step_at_a_time();
       a_core_delta_larger_than_the_application();
       a_cut_core_delta_record_is_not_restored();
       a_core_delta_record_that_does_not_write();
@@ -3038,6 +3079,7 @@ int main(int argc, char *argv[])
     free(s_cd_gbd);
     free(s_cd_bad_file);
     free(s_big_file);
+    free(s_gap_file);
   } else {
     printf("test_app_area: no core delta given; its cases skipped\n");
   }

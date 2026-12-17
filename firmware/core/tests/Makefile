@@ -210,7 +210,7 @@ test: $(TESTS) $(BUILD)/envsensor-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz $(
 	    $(BUILD)/bulk-0.0.0-test.fpd $(BUILD)/bulk-0.0.0-base.romfs $(BUILD)/bulk-0.0.0-bad.fpds \
 	    $(BUILD)/core-base.core $(BUILD)/core-test.core $(BUILD)/core-test.gbd $(BUILD)/core-bad.gbds \
 	    $(BUILD)/core-big.gbds $(BUILD)/bulk-0.0.0-test.sfpk $(BUILD)/bulk-0.0.0-signed.fpz \
-	    $(BUILD)/bulk-0.0.0-signed.fpd $(BUILD)/bulk-0.0.0-signed-base.romfs
+	    $(BUILD)/bulk-0.0.0-signed.fpd $(BUILD)/bulk-0.0.0-signed-base.romfs $(BUILD)/core-gap.gbds
 	@./$(BUILD)/test_bundle $(BUILD)/envsensor-0.0.0-test.fpk $(SHARED)/bundle/vectors
 	@./$(BUILD)/test_bundle_secure $(BUILD)/envsensor-0.0.0-test.fpk $(SHARED)/bundle/vectors
 	@./$(BUILD)/test_bundle_mgr $(BUILD)/envsensor-0.0.0-test.fpk
@@ -508,13 +508,14 @@ $(BUILD)/bulk-0.0.0-test.fpd: $(BUILD)/bulk-0.0.0-test.fpk host/delta_vector.py 
 	    $(BUILD)/bulk-0.0.0-signed-base.romfs
 
 # A core delta between two synthetic cores, as the gateway writes it
-# (core_delta.py), the cores' program bytes, deltas the node refuses, and a
-# larger pair whose delta spans several pages.
+# (core_delta.py), the cores' program bytes, deltas the node refuses, a
+# larger pair whose delta spans several pages, and a pair with a long run of
+# 0xFF.
 $(BUILD)/core-test.gbd: host/core_vector.py ../../../gateway/gateway-server/src/core/firmware/rules/core_delta.py \
                         ../../../gateway/gateway-server/src/core/firmware/rules/bundle_delta.py \
                         $(BOARD)/flash_layout.h $(BOARD)/fw_slot_owner.h | $(BUILD)
 	python3 host/core_vector.py $(BUILD)/core-base.core $(BUILD)/core-test.core $@ $(BUILD)/core-bad.gbds \
-	    $(BUILD)/core-big.gbds
+	    $(BUILD)/core-big.gbds $(BUILD)/core-gap.gbds
 
 # The node's LZMA encoder against the LZMA SDK's decoder, at the reference
 # bootloader's limits.

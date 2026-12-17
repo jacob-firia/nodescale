@@ -3,7 +3,7 @@
 
 """Write a core delta (.gbd) and the cores it runs between, as the gateway makes them.
 
-    python3 host/core_vector.py <out.base> <out.image> <out.gbd> <out.bad> <out.big>
+    python3 host/core_vector.py <out.base> <out.image> <out.gbd> <out.bad> <out.big> <out.gap>
 
 Synthetic GBLs: a header tag, an application tag carrying the reference
 port's main product ID (fw_slot_owner.h), program tags at the core's address
@@ -29,6 +29,9 @@ bytes, the target's, and the delta. The target is about 660 KB, half of it
 barely compressible, so its rebuilt GBL is about 71 pages; its base differs in
 14000 scattered words, so the delta spans about 9 pages. A commit of it beneath
 a small application moves the delta into pages past the application's lead.
+<out.gap> holds a third pair in that form, whose target has a 96 KB run of
+0xFF between code: a few bytes of the stream the node encodes stand for the
+whole run.
 """
 
 import hashlib
@@ -211,6 +214,14 @@ with open(sys.argv[4], "wb") as f:
         f.write(len(d).to_bytes(4, "little") + bytes(d))
 with open(sys.argv[5], "wb") as f:
     for d in (large_base, large, large_gbd):
+        f.write(len(d).to_bytes(4, "little") + d)
+gap_rng = random.Random(0x6A9)
+gap = code_like(gap_rng, 40 * 1024) + b"\xff" * (96 * 1024) + code_like(gap_rng, 40 * 1024)
+gap_base = edited(gap_rng, gap, 50)
+gap_gbd = delta_or_die(gbl(gap_base, compressed=True), gbl(gap, compressed=True), "the pair with a run of 0xFF")
+assert core_delta.expand_core_delta(gap_gbd, gbl(gap_base))[1] == gap
+with open(sys.argv[6], "wb") as f:
+    for d in (gap_base, gap, gap_gbd):
         f.write(len(d).to_bytes(4, "little") + d)
 print(f"larger core delta {len(large_gbd)} B to an image of {len(large)} B")
 print(f"core delta {len(good)} B to an image of {len(image)} B (its GBL {len(target_gbl)} B), "

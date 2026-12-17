@@ -282,7 +282,7 @@ expanded from it. A slice takes another step of the same phase only while half a
 longest step so far still fits its 20 ms; a new phase starts a slice, and so do a page's erase,
 the stream's end and `core_z_begin`, each slower than the steps around it.
 
-**The cost.** The rebuild's memory, about 108 KB, comes from the C heap only while a delta is
+**The cost.** The rebuild's memory, about 112 KB, comes from the C heap only while a delta is
 checked or committed; none of it is the VM's. The node's own LZMA makes the rebuilt GBL a few
 percent larger than the uploaded one, which the gateway's fit allows for. A debug GBL is larger
 than a release one, so a debug core takes only a smaller delta beside it in the slot.
