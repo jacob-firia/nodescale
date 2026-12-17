@@ -262,9 +262,10 @@ def _temp_removed_on_error(temp_path: Path) -> Iterator[None]:
 
 def _drop_made_from(bundle_path: Path) -> None:
     """Remove the files the gateway made from the bundle at *bundle_path*: its transit file (.fpz)
-    and the deltas to it (``<app>-<version>.<base>.fpd``)."""
+    and the deltas to it (``<app>-<version>.<base>.fpd``, ``base`` 16 hex digits, so a version
+    that only begins with this one keeps its own)."""
     made = [bundle_path.with_name(transit_filename(bundle_path.name))]
-    made += bundle_path.parent.glob(f"{bundle_path.name[: -len(BUNDLE_FILE_EXTENSION)]}.*{DELTA_EXTENSION}")
+    made += bundle_path.parent.glob(f"{bundle_path.name[: -len(BUNDLE_FILE_EXTENSION)]}.{'?' * 16}{DELTA_EXTENSION}")
     for path in made:
         with contextlib.suppress(OSError):
             path.unlink(missing_ok=True)
