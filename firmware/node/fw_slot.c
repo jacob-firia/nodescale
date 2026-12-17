@@ -919,12 +919,15 @@ bool fw_slot_commit_if_armed(float version)
   // Dropped so later ticks do not post the commit again before the reboot.
   // The arm property keeps reporting the image: it is still in the slot.
   fw_ota_state_t armed_sta = *self_props().sta;
+  float armed_version = s_armed_version;
   s_armed_version = 0.0f;
   s_committing = true;
   *self_props().sta = FW_OTA_COMMITTING;
   if (!post_event_handler(commit, NULL)) {
-    // The queue is full: the image stays armed, and the next commit tries again.
-    s_armed_version = version;
+    // The queue is full: the image stays armed, at the version it was armed
+    // with (the caller's may differ within fw_version_eq's tolerance), and
+    // the next commit tries again.
+    s_armed_version = armed_version;
     s_committing = false;
     *self_props().sta = armed_sta;
     return false;
