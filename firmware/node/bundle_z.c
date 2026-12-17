@@ -70,6 +70,7 @@ static struct {
   uint32_t seg;         /* the base offset's piece, and the offset in it */
   uint32_t seg_off;
   uint32_t from;        /* the base offset */
+  uint64_t patched;     /* patch bytes read, at most BUNDLE_Z_PATCH_MAX of the size */
   uint32_t left;        /* bytes of the record's difference or extra */
   uint32_t num;         /* the number being read, and its next bits' place */
   uint8_t shift;
@@ -390,6 +391,12 @@ bundle_z_status_t bundle_z_step(uint32_t out_bytes)
     fed += made;
     if (res != SZ_OK) {
       return failed("the stream is corrupt");
+    }
+    if (s_z.delta) {
+      s_z.patched += made;
+      if (s_z.patched > BUNDLE_Z_PATCH_MAX(s_z.size)) {
+        return failed("the patch is longer than its bundle allows");
+      }
     }
     if (!(s_z.delta ? patch(s_z.dec.dic + at, made) : emit(s_z.dec.dic + at, made))) {
       return failed(s_z.why);

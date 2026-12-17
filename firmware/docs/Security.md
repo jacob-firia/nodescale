@@ -136,7 +136,8 @@ parts' secure hardware is the Secure Engine. The image targets are `main` for th
   `app@version` its goal names, and the signature has no version floor. The bytes of a delta or a
   transit file before its signature is checked: a secure node runs the LZMA decoder and the patcher
   on what the mesh delivered, bounded by the file's header (a dictionary of at most 64 KB, the
-  bundle's size, the base's length) and writing only the slot, and installs nothing from them that
+  bundle's size, the base's length, a patch of at most 16 bytes a bundle byte) and writing only
+  the slot, and installs nothing from them that
   fails the check above. The decoder and the patcher are code an attacker on the mesh can feed;
   their seeded random-change tests run under the sanitizers.
 - **Proof:** `firmware/core/tests/test_bundle.c::test_vectors`,

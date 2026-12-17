@@ -11,7 +11,8 @@ built by bundle.py into a scratch copy of its directory; <out.romfs> is the
 image the installer would lay out for it (_romfs.py, with a bundle.json as
 _install.py writes one), which the node's patcher (firmware/node/bundle_z.c)
 reads in place. <out.bad> holds hand-made deltas whose patches run past the
-base or the bundle, each a 4-byte length and the delta. The delta is the
+base or the bundle, or run longer than any patch of their bundle, each a
+4-byte length and the delta. The delta is the
 gateway's own (bundle_delta.py), loaded with a CBOR reader and writer from
 bundle.py when the gateway's cbor2 is not installed.
 
@@ -131,6 +132,7 @@ bad = [
     v(0) + v(len(target) + 1),                                # an extra past the bundle
     v(0) + v(len(target) - 5) + bytes(len(target) - 5) + z(0) + v(6),   # a difference past the bundle
     bytes([0x80] * 5 + [0x01]),                               # a number longer than 32 bits
+    (v(0) + v(0) + z(0)) * ((16 * len(target) + 16) // 3 + 1),   # empty records, longer than its bundle allows
 ]
 with open(sys.argv[4], "wb") as f:
     for d in (hand_made(p) for p in bad):

@@ -31,6 +31,12 @@ The patch, once expanded, is records until the bundle is whole, each:
     varint e, then e bytes of the bundle as they are
     zigzag varint, the base offset's move after the d bytes
 
+A node refuses a patch longer than 16 bytes for each byte of the bundle, plus
+16. ``make_patch`` ends a record only where its scan has moved on by at least a
+byte of the bundle, so it makes at most one record for each byte, plus one, and
+a record's three varints take at most 15 bytes: a patch it makes is never that
+long.
+
 The base is the image's files in the image's order (each directory's entries
 by name, as ``_romfs.py`` lays them out), their bytes concatenated, without
 the installer's ``bundle.json``: everything in it the gateway can know from the

@@ -27,6 +27,29 @@ from src.core.firmware.rules.bundle_rules import BundleError, parse_bundle, sign
 pytestmark = pytest.mark.unit
 
 
+def _records(patch: bytes, size: int) -> int:
+    """How many records ``patch`` has: its varints (d, e, z) and their bytes, until ``size`` is made."""
+
+    def varint(at: int) -> tuple[int, int]:
+        n = shift = 0
+        while True:
+            b = patch[at]
+            n |= (b & 0x7F) << shift
+            shift += 7
+            at += 1
+            if b < 0x80:
+                return n, at
+
+    at = made = records = 0
+    while made < size:
+        d, at = varint(at)
+        e, at = varint(at + d)
+        _, at = varint(at + e)
+        made += d + e
+        records += 1
+    return records
+
+
 def _module(seed: int, size: int) -> bytes:
     """Bytes like a compiled module's: a few repeated tokens with numbers among them."""
     rng = random.Random(seed)
@@ -129,6 +152,23 @@ class TestPatch:
     def test_unrelated_bytes_patch_back(self) -> None:
         base, new = random.Random(1).randbytes(5000), random.Random(2).randbytes(7000)
         assert apply_patch(base, make_patch(base, new), len(new)) == new
+
+    @pytest.mark.parametrize("seed", range(12))
+    def test_a_patch_is_never_longer_than_a_node_takes(self, seed: int) -> None:
+        # A node refuses a patch longer than 16 bytes a bundle byte, plus 16:
+        # make_patch keeps under it by making at most a record a byte, plus one.
+        rng = random.Random(seed)
+        base = rng.randbytes(rng.randrange(0, 4000)) + bytes(rng.randrange(0, 4000))
+        news = [bytes(len(base)), rng.randbytes(3000), base[: len(base) // 3], b"x", b"ab" * 900]
+        for width in (37, 9, 3):
+            pieces = [base[i : i + width] for i in range(0, len(base), width)]
+            rng.shuffle(pieces)
+            news.append(b"".join(pieces))
+        news.append(b"".join(base[i : i + 2] + b"ab" for i in range(0, len(base), 5)))
+        for new in news:
+            patch = make_patch(base, new)
+            assert len(patch) <= 16 * len(new) + 16
+            assert _records(patch, len(new)) <= len(new) + 1
 
     def test_from_nothing_and_to_nothing(self) -> None:
         assert apply_patch(b"", make_patch(b"", b"abc" * 10), 30) == b"abc" * 10

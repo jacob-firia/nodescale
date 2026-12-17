@@ -2067,8 +2067,9 @@ static void random_changes_stay_in_bounds(uint32_t seed, int rounds)
 // Hand-made patches that run past what they may touch, each under a header and
 // CRC-32 that hold (host/delta_vector.py): a difference one byte past the base,
 // a move below its start, an extra past the bundle, a difference past the
-// bundle, and a number longer than 32 bits. The patcher refuses each before it
-// reads or writes outside, and the application is untouched.
+// bundle, a number longer than 32 bits, and empty records past the longest
+// patch its bundle allows. The patcher refuses each before it reads or writes
+// outside, or works on without end, and the application is untouched.
 static uint8_t s_bad[16 * 1024];
 static uint32_t s_bad_len;
 
@@ -2076,7 +2077,7 @@ static void a_patch_past_its_bounds_is_refused(void)
 {
   static const char *const why[] = {
     "past the base or the bundle", "past the base or the bundle", "past the base or the bundle",
-    "past the base or the bundle", "corrupt",
+    "past the base or the bundle", "corrupt", "longer than its bundle allows",
   };
   size_t n = 0;
   for (uint32_t at = 0; at + 4 <= s_bad_len; n++) {

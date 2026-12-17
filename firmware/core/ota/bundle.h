@@ -165,7 +165,8 @@ const char *bundle_err_name(bundle_err_t err);
  *   8   the dictionary's size, 32-bit little-endian, 4 KB to 64 KB
  *   12  the bundle's size N
  *   16  the bundle's CRC-32 (crc32.h)
- *   20  the stream, which expands to exactly N bytes
+ *   20  the stream, which expands to exactly N bytes (a node makes the first
+ *       N and reads no further)
  *
  * The bounds are the node's memory: the dictionary and the decoder's
  * probabilities (6 KB to 16 KB as lc + lp goes 0 to 3) are allocated only
@@ -195,13 +196,19 @@ const char *bundle_err_name(bundle_err_t err);
  *   varint z, the base offset's move: z / 2, negative when z is odd
  *
  * a varint being 7 bits a byte, least significant first, the top bit set on
- * all but the last. The bundle's CRC-32 is checked as it is made, and then
+ * all but the last. A patch writer makes at most one record for each byte of
+ * the bundle, plus one, and a record's three varints take at most 15 bytes,
+ * so a patch is at most 16 bytes for each byte of the bundle, plus 16
+ * (BUNDLE_Z_PATCH_MAX): a node refuses a longer one, which bounds the work
+ * an expansion does before any check. The bundle's CRC-32 is checked as it is
+ * made, and then
  * its SHA-256 as for any bundle, so a base that is not the one the delta was
  * made from never installs.
  */
 #define BUNDLE_Z_MAGIC      "FPZ1"
 #define BUNDLE_Z_HEADER_LEN 20
 #define BUNDLE_Z_DELTA_HEADER_LEN 32
+#define BUNDLE_Z_PATCH_MAX(size) (16ull * (size) + 16u)
 #define BUNDLE_Z_LZMA       1
 #define BUNDLE_Z_DELTA      2
 #define BUNDLE_Z_BASE_ID_LEN 8
