@@ -2457,6 +2457,10 @@ static void a_core_delta_arms_and_commits(uint32_t app_pages, bool running)
       CHECK(!s_dl_touched[pg]);
     }
   }
+  // The posted reboot is made, once, when its timer fires.
+  int made = s_reboots;
+  drain_timer();
+  CHECK(s_reboots == made + 1 && reboots_posted() == 1);
 }
 
 // A delta to a core this one is not (another address, another board's
