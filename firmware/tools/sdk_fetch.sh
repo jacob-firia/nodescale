@@ -164,8 +164,15 @@ slc_resolve() {
 # install; one that cannot (an install another user owns) fails, naming the
 # file. A tool that already has the bit is left as it is. A tool slt has not
 # installed fails with no message.
+#
+# When that folder is a bin/, the programs beside the tool (cmake's ctest,
+# cpack and ccmake) get the bit too, as far as this user may set it: the build
+# runs none of them, so one left without it fails nothing here. A link there is
+# left as it is, as its file may lie elsewhere. A package's root or macosx/
+# folder also holds its licences and documents, so there only the tool is
+# changed.
 sdk_tool_dir() {
-    local root dir
+    local root dir file
     root=$(_sdk_where "$1") || return 1
     for dir in "$root/bin" "$root" "$root/CMake.app/Contents/bin" "$root/macosx/CMake.app/Contents/bin" \
                "$root/macosx"; do
@@ -173,6 +180,11 @@ sdk_tool_dir() {
         if [[ ! -x "$dir/$1" ]]; then
             chmod a+x "$dir/$1" 2>/dev/null ||
                 { sdk_fetch_err "$dir/$1 is not executable and could not be made so"; return 1; }
+        fi
+        if [[ "${dir##*/}" = bin ]]; then
+            for file in "$dir"/*; do
+                if [[ -f "$file" && ! -L "$file" && ! -x "$file" ]]; then chmod a+x "$file" 2>/dev/null || true; fi
+            done
         fi
         echo "$dir"; return 0
     done

@@ -132,7 +132,7 @@
 # The mesh lockdown: mesh_commands.h is what shared/mesh_commands.py generates,
 # and every command the C sources register has a mesh class there and room in
 # the console's table (tools/check_mesh_classes.py, with a planted unclassed
-# command and a table one short).
+# command, one in a header, commented-out ones and a table one short).
 # The threat model: every test docs/Security.md names exists, and a
 # renamed one fails the check (tools/check_security_claims.py).
 # Optional sets: the C sources use an optional core set (tagctl, thrdnet) only

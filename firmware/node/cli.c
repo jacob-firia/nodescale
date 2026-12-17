@@ -20,8 +20,9 @@
 
 #define PROMPT          "node> "
 // Every C command this tree registers fits: tools/check_mesh_classes.py fails on
-// a tree whose registrations outnumber it. A product that adds its own commands
-// raises it with -DMAX_COMMANDS=<n>.
+// a tree whose registrations outnumber it. A tree that outgrows it raises it
+// here, where the check reads it; a product whose own commands live in its own
+// sources, outside this tree, raises it with -DMAX_COMMANDS=<n>.
 #ifndef MAX_COMMANDS
 #define MAX_COMMANDS    40
 #endif

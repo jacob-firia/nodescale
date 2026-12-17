@@ -190,7 +190,9 @@ branch and nowhere else.
   `core/mesh_commands.h` is regenerated (`python3 shared/mesh_commands.py --generate
   firmware/core/mesh_commands.h`). Make test fails on a stale header and, through
   `tools/check_mesh_classes.py`, on a registered command the table does not name, and on more
-  registered commands than the console's table (`MAX_COMMANDS` in `node/cli.c`) holds.
+  registered commands than the console's table (`MAX_COMMANDS` in `node/cli.c`) holds. It counts
+  registrations in headers too, and not those in comments; a tree that outgrows the table raises
+  `MAX_COMMANDS` in `node/cli.c`, as the check reads it there, not with `-D`.
 - Class a line mesh-read only if it changes nothing on the node. Anything that runs code,
   erases, renames, rejoins, reboots or writes is usb-only.
 - Commands an application registers at run time are refused over the mesh on a secure build.
