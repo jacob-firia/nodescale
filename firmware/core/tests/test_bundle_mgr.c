@@ -493,8 +493,8 @@ static void trial_to_pass(void)
   CHECK(s_pass_posts > 0);
 }
 
-// What `app` prints (bundle_mgr_show()), captured from stdout.
-static const char *show(void)
+// What @p run prints, captured from stdout.
+static const char *capture(void (*run)(void))
 {
   static char out[1024];
   fflush(stdout);
@@ -502,7 +502,7 @@ static const char *show(void)
   CHECK(tmp != NULL);
   int saved = dup(STDOUT_FILENO);
   dup2(fileno(tmp), STDOUT_FILENO);
-  bundle_mgr_show();
+  run();
   fflush(stdout);
   dup2(saved, STDOUT_FILENO);
   close(saved);
@@ -511,6 +511,12 @@ static const char *show(void)
   out[n] = '\0';
   fclose(tmp);
   return out;
+}
+
+// What `app` prints (bundle_mgr_show()).
+static const char *show(void)
+{
+  return capture(bundle_mgr_show);
 }
 
 // ------------------------------------------------------------------ tests
@@ -1917,7 +1923,8 @@ static void appmain_never_waits_for_the_vm_tasks_lock(void)
 // serve) to put in the slot as each download ends.
 #include "site_key.h"
 static uint8_t s_site_key[64];
-const uint8_t *site_key_get(void) { return s_site_key; }
+static bool s_no_site_key;   // the node holds no site key, as before `site key`
+const uint8_t *site_key_get(void) { return s_no_site_key ? NULL : s_site_key; }
 static uint8_t *s_signed, *s_unsigned, *s_wrong_key;
 static uint32_t s_signed_len, s_unsigned_len, s_wrong_key_len;
 static char s_vec_goal[APP_ID_CHARS], s_vec_name[64];
@@ -2139,6 +2146,67 @@ static void a_staged_bundle_that_fails_before_a_gateway_is_heard_is_fetched_late
   s_gateway = false;
 }
 
+// A node holding no site key would refuse every form, so the goal fails as
+// NO_SITE_KEY, naming the bundle, without a download, and is latched: no form
+// is fetched however long it waits, until the site key is stored.
+static void a_node_with_no_site_key_fails_the_goal_without_a_download(void)
+{
+  boot("meter", "meter");
+  s_staged = false;
+  s_gateway = true;
+  s_fetches = 0;
+  s_no_site_key = true;
+  (void)snprintf(s_app.set, sizeof s_app.set, "%s", s_vec_goal);
+  tick_for(10000);
+  CHECK(s_fetches == 0 && s_fetch_done == NULL && s_restarts == 0);
+  CHECK(s_app.sta == APP_STA_FAILED && s_app.err == APP_ERR_NO_SITE_KEY);
+  char want[160];
+  (void)snprintf(want, sizeof want, "%.*s %s failed: no site key stored", (int)(strchr(s_vec_goal, '@') - s_vec_goal),
+                 s_vec_goal, strchr(s_vec_goal, '@') + 1);
+  CHECK(strstr(show(), want) != NULL);
+  CHECK(has(NV_KEY_APP_FAILED));   // latched across a reset
+  // Once the site key is stored, the goal is fetched and installs.
+  s_no_site_key = false;
+  tick_for(1000);
+  CHECK(!has(NV_KEY_APP_FAILED));
+  CHECK(fetched_as(0, ".fpz", FW_IMAGE_APP_Z));
+  stage(s_signed, s_signed_len);
+  tick_for(1000);
+  CHECK(s_restarts > 0 && s_fetches == 1);
+  s_gateway = false;
+}
+
+static char *s_cli_argv[3];
+
+static void cli_install(void)
+{
+  bundle_mgr_cli_install(3, s_cli_argv);
+}
+
+// `app install <app> <version>` on a node holding no site key says so at
+// once, and downloads nothing.
+static void app_install_with_no_site_key_downloads_nothing(void)
+{
+  boot("meter", "meter");
+  s_staged = false;
+  s_gateway = true;
+  s_fetches = 0;
+  s_no_site_key = true;
+  char app[64], version[64];
+  (void)snprintf(app, sizeof app, "%s", s_vec_goal);
+  *strchr(app, '@') = '\0';
+  (void)snprintf(version, sizeof version, "%s", strchr(s_vec_goal, '@') + 1);
+  s_cli_argv[0] = "install";
+  s_cli_argv[1] = app;
+  s_cli_argv[2] = version;
+  const char *out = capture(cli_install);
+  CHECK(strstr(out, "no site key stored") != NULL && strstr(out, "downloading") == NULL);
+  tick_for(1000);
+  CHECK(s_fetches == 0 && s_fetch_done == NULL);
+  s_no_site_key = false;
+  s_gateway = false;
+}
+
 int main(int argc, char **argv)
 {
   assert(argc == 2);   // shared/bundle/vectors
@@ -2177,6 +2245,9 @@ int main(int argc, char **argv)
        NULL},
       {"a staged bundle that fails before a gateway is heard is fetched later",
        a_staged_bundle_that_fails_before_a_gateway_is_heard_is_fetched_later, NULL},
+      {"a node with no site key fails the goal without a download",
+       a_node_with_no_site_key_fails_the_goal_without_a_download, NULL},
+      {"app install with no site key downloads nothing", app_install_with_no_site_key_downloads_nothing, NULL},
   };
 #else
 int main(int argc, char **argv)
