@@ -24,8 +24,9 @@ A from-import of a frozen package (`from asyncio import task`, or `from . import
 it) loads each name as the package's own module when the package has no such attribute, so a name
 with a module file in the package's folder must be frozen too; a name with none is an attribute.
 
-An import in an except clause that catches ImportError (a bare except does) is a fallback for a
-module the try's own import found missing, so it is not checked. Imports made by __import__() with
+An import in an except clause that catches ImportError (a bare except does), after a try that
+holds imports and nothing else, is a fallback for a module the try's own import found missing, so
+it is not checked; an import in any other handler is. Imports made by __import__() with
 a computed name are not seen, nor are the modules a package's __getattr__ loads lazily (asyncio's
 _attrs, which its own manifest freezes).
 """
