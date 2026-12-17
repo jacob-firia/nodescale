@@ -53,9 +53,10 @@ add_executable(wp2_fg25_app
     ${_fw}/runtime/efr32/uart_hal.c
     ${_fw}/runtime/usb_drv.c
 )
-# The USB DFU receiver at -Os in a debug build too, so the debug image keeps its
-# flash margin (firmware/AGENTS.md); to step through it, drop this locally.
-set_property(SOURCE ../usb_dfu.c APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:debug>:-Os>")
+# The USB DFU receiver and the USB driver under it at -Os in a debug build too,
+# so the debug image keeps its flash margin (firmware/AGENTS.md); to step
+# through one, drop it here locally.
+set_property(SOURCE ../usb_dfu.c ${_fw}/runtime/usb_drv.c APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:debug>:-Os>")
 
 # `version` names the commit and the time of this build (build_id.h).
 include(${_node}/build_id.cmake)

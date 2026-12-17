@@ -61,9 +61,11 @@ out what is stored in flash and copied to RAM at boot (`.data`, 5.7 KB on wp2_fg
 next line, `flash region (all loaded)`, is the one to read: the bytes left in the project's FLASH
 region. A project with a stated margin (`flash_margin_min` in `build.sh`: wp2_fg25_app, 2 KB)
 fails the build when less is left. The debug wp2_fg25_app image runs closest to full: MicroPython
-(the interpreter, extmod and its libraries), the SDK, the VM's port (`mp/*.c`), QCBOR and the
-portable OTA modules (`core/ota/`, stepped through on the host under their tests) are built at
-`-Os` even in debug, and only the rest of the core's own C at `-Og`. When a change crosses the margin, find room (or move more to `-Os`) rather
+(the interpreter, extmod and its libraries), the SDK, the VM's port (`mp/*.c`), QCBOR, the
+portable OTA modules (`core/ota/`, stepped through on the host under their tests), the shared
+core's and the node's own C, the runtime's services and the USB driver are built at `-Os` even in
+debug (`cmake/nodescale_core.cmake` and the project's `CMakeLists.txt` list them), and only the VM's bridge, each mesh's node
+code, the node's port glue and the runtime's app loop and core port at `-Og`. When a change crosses the margin, find room (or move more to `-Os`) rather
 than lower it; `FLASH_MARGIN_MIN=0 ./build.sh ...` builds anyway, for a local experiment only.
 
 ## Secure builds

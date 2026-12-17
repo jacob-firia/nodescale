@@ -284,19 +284,22 @@ macro(nodescale_core _nc_target)
     # is the core's largest object at -Og), the portable OTA modules (each
     # stepped through on the host, under its test in core/tests), the
     # generated project sources and data model, the shared core's own C (the
-    # data model, the gateway protocol, the coprocessor link and its RPC), and
-    # the node's own C but its port glue (port_core.c). The VM's bridge, each
-    # mesh's node code (ports/<mesh>/node) and the runtime stay at -Og, where a
-    # debugger is most wanted; to
-    # step through one of the others, drop it from this list locally.
+    # data model, the gateway protocol, the coprocessor link and its RPC), the
+    # node's own C but its port glue (port_core.c), and the runtime's services
+    # (the RTOS setup, LEDs, NV and reset). The VM's bridge, each mesh's node
+    # code (ports/<mesh>/node), the runtime's app loop and its core port stay at
+    # -Og, where a debugger is most wanted; to step through one of the others,
+    # drop it from this list locally.
     sisdk_sources(_nc_slc_sdk_src slc)
     file(GLOB _nc_qcbor_src ${_fw}/core/cbor/src/*.c)
     file(GLOB _nc_core_ota_src ${_fw}/core/ota/*.c)
     file(GLOB _nc_autogen_src ${CMAKE_CURRENT_LIST_DIR}/../autogen/*.c)
     file(GLOB _nc_node_os_src ${_node}/*.c ${_fw}/core/*.c ${_fw}/core/coproc_link/*.c ${_fw}/core/uart_rpc/*.c)
     list(REMOVE_ITEM _nc_node_os_src ${_node}/port_core.c)
+    set(_nc_runtime_os_src ${_fw}/runtime/app_rtos.c ${_fw}/runtime/led_mgr.c
+        ${_fw}/runtime/nv_mgr.c ${_fw}/runtime/reset.c)
     set_property(SOURCE ${_nc_slc_sdk_src} ${_nc_sdk_extra} ${_nc_qcbor_src} ${_nc_core_ota_src}
-        ${_nc_autogen_src} ${_dm_gen}/features.c ${_nc_node_os_src}
+        ${_nc_autogen_src} ${_dm_gen}/features.c ${_nc_node_os_src} ${_nc_runtime_os_src}
         APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:debug>:-Os>")
 
     # Keep build paths out of assert() strings, so the image's size does not
