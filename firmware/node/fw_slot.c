@@ -838,6 +838,7 @@ void fw_slot_delta_forget_except(float goal)
 
 void fw_slot_delta_goal_seen(float goal, float cur)
 {
+  goal = fabsf(goal);   // a negative goal is an enrollment for the same version
   if (fw_version_eq(goal, cur)) {
     fw_slot_delta_forget_except(0.0f);   // met
   } else if (goal != 0.0f) {

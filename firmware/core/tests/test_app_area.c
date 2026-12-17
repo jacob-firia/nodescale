@@ -2806,6 +2806,9 @@ static void the_core_delta_latch(void)
   CHECK(fw_slot_delta_refused(CD_GOAL));
   fw_slot_delta_goal_seen(CD_GOAL, 1.5f);
   CHECK(fw_slot_delta_refused(CD_GOAL));
+  // Nor is an enrollment in a multicast of the same version (a negative goal).
+  fw_slot_delta_goal_seen(-CD_GOAL, 1.5f);
+  CHECK(fw_slot_delta_refused(CD_GOAL));
   // Another goal forgets it, and so does the goal met.
   fw_slot_delta_goal_seen(2.7f, 1.5f);
   CHECK(!fw_slot_delta_refused(CD_GOAL));
