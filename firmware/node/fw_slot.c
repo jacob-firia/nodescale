@@ -864,6 +864,10 @@ static void commit_timer_cb(void *arg)
 {
   (void)arg;
   if (!post_event_handler(commit_reboot, NULL) && osTimerStart(s_commit_timer, 1) != osOK) {
+    // From the timer service task: reset_prepare() parks the outputs and may
+    // wait for their frames (osDelay), holding every other timer meanwhile. The
+    // outputs are safe to drive from here, as their state changes under a
+    // critical section and their frames go out from a hardware timer.
     commit_reboot(NULL);
   }
 }
