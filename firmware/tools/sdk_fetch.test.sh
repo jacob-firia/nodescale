@@ -157,6 +157,28 @@ check "a tool slt has not installed fails quietly, installing nothing" '[ "$rc" 
 tools
 out=$(chmod() { return 1; }; sdk_tool_dir ninja 2>&1); rc=$?
 check "a tool it cannot make executable fails, naming it" '[ "$rc" -ne 0 ] && printf "%s\n" "$out" | grep -q "$tmp/ninja/ninja is not executable"'
+# The programs beside a tool in bin/ get the bit too (cmake's ctest and cpack),
+# even when an earlier fetch left the tool itself executable; a package root
+# keeps its licences and documents as they are.
+tools; put "$tmp/cmake/bin/ctest"; put "$tmp/cmake/bin/cpack"
+check "the programs beside a tool in bin/ are made executable" 'sdk_tool_dir cmake >/dev/null && [ -x "$tmp/cmake/bin/ctest" ] && [ -x "$tmp/cmake/bin/cpack" ]'
+tools; chmod 755 "$tmp/cmake/bin/cmake"; put "$tmp/cmake/bin/ctest"
+check "even when the tool was executable already" 'sdk_tool_dir cmake >/dev/null && [ -x "$tmp/cmake/bin/ctest" ]'
+tools; rm "$tmp/cmake/bin/cmake"; put "$tmp/cmake/CMake.app/Contents/bin/cmake"; put "$tmp/cmake/CMake.app/Contents/bin/ctest"
+check "and beside one in the macOS bundle" 'sdk_tool_dir cmake >/dev/null && [ -x "$tmp/cmake/CMake.app/Contents/bin/ctest" ]'
+tools; put "$tmp/ninja/LICENSE"; put "$tmp/cmake/bin/ctest"
+check "a package root's other files are left as they are" 'sdk_tool_dir ninja >/dev/null && [ "$(mode "$tmp/ninja/LICENSE")" = 644 ] && [ "$(mode "$tmp/cmake/bin/ctest")" = 644 ]'
+tools; rm "$tmp/ninja/ninja"; put "$tmp/ninja/macosx/ninja"; put "$tmp/ninja/macosx/README"
+check "and a macosx/ folder's" 'sdk_tool_dir ninja >/dev/null && [ "$(mode "$tmp/ninja/macosx/README")" = 644 ]'
+tools; put "$tmp/cmake/bin/ctest"; mkdir -p "$tmp/cmake/bin/share"; chmod 600 "$tmp/cmake/bin/share"
+put "$tmp/cmake/doc/real"; ln -s ../doc/real "$tmp/cmake/bin/link"
+check "a folder or a link in bin/ is left as it is" 'sdk_tool_dir cmake >/dev/null && [ -x "$tmp/cmake/bin/ctest" ] && [ "$(mode "$tmp/cmake/bin/share")" = 600 ] && [ "$(mode "$tmp/cmake/doc/real")" = 644 ]'
+chmod 700 "$tmp/cmake/bin/share"
+# One this user may not change (another user's install) fails nothing: the
+# build runs none of them.
+tools; chmod 755 "$tmp/cmake/bin/cmake"; put "$tmp/cmake/bin/ctest"
+out=$(set -e; chmod() { return 1; }; sdk_tool_dir cmake 2>&1); rc=$?
+check "and one it cannot change fails nothing, quietly" '[ "$rc" -eq 0 ] && [ "$out" = "$tmp/cmake/bin" ]'
 
 # With no slt: a stand-in curl serves $tmp/slt.zip (holding the stand-in slt)
 # for any URL, and logs the URL. Python's zipfile makes the zip, and unpacks it
