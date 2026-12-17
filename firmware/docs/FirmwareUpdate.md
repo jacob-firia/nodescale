@@ -163,7 +163,9 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
 - **At boot**, before the coprocessor link and the network (`app_init.c`), the record counts the
   boot of a core on trial. The fourth boot starts the revert.
 - **The confirm** clears the record. A confirm that comes late, while the revert is still
-  fetching, also cancels it: a core that reaches the gateway is good.
+  fetching, also cancels it: a core that reaches the gateway is good. From a commit to its
+  reboot (200 ms) the trial does nothing but finish writing its record: the tick that runs then is the outgoing core's, whose
+  registration and uptime say nothing about the new one, so it neither confirms nor starts a revert.
 - **The revert** fetches the previous core by TFTP (`main-v<M>_<m>.gbl`, §2.1) from the gateway
   the node knows, and once the slot holds it checked and armed, commits it as in §2.2. Each attempt
   is counted in NV before it starts, so one a reset cuts short still counts. A boot's first attempt

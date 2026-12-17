@@ -113,6 +113,7 @@ void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running)
 
 void fw_trial_commit(fw_trial_t *t, float version, float running)
 {
+  t->committed = true;
   if (reverting(t) && fw_version_eq(version, t->rec.prev_version)) {
     return;  // the revert's own install: its record stands until the previous core runs
   }
@@ -139,6 +140,9 @@ void fw_trial_commit(fw_trial_t *t, float version, float running)
 
 void fw_trial_confirm(fw_trial_t *t)
 {
+  if (t->committed) {
+    return;  // the core being replaced, waiting for its reboot: not the one the record names
+  }
   // A late confirm also cancels a revert: a core that reaches the gateway is good.
   if (t->rec.state == FW_TRIAL_ON_TRIAL || reverting(t)) {
     clear(t);
@@ -149,6 +153,9 @@ fw_trial_do_t fw_trial_next(fw_trial_t *t, uint32_t now_ms, bool can_fetch, bool
 {
   if (t->dirty) {
     return FW_TRIAL_DO_SAVE;
+  }
+  if (t->committed) {
+    return FW_TRIAL_DO_NOTHING;  // the reboot comes next; the outgoing core's uptime is not the trial's
   }
   if (t->rec.state == FW_TRIAL_ON_TRIAL && now_ms >= FW_TRIAL_WINDOW_MS) {
     t->rec.fetch_fails = 0;
