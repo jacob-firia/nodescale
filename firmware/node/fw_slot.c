@@ -884,16 +884,20 @@ bool fw_slot_commit_if_armed(float version)
   if (s_armed_version <= 0.0f || !fw_version_eq(version, s_armed_version) || s_check_pending) {
     return false;
   }
-  app_log_info("%s commit v%.1f accepted\n", self_name(), (double)version);
   // Dropped so later ticks do not post the commit again before the reboot.
   // The arm property keeps reporting the image: it is still in the slot.
+  fw_ota_state_t armed_sta = *self_props().sta;
   s_armed_version = 0.0f;
   s_committing = true;
   *self_props().sta = FW_OTA_COMMITTING;
   if (!post_event_handler(commit, NULL)) {
+    // The queue is full: the image stays armed, and the next commit tries again.
+    s_armed_version = version;
     s_committing = false;
+    *self_props().sta = armed_sta;
     return false;
   }
+  app_log_info("%s commit v%.1f accepted\n", self_name(), (double)version);
   return true;
 }
 
