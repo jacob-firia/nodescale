@@ -179,11 +179,15 @@ class TestPackDerivedAlarmsSurviveReconciliation:
 
     @pytest.fixture(autouse=True)
     def _derived(self):
+        from src.core.alarms.catalog import AlarmCatalogEntry, register_alarm_catalogs, reset_alarm_catalogs
         from src.core.alarms.gateway_derived import register_gateway_derived_alarms, reset_gateway_derived_alarms
 
+        # A board whose firmware reports slots 0 to 7, as its alarm catalog says.
+        register_alarm_catalogs([AlarmCatalogEntry(feature_set="probe", count=8)])
         register_gateway_derived_alarms([("probe", 40), (NODE_SET, 41)])
         yield
         reset_gateway_derived_alarms()
+        reset_alarm_catalogs()
 
     def test_a_derived_alarm_stays_when_its_board_reports_no_bit(self, manager: AlarmManager) -> None:
         derived = _make_alarm("wp1", 40, "probe")

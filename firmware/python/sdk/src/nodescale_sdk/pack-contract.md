@@ -127,8 +127,10 @@ returns, `(store, result)`, on every poll after its own alarm handlers, in pack 
 order within a pack. A handler that raises an alarm with no bit on the node names it in
 `PackRegistration.gateway_derived_alarms`, by feature set and alarm id: acknowledging it then
 writes nothing to the node, and the node's alarm masks never clear it, so the handler returns it
-to normal itself. An id the set's alarm catalog names as a firmware bit (a mapped id, or
-one below its slot count) stops startup: that bit is the node's to report.
+to normal itself. An id the firmware reports stops startup, since that bit is the node's to
+report: a `node` alarm bit, or one the set's alarm catalog names (a mapped id, or one below its
+slot count). So do the gateway's offline alarm (`node` 63) and a set no alarm catalog describes:
+a set learned from an application takes its alarms from its spec.
 
 | Field | Label | Type | Note |
 |---|---|---|---|

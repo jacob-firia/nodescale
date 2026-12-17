@@ -111,7 +111,7 @@ _EXTRA = PackRegistration(
     write_policies={"extraSet": WritePolicy(optimistic=frozenset({"mode"}))},
     alarm_thresholds=_thresholds,
     critical_alarm_types=frozenset({"extra_critical"}),
-    gateway_derived_alarms=frozenset({("extraSet", 40)}),
+    gateway_derived_alarms=frozenset({("node", 40)}),
     discovered_device_defaults=(_discovered_default,),
     feed_quiet_commands=frozenset({"extra_quiet"}),
     alarm_scope_properties=frozenset({("extraSet", "level")}),
