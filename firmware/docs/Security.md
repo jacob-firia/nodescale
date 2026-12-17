@@ -139,7 +139,9 @@ parts' secure hardware is the Secure Engine. The image targets are `main` for th
   bundle's size, the base's length, a patch of at most 16 bytes a bundle byte) and writing only
   the slot, and installs nothing from them that
   fails the check above. The decoder and the patcher are code an attacker on the mesh can feed;
-  their seeded random-change tests run under the sanitizers.
+  their seeded random-change tests run under the sanitizers. Those tests build the LZMA SDK's
+  decoder from its 19.00 release (`firmware/core/tests/host/lzma/`) with `_LZMA_SIZE_OPT`; a port
+  links its own copy, which may be another release of it.
 - **Proof:** `firmware/core/tests/test_bundle.c::test_vectors`,
   `firmware/core/tests/test_bundle.c::test_native`,
   `firmware/python/tests/test_boot_paths.py::test_a_secure_build_imports_only_the_installed_application`,

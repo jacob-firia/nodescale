@@ -468,8 +468,12 @@ APP_AREA_INC := -iquote host/btl -iquote host -iquote $(NODE) -iquote $(BOARD) -
 
 # A bundle in transit expands through the LZMA SDK's decoder (public domain), the
 # same LzmaDec API the reference port links from its vendor SDK. host/lzma holds
-# the upstream copy, so the tests need no vendor SDK.
+# the upstream copy (LZMA SDK 19.00), so the tests need no vendor SDK. It is built
+# with _LZMA_SIZE_OPT, as the reference port builds its copy; that copy is an
+# earlier release of the same decoder, so the tests prove this code against
+# 19.00's decoding, not the vendor's file.
 LZMA_DIR := host/lzma
+LZMA_DEFS := -D_LZMA_SIZE_OPT
 
 $(BUILD)/test_app_area: test_app_area.c $(NODE)/app_area.c $(NODE)/app_area.h $(NODE)/slot_plan.h $(NODE)/fw_slot.c \
                         $(BOARD)/fw_slot_owner.h $(BOARD)/fw_targets.c ../ota/fw_target.h $(NODE)/data_fetch.c \
@@ -477,7 +481,7 @@ $(BUILD)/test_app_area: test_app_area.c $(NODE)/app_area.c $(NODE)/app_area.h $(
                         ../ota/bundle.c ../ota/bundle.h $(NODE)/core_z.c $(NODE)/core_z.h ../ota/core_delta.c \
                         ../ota/core_delta.h ../ota/lzma_enc.c ../ota/lzma_enc.h ../ota/sha256.c \
                         $(GEN)/features.h $(wildcard host/*.h host/btl/*.h) | $(BUILD)
-	$(CC) $(DM_FLAGS) $(SAN) $(APP_AREA_INC) -DCORE_Z_TEST_ALLOC -iquote $(LZMA_DIR) -iquote ../cbor/inc -o $@ test_app_area.c \
+	$(CC) $(DM_FLAGS) $(SAN) $(APP_AREA_INC) -DCORE_Z_TEST_ALLOC $(LZMA_DEFS) -iquote $(LZMA_DIR) -iquote ../cbor/inc -o $@ test_app_area.c \
 	    ../ota/crc32.c ../ota/bundle.c $(BOARD)/fw_targets.c ../ota/lzma_enc.c ../ota/sha256.c ../ota/core_delta.c \
 	    $(NODE)/core_z.c $(LZMA_DIR)/LzmaDec.c $(QCBOR_SRC) -lm
 
@@ -515,7 +519,7 @@ $(BUILD)/core-test.gbd: host/core_vector.py ../../../gateway/gateway-server/src/
 # The node's LZMA encoder against the LZMA SDK's decoder, at the reference
 # bootloader's limits.
 $(BUILD)/test_lzma_enc: test_lzma_enc.c ../ota/lzma_enc.c ../ota/lzma_enc.h | $(BUILD)
-	$(CC) $(CFLAGS) $(SAN) -iquote .. -iquote $(LZMA_DIR) -o $@ test_lzma_enc.c ../ota/lzma_enc.c $(LZMA_DIR)/LzmaDec.c
+	$(CC) $(CFLAGS) $(SAN) $(LZMA_DEFS) -iquote .. -iquote $(LZMA_DIR) -o $@ test_lzma_enc.c ../ota/lzma_enc.c $(LZMA_DIR)/LzmaDec.c
 
 # A dev build's signature check (bundle_sig.c) with no site key stored
 # (host/site_key_host.c): every bundle is accepted.
