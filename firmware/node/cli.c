@@ -5,9 +5,11 @@
 
 #include "cli.h"
 #include "app.h"
+#include "app_log.h"
 #include "cmsis_os2.h"
 #include "console.h"
 #include "coproc_link_client.h"
+#include "core_port.h"
 #include "reset.h"
 #include "sl_memory_manager.h"
 #include "vm.h"
@@ -17,7 +19,12 @@
 #include <strings.h>
 
 #define PROMPT          "node> "
-#define MAX_COMMANDS    32
+// Every C command this tree registers fits: tools/check_mesh_classes.py fails on
+// a tree whose registrations outnumber it. A product that adds its own commands
+// raises it with -DMAX_COMMANDS=<n>.
+#ifndef MAX_COMMANDS
+#define MAX_COMMANDS    40
+#endif
 #define MAX_ARGS        16   // a line with more is refused
 // A Python command that has not answered by then is reported and dropped: the
 // supervisor deals with a stuck VM, the CLI only stops waiting for it.
@@ -102,7 +109,9 @@ void cli_register(const char *name, cli_fn_t fn, const char *help)
 {
   if (s_n_commands < MAX_COMMANDS) {
     s_commands[s_n_commands++] = (command_t){ name, fn, help };
+    return;
   }
+  core_log(APP_LOG_LEVEL_ERROR, "ERROR: cli: no room for command '%s' (%d held)\n", name, MAX_COMMANDS);
 }
 
 // ---------------------------------------------------------------- built-ins
