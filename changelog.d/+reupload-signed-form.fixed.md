@@ -1,0 +1,1 @@
+An app bundle uploaded again under the same name and version no longer leaves the previous build's signed form in the library while the new one is signed, so no node or update campaign can pick up the old build in that window.
