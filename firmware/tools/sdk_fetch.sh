@@ -11,6 +11,8 @@
 #   sdk_is_root <dir> whether <dir> is an SDK root (holds simplicity_sdk.slcs)
 #   sdk_trust_fetched tells slc to trust the SDK sdk_resolve fetched in this run
 #   slc_resolve       exports SLC_CLI, the slc executable
+#   sdk_tool_dir <id> the folder holding the executable <id> (cmake, ninja,
+#                     commander) at its pinned version, as slt installed it
 #
 # Each honours its variable when it is already set. Otherwise it asks
 # `slt where <id>/<pinned version>`, and when slt has not installed it, runs
@@ -154,4 +156,25 @@ slc_resolve() {
         sdk_fetch_err "slt could not resolve slc-cli/$(sdk_pin slc-cli 2>/dev/null)"; return 1; }
     [[ -x "$dir/slc" ]] || { sdk_fetch_err "no slc in $dir"; return 1; }
     export SLC_CLI="$dir/slc"
+}
+
+# The first of the package's folders that holds <id>: bin/, its root, or the
+# macOS app bundle's. slt can unpack the cmake and ninja packages without their
+# execute bits, so a tool that has none gets it here, for every user of the
+# install; one that cannot (an install another user owns) fails, naming the
+# file. A tool that already has the bit is left as it is. A tool slt has not
+# installed fails with no message.
+sdk_tool_dir() {
+    local root dir
+    root=$(_sdk_where "$1") || return 1
+    for dir in "$root/bin" "$root" "$root/CMake.app/Contents/bin" "$root/macosx/CMake.app/Contents/bin" \
+               "$root/macosx"; do
+        [[ -f "$dir/$1" ]] || continue
+        if [[ ! -x "$dir/$1" ]]; then
+            chmod a+x "$dir/$1" 2>/dev/null ||
+                { sdk_fetch_err "$dir/$1 is not executable and could not be made so"; return 1; }
+        fi
+        echo "$dir"; return 0
+    done
+    sdk_fetch_err "slt's $1 install ($root) holds no $1"; return 1
 }

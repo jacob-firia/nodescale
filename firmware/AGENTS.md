@@ -12,6 +12,9 @@ projects and mesh node code beside it in `ports/`, which build with it.
 - `make -C firmware/core/tests` runs the core's host tests (C compiled for the host) and the
   firmware's lints. Run it after any change under `firmware/` or `ports/`;
   `make -C ports/wisun/node/tests` runs the Wi-SUN node code's.
+- CI also builds one node image, the coprocessor application (the `firmware` job in
+  `.github/workflows/ci.yml`), so a check only the port's compiler can make, such as a static
+  assertion against the SDK's configuration, fails a pull request rather than a developer's build.
 - A board-only claim (a bootloader refusing an image, a chip's crypto, radio timing) is never
   marked done in a commit or a doc: write it down as a hardware test the board run will execute,
   next to the feature, in the same commit.
@@ -186,7 +189,8 @@ branch and nowhere else.
 - A new command or subcommand gets a class in `shared/mesh_commands.py` in the same change, and
   `core/mesh_commands.h` is regenerated (`python3 shared/mesh_commands.py --generate
   firmware/core/mesh_commands.h`). Make test fails on a stale header and, through
-  `tools/check_mesh_classes.py`, on a registered command the table does not name.
+  `tools/check_mesh_classes.py`, on a registered command the table does not name, and on more
+  registered commands than the console's table (`MAX_COMMANDS` in `node/cli.c`) holds.
 - Class a line mesh-read only if it changes nothing on the node. Anything that runs code,
   erases, renames, rejoins, reboots or writes is usb-only.
 - Commands an application registers at run time are refused over the mesh on a secure build.

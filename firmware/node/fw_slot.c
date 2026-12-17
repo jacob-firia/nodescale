@@ -851,6 +851,34 @@ static void commit_reboot(void *arg)
 #endif
 }
 
+// The reboot runs in AppMain after COMMIT_DELAY_MS, through a timer of its own
+// that tries again a tick later whenever the queue refuses the post (each
+// refusal counts once in the loop's queue-full statistic). Once a commit is
+// under way nothing else ends it, so a reboot that is lost leaves the node
+// committing, refusing every download, until some other reset. Where the timer
+// cannot start, the reboot runs at once: without the wait from the commit, and
+// in the timer's own task when a refused post cannot be tried again.
+static osTimerId_t s_commit_timer;
+
+static void commit_timer_cb(void *arg)
+{
+  (void)arg;
+  if (!post_event_handler(commit_reboot, NULL) && osTimerStart(s_commit_timer, 1) != osOK) {
+    commit_reboot(NULL);
+  }
+}
+
+static void commit_reboot_later(void)
+{
+  if (s_commit_timer == NULL) {
+    s_commit_timer = osTimerNew(commit_timer_cb, osTimerOnce, NULL, NULL);
+  }
+  if (s_commit_timer == NULL ||
+      osTimerStart(s_commit_timer, COMMIT_DELAY_MS * osKernelGetTickFreq() / 1000u) != osOK) {
+    commit_reboot(NULL);
+  }
+}
+
 static void commit(void *arg)
 {
   (void)arg;
@@ -876,7 +904,7 @@ static void commit(void *arg)
   (void)snprintf(reason, sizeof reason, "OTA: commit %s v%.1f", self_name(), (double)armed);
   (void)reset_mark_software(reason);
   app_log_info("Rebooting to install the %s image v%.1f\n", self_name(), (double)armed);
-  post_event_handler_delayed(commit_reboot, NULL, COMMIT_DELAY_MS);
+  commit_reboot_later();
 }
 
 bool fw_slot_commit_if_armed(float version)

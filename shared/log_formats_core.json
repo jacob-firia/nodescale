@@ -123,6 +123,7 @@
   "ERROR: Wi-SUN did not start\n",
   "ERROR: an image of %lu B does not fit the slot (%lu B)\n",
   "ERROR: app area: the record was not written (0x%lx)\n",
+  "ERROR: cli: no room for command '%s' (%d held)\n",
   "ERROR: coprocessor image refused before its DFU: %s (%s)\n",
   "ERROR: nodescale.nv: key %u not written: 0x%lx\n",
   "ERROR: nodescale.nv: key %u not written: 0x%lx; %lu more refused since the last line\n",

@@ -194,8 +194,12 @@ int32_t bootloader_init(void)
   return BOOTLOADER_OK;
 }
 
+// The bootloader's install: each call is one reboot into it.
+static int s_reboots;
+
 void bootloader_rebootAndInstall(void)
 {
+  s_reboots++;
 }
 
 int32_t bootloader_getStorageSlotInfo(uint32_t slotId, BootloaderStorageSlot_t *slot)
@@ -275,39 +279,78 @@ uint32_t sl_sleeptimer_tick_to_ms(uint32_t tick)
   return tick;
 }
 
-// One timer (the check's): started, it runs when the test drains it.
-static osTimerFunc_t s_timer_fn;
-static bool s_timer_pending;
-static int s_timer_obj;
+// The RTOS's one-shot timers: a started one runs when the test fires it. With
+// s_timer_refuse set, a start fails, as it does when the timer service's queue
+// is full.
+typedef struct {
+  osTimerFunc_t fn;
+  void *arg;
+  bool pending;
+} fake_timer_t;
+static fake_timer_t s_timers[4];
+static int s_ntimers;
+static bool s_timer_refuse;
 
 osTimerId_t osTimerNew(osTimerFunc_t func, osTimerType_t type, void *argument, const osTimerAttr_t *attr)
 {
   (void)type;
-  (void)argument;
   (void)attr;
-  s_timer_fn = func;
-  return &s_timer_obj;
+  if (s_ntimers == (int)(sizeof s_timers / sizeof s_timers[0])) {
+    return NULL;
+  }
+  s_timers[s_ntimers] = (fake_timer_t){ func, argument, false };
+  return &s_timers[s_ntimers++];
 }
 
 osStatus_t osTimerStart(osTimerId_t timer, uint32_t ticks)
 {
-  (void)timer;
   (void)ticks;
-  s_timer_pending = true;
+  if (s_timer_refuse) {
+    return osError;
+  }
+  ((fake_timer_t *)timer)->pending = true;
   return osOK;
+}
+
+uint32_t osKernelGetTickFreq(void)
+{
+  return 1000;
+}
+
+// Fires each timer pending now, once; one a callback starts waits for the next.
+static void fire_timers(void)
+{
+  bool due[sizeof s_timers / sizeof s_timers[0]];
+  for (int i = 0; i < s_ntimers; i++) {
+    due[i] = s_timers[i].pending;
+    s_timers[i].pending = false;
+  }
+  for (int i = 0; i < s_ntimers; i++) {
+    if (due[i]) {
+      s_timers[i].fn(s_timers[i].arg);
+    }
+  }
+}
+
+static bool timers_pending(void)
+{
+  for (int i = 0; i < s_ntimers; i++) {
+    if (s_timers[i].pending) {
+      return true;
+    }
+  }
+  return false;
 }
 
 static void drain_timer(void)
 {
-  while (s_timer_pending) {
-    s_timer_pending = false;
-    s_timer_fn(NULL);
+  while (timers_pending()) {
+    fire_timers();
   }
 }
 
 // AppMain's queue: a post runs at once, or with s_queue_posts waits for
-// run_posts(); a delayed one (the commit's reboot) is only counted.
-static int s_delayed;
+// run_posts(), and is refused while eight wait.
 static bool s_queue_posts;
 static struct {
   AppEventHandler_t func;
@@ -341,12 +384,51 @@ static void run_posts(void)
   }
 }
 
+// A delayed post as the runtime makes one (runtime/app_rtos.c): a one-shot
+// timer that posts when it fires, dropped when the timer does not start or
+// the queue refuses the post. Nothing here uses it; a commit reboot made with
+// it would be lost, and the_commit_reboot_is_never_lost fails.
+static struct {
+  AppEventHandler_t func;
+  void *arg;
+  osTimerId_t timer;
+} s_later[2];
+
+static void later_fire(void *arg)
+{
+  int i = (int)(intptr_t)arg;
+  (void)post_event_handler(s_later[i].func, s_later[i].arg);
+  s_later[i].func = NULL;
+}
+
 void post_event_handler_delayed(AppEventHandler_t func, void *arg, uint32_t delay_ms)
 {
-  (void)func;
+  for (int i = 0; i < (int)(sizeof s_later / sizeof s_later[0]); i++) {
+    if (s_later[i].func == NULL) {
+      if (s_later[i].timer == NULL) {
+        s_later[i].timer = osTimerNew(later_fire, osTimerOnce, (void *)(intptr_t)i, NULL);
+      }
+      s_later[i].func = func;
+      s_later[i].arg = arg;
+      if (osTimerStart(s_later[i].timer, delay_ms) != osOK) {
+        s_later[i].func = NULL;
+      }
+      return;
+    }
+  }
+}
+
+static void noop(void *arg)
+{
   (void)arg;
-  (void)delay_ms;
-  s_delayed++;
+}
+
+// Fills AppMain's queue, as a burst of events does.
+static void fill_queue(void)
+{
+  s_queue_posts = true;
+  while (post_event_handler(noop, NULL)) {
+  }
 }
 
 uint32_t reset_mark_software(const char *reason)
@@ -1163,14 +1245,15 @@ static void committing_refuses_every_writer(void)
   boot(false);
   download(FW_IMAGE_MAIN, 65, false);
   CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
-  s_delayed = 0;
+  int reboots = s_reboots;
   CHECK(fw_slot_commit_if_armed(2.5f));
-  CHECK(s_delayed == 1);   // the reboot into the bootloader
   // Until the reboot the bootloader's install reads the slot: nothing writes it.
   CHECK(!fw_slot_begin(FW_IMAGE_MAIN, PAGE) && !fw_slot_begin(FW_IMAGE_APP, PAGE));
   fw_slot_disarm_for(2.6f);
   CHECK(!fw_slot_begin(FW_IMAGE_COPROC, PAGE));
   CHECK(fw_slot_low_pages() == 65);
+  drain_timer();
+  CHECK(s_reboots == reboots + 1);   // the reboot into the bootloader
   // A commit the bootloader refuses holds nothing.
   boot(false);
   download(FW_IMAGE_MAIN, 65, false);
@@ -1178,6 +1261,60 @@ static void committing_refuses_every_writer(void)
   s_set_bootload = -1;
   CHECK(fw_slot_commit_if_armed(2.5f));
   CHECK(fw_slot_begin(FW_IMAGE_APP, PAGE));
+  drain_timer();
+  CHECK(s_reboots == reboots + 1);
+}
+
+// The reboot waits for the commit's log line, then runs in AppMain. A queue
+// full when it is due, or a timer that cannot start, never loses it: a node
+// whose reboot is lost stays committing, refusing every download.
+static void the_commit_reboot_is_never_lost(void)
+{
+  // Due with room in the queue: one reboot, after the wait.
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  int reboots = s_reboots;
+  CHECK(fw_slot_commit_if_armed(2.5f));
+  CHECK(s_reboots == reboots);
+  drain_timer();
+  CHECK(s_reboots == reboots + 1);
+  // Due with the queue full: it waits for room, then reboots.
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  reboots = s_reboots;
+  CHECK(fw_slot_commit_if_armed(2.5f));
+  fill_queue();
+  fire_timers();
+  CHECK(s_reboots == reboots);
+  run_posts();
+  drain_timer();
+  CHECK(s_reboots == reboots + 1);
+  // Due with the queue full and the timer unable to start again: the reboot
+  // runs at once, from the timer.
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  reboots = s_reboots;
+  CHECK(fw_slot_commit_if_armed(2.5f));
+  fill_queue();
+  s_timer_refuse = true;
+  fire_timers();
+  s_timer_refuse = false;
+  CHECK(s_reboots == reboots + 1);
+  run_posts();
+  CHECK(s_reboots == reboots + 1);
+  // A timer that cannot start: the reboot runs at once, without the wait.
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  reboots = s_reboots;
+  s_timer_refuse = true;
+  CHECK(fw_slot_commit_if_armed(2.5f));
+  s_timer_refuse = false;
+  drain_timer();
+  CHECK(s_reboots == reboots + 1);
 }
 
 static void downloads_never_write_the_area(void)
@@ -1363,6 +1500,7 @@ int main(void)
   armed_refuses_every_writer();
   a_refused_commit_post_keeps_the_arm();
   committing_refuses_every_writer();
+  the_commit_reboot_is_never_lost();
   downloads_never_write_the_area();
   the_usb_session_holds_the_slot();
   random_writers();

@@ -6,9 +6,11 @@
 # pins; it keeps a variable already set and never calls slt then; it asks slt
 # for the pinned version; it installs only when slt has nothing, once, with no
 # input and --non-interactive; a failed install (a prompt it cannot answer)
-# fails with slt's own words; and with no slt it downloads the pinned installer
-# (from a stand-in curl), uses it only when its SHA-256 matches, and names the
-# installer to fetch for a platform it has no checksum for.
+# fails with slt's own words; a tool's folder is found and the tool made
+# executable, as slt's packages leave some without the bit; and with no slt it
+# downloads the pinned installer (from a stand-in curl), uses it only when its
+# SHA-256 matches, and names the installer to fetch for a platform it has no
+# checksum for.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -30,6 +32,8 @@ version = "0"
 # simplicity-sdk = "1999.1.1"
 simplicity-sdk = "2026.6.1"   # the SDK
 slc-cli = "6.0.25"
+cmake = "3.30.2"
+ninja = "1.12.1"
 slt-cli = "1.2.0-94"
 EOF
 # The stand-in: `where` answers once $tmp/installed exists; `install` creates it
@@ -43,6 +47,8 @@ case "\$1" in
     case "\$2" in
       simplicity-sdk/2026.6.1) echo "$tmp/sdk" ;;
       slc-cli/6.0.25) echo "$tmp/slc" ;;
+      cmake/3.30.2) echo "$tmp/cmake" ;;
+      ninja/1.12.1) echo "$tmp/ninja" ;;
       *) exit 1 ;;
     esac ;;
   install)
@@ -64,7 +70,7 @@ fresh() {   # a new shell's view: nothing set, nothing fetched
 fresh
 check "reads a pin, skipping comments" '[ "$(sdk_pin simplicity-sdk)" = 2026.6.1 ]'
 check "reads the slt pin" '[ "$(sdk_pin slt-cli)" = 1.2.0-94 ]'
-check "a missing pin fails" '! sdk_pin cmake >/dev/null'
+check "a missing pin fails" '! sdk_pin commander >/dev/null'
 
 fresh; export SIMPLICITY_SDK_DIR=$tmp/sdk
 check "a set SDK is kept" 'sdk_resolve && [ "$SIMPLICITY_SDK_DIR" = "$tmp/sdk" ]'
@@ -106,6 +112,51 @@ out=$(sdk_resolve 2>&1); rc=$?
 check "a prompt fails the fetch" '[ "$rc" -ne 0 ]'
 if printf '%s' "$out" | grep -q "Do you accept the licence terms"; then pass "with slt's own words"; else fail "with slt's own words"; fi
 if grep -q -i -E 'accept|--yes|(^| )-y( |$)' "$tmp/calls"; then fail "and no accept flag"; else pass "and no accept flag"; fi
+
+# slt can unpack the cmake and ninja packages without their execute bits: a
+# tool's folder is its bin/, its root or its macOS bundle's, and the tool comes
+# back executable.
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+tools() {   # cmake in bin/, ninja at the root, both as slt can leave them
+    fresh; touch "$tmp/installed"; rm -rf "$tmp/cmake" "$tmp/ninja"
+    mkdir -p "$tmp/cmake/bin" "$tmp/ninja"
+    printf '#!/bin/sh\necho cmake\n' > "$tmp/cmake/bin/cmake"; chmod 644 "$tmp/cmake/bin/cmake"
+    printf '#!/bin/sh\necho ninja\n' > "$tmp/ninja/ninja"; chmod 644 "$tmp/ninja/ninja"
+}
+tools
+check "a tool in bin/ is found there" '[ "$(sdk_tool_dir cmake)" = "$tmp/cmake/bin" ]'
+check "at the pinned version" 'grep -q "^where cmake/3.30.2" "$tmp/calls"'
+check "and made executable" '[ "$("$tmp/cmake/bin/cmake")" = cmake ]'
+check "a tool at the root is found there, executable" '[ "$(sdk_tool_dir ninja)" = "$tmp/ninja" ] && [ "$("$tmp/ninja/ninja")" = ninja ]'
+tools
+check "for every user of the install, whatever the umask" '(umask 077; sdk_tool_dir cmake >/dev/null) && [ "$(mode "$tmp/cmake/bin/cmake")" = 755 ]'
+put() { mkdir -p "$(dirname "$1")"; printf '#!/bin/sh\n' > "$1"; chmod 644 "$1"; }   # <path>
+# Each layout the packages list, found in this order: bin/, the root, then the
+# macOS bundles.
+tools; put "$tmp/cmake/cmake"
+check "bin/ is taken before the root" '[ "$(sdk_tool_dir cmake)" = "$tmp/cmake/bin" ]'
+tools; rm "$tmp/cmake/bin/cmake"; put "$tmp/cmake/cmake"; put "$tmp/cmake/CMake.app/Contents/bin/cmake"
+check "the root before a bundle" '[ "$(sdk_tool_dir cmake)" = "$tmp/cmake" ]'
+tools; rm "$tmp/cmake/bin/cmake"; put "$tmp/cmake/CMake.app/Contents/bin/cmake"
+check "a tool in the macOS bundle is found there" '[ "$(sdk_tool_dir cmake)" = "$tmp/cmake/CMake.app/Contents/bin" ]'
+tools; rm "$tmp/cmake/bin/cmake"; put "$tmp/cmake/macosx/CMake.app/Contents/bin/cmake"
+check "or in its macosx/ folder" '[ "$(sdk_tool_dir cmake)" = "$tmp/cmake/macosx/CMake.app/Contents/bin" ]'
+tools; rm "$tmp/ninja/ninja"; put "$tmp/ninja/macosx/ninja"
+check "a tool in macosx/ is found there" '[ "$(sdk_tool_dir ninja)" = "$tmp/ninja/macosx" ]'
+# A chmod that refuses stands in for an install another user owns, which a
+# tool already executable there must never need.
+tools; chmod 755 "$tmp/cmake/bin/cmake"
+out=$(chmod() { return 1; }; sdk_tool_dir cmake 2>&1); rc=$?
+check "an executable tool is left as it is" '[ "$rc" -eq 0 ] && [ "$out" = "$tmp/cmake/bin" ]'
+tools; rm "$tmp/ninja/ninja"
+out=$(sdk_tool_dir ninja 2>&1); rc=$?
+check "an install without the tool fails, saying so" '[ "$rc" -ne 0 ] && printf "%s\n" "$out" | grep -q "holds no ninja"'
+fresh
+out=$(sdk_tool_dir cmake 2>&1); rc=$?
+check "a tool slt has not installed fails quietly, installing nothing" '[ "$rc" -ne 0 ] && [ -z "$out" ] && ! grep -q "^install" "$tmp/calls"'
+tools
+out=$(chmod() { return 1; }; sdk_tool_dir ninja 2>&1); rc=$?
+check "a tool it cannot make executable fails, naming it" '[ "$rc" -ne 0 ] && printf "%s\n" "$out" | grep -q "$tmp/ninja/ninja is not executable"'
 
 # With no slt: a stand-in curl serves $tmp/slt.zip (holding the stand-in slt)
 # for any URL, and logs the URL. Python's zipfile makes the zip, and unpacks it
