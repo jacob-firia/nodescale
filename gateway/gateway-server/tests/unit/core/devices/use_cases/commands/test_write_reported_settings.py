@@ -151,6 +151,22 @@ def test_the_single_property_door_sends_one_reported() -> None:
     assert _written(mesh) == {("envsns", "temp_high"): 30.0}
 
 
+def test_the_single_property_door_refuses_a_rider_not_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A write that carries an application's setting as its rider is refused, naming the rider."""
+    from src.core.devices.rules.write_policies import WritePolicies, WritePolicy
+    from src.core.devices.use_cases.commands import set_device_properties as door
+
+    policies = WritePolicies()
+    policies.install([("envsns", WritePolicy(riders={"temp_low": {"hum_high": 70.0}}))])
+    monkeypatch.setattr(door, "WRITE_POLICIES", policies)
+    mesh = _mesh({})
+    result = set_single_property(_store(), mesh, "node-1", "envsns", "temp_low", -5.0)
+
+    assert result.status == "failed"
+    assert result.failed_properties == {"_node": [f"envsns.hum_high: {NOT_REPORTED}"]}
+    mesh.set_desired_property.assert_not_called()
+
+
 def test_other_settings_do_not_wait_for_a_report() -> None:
     mesh = _mesh({})
 

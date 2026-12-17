@@ -217,12 +217,13 @@ def _node_refusal(
     properties: dict[str, dict[str, Any]],
     learned: Mapping[str, FeatureSet],
 ) -> str | None:
-    """Why this node must not get the one property in ``properties``, or None if it may.
+    """``<set>.<property>: <why>`` for the first property in ``properties`` this node must not get, or None.
 
-    For the single-property door, where one refusal fails the write, in the
-    batch door's order: a setting only an application carries that the node
-    has not reported, a value a pack's policy sends only to a node that reports
-    the app feature set, and a set the node does not carry.
+    For the single-property door, where one refusal fails the write: the
+    property and the riders it carries, in the batch door's order: a setting
+    only an application carries that the node has not reported, a value a
+    pack's policy sends only to a node that reports the app feature set, and a
+    set the node does not carry.
     """
     _, policy_refused = WRITE_POLICIES.split_requires_app_set(
         properties,
@@ -231,7 +232,15 @@ def _node_refusal(
     _, not_carried = _split_by_carried_sets(properties, mesh_service, config.device_id, learned)
     _, not_reported = split_not_reported(properties, _node_has_reported(store, mesh_service, config))
     refusals = (not_reported, policy_refused, not_carried)
-    return next((why for refused in refusals for reasons in refused.values() for why in reasons.values()), None)
+    return next(
+        (
+            f"{feature_set}.{prop}: {why}"
+            for refused in refusals
+            for feature_set, reasons in refused.items()
+            for prop, why in reasons.items()
+        ),
+        None,
+    )
 
 
 def _with_reasons(
@@ -657,7 +666,7 @@ def set_single_property(
 
     coerced_value = validation.valid_properties[feature_set][prop_name]
 
-    refusal = _node_refusal(store, mesh_service, config, validation.valid_properties, learned)
+    refusal = _node_refusal(store, mesh_service, config, WRITE_POLICIES.with_riders(validation.valid_properties), learned)
     if refusal is not None:
         return SetSinglePropertyResponse(
             status="failed",
@@ -665,7 +674,7 @@ def set_single_property(
             feature_set=feature_set,
             property=prop_name,
             value=coerced_value,
-            failed_properties={"_node": [f"{feature_set}.{prop_name}: {refusal}"]},
+            failed_properties={"_node": [refusal]},
         )
 
     # Mirror set_device_properties's offline gating. If the node is
