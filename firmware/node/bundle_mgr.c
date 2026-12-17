@@ -559,10 +559,13 @@ static void fall_back(fetch_form_t form, bool checked, const char *what, const c
 // A form that did not serve: fetch the next at once, in the same attempt. The
 // signed form is followed only when the gateway has none (it holds no site
 // key): one it has and that did not serve would not serve unsigned either.
-// A secure build follows it with nothing (FETCH_LAST).
+// A secure build follows it with nothing (FETCH_LAST). A failure that says
+// nothing about the form (no answer, the slot taken by another writer, a
+// read-back that does not match what arrived) ends the attempt instead, so
+// the next one asks for the same form again.
 static bool fetch_next_instead(fw_fetch_result_t result)
 {
-  if (s_fetch_form == FETCH_LAST || result == FW_FETCH_NET ||
+  if (s_fetch_form == FETCH_LAST || result == FW_FETCH_NET || result == FW_FETCH_SLOT || result == FW_FETCH_CRC ||
       (s_fetch_form == FETCH_SIGNED && result != FW_FETCH_NOT_FOUND)) {
     return false;
   }

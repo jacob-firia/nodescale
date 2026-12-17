@@ -429,7 +429,10 @@ secure build never asks for the `.fpk`, which it would refuse: with no `.sfpk` o
 (an upload still being signed) the attempt ends as `NOT_FOUND`, and the next, after the hold-off,
 starts again from the delta; if a delta or transit file was there but served nothing the node
 installs (it did not stage, or what it rebuilt failed its check, as from a gateway that does not
-sign), the next asks for the `.sfpk` alone. Each form rebuilds the same signed bytes, which the node checks as one fetched whole.
+sign), the next asks for the `.sfpk` alone. A transfer that fails without saying anything about
+the form (no answer, the slot taken by another writer, a read-back that does not match what
+arrived) ends the attempt instead, and the next asks for the same form again. Each form rebuilds
+the same signed bytes, which the node checks as one fetched whole.
 `bundle.py build --sign <key>` signs with `sign.py`'s signers, and `show --site-key <pem>` checks a
 signature.
 

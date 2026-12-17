@@ -2139,6 +2139,52 @@ static void a_staged_bundle_that_fails_before_a_gateway_is_heard_is_fetched_late
   s_gateway = false;
 }
 
+// A failure that says nothing about the form (here, the slot taken by
+// another writer) ends the attempt, and the next asks for the same form: the
+// transit file is not given up for the signed form.
+static void a_slot_taken_does_not_give_up_the_transit_file(void)
+{
+  boot("meter", "meter");
+  s_staged = false;
+  s_gateway = true;
+  s_fetches = 0;
+  (void)snprintf(s_app.set, sizeof s_app.set, "%s", s_vec_goal);
+  tick_for(1000);
+  CHECK(fetched_as(0, ".fpz", FW_IMAGE_APP_Z));
+  fetch_ends(FW_FETCH_SLOT);
+  run_events();
+  CHECK(s_fetches == 1 && s_app.sta == APP_STA_DOWNLOADING);
+  tick_for(6000);
+  CHECK(fetched_as(1, ".fpz", FW_IMAGE_APP_Z));
+  stage(s_signed, s_signed_len);
+  tick_for(1000);
+  CHECK(s_restarts > 0 && s_fetches == 2);
+  s_gateway = false;
+}
+
+// The same for a delta whose slot does not read back what arrived.
+static void a_read_back_mismatch_does_not_give_up_the_delta(void)
+{
+  boot("meter", "meter");
+  s_staged = false;
+  s_gateway = true;
+  s_fetches = 0;
+  (void)snprintf(s_app.hash, sizeof s_app.hash, "0123456789abcdef");
+  (void)snprintf(s_app.set, sizeof s_app.set, "%s", s_vec_goal);
+  tick_for(1000);
+  CHECK(fetched_as(0, ".0123456789abcdef.fpd", FW_IMAGE_APP_Z));
+  fetch_ends(FW_FETCH_CRC);
+  run_events();
+  CHECK(s_fetches == 1 && s_app.sta == APP_STA_DOWNLOADING);
+  tick_for(6000);
+  CHECK(s_fetches == 2 && strcmp(s_fetch_name[1], s_fetch_name[0]) == 0);
+  stage(s_signed, s_signed_len);
+  tick_for(1000);
+  CHECK(s_restarts > 0 && s_fetches == 2);
+  s_app.hash[0] = '\0';
+  s_gateway = false;
+}
+
 int main(int argc, char **argv)
 {
   assert(argc == 2);   // shared/bundle/vectors
@@ -2177,6 +2223,8 @@ int main(int argc, char **argv)
        NULL},
       {"a staged bundle that fails before a gateway is heard is fetched later",
        a_staged_bundle_that_fails_before_a_gateway_is_heard_is_fetched_later, NULL},
+      {"a slot taken does not give up the transit file", a_slot_taken_does_not_give_up_the_transit_file, NULL},
+      {"a read-back mismatch does not give up the delta", a_read_back_mismatch_does_not_give_up_the_delta, NULL},
   };
 #else
 int main(int argc, char **argv)

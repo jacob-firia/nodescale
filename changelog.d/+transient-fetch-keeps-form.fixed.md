@@ -1,0 +1,1 @@
+A bundle download that fails because another writer took the slot, or because the slot did not read back what arrived, no longer makes the node give up the delta and the transit file for that bundle: the attempt is retried with the same form, so a secure node does not fall back to fetching the whole signed bundle for the rest of the goal.
