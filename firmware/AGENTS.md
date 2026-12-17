@@ -12,6 +12,9 @@ projects and mesh node code beside it in `ports/`, which build with it.
 - `make -C firmware/core/tests` runs the core's host tests (C compiled for the host) and the
   firmware's lints. Run it after any change under `firmware/` or `ports/`;
   `make -C ports/wisun/node/tests` runs the Wi-SUN node code's.
+- CI also builds one node image, the coprocessor application (the `firmware` job in
+  `.github/workflows/ci.yml`), so a check only the port's compiler can make, such as a static
+  assertion against the SDK's configuration, fails a pull request rather than a developer's build.
 - A board-only claim (a bootloader refusing an image, a chip's crypto, radio timing) is never
   marked done in a commit or a doc: write it down as a hardware test the board run will execute,
   next to the feature, in the same commit.
