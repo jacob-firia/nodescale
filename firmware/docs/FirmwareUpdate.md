@@ -140,11 +140,12 @@ deleted, and the new goal's download may begin. A committing image is never disa
 The gateway writes `fwMainCmt = <version>`. `fw_slot_commit_if_armed()` accepts only the armed
 version with no check pending; it reports COMMITTING, sets the image to bootload
 (`bootloader_rebootAndInstall()`) and reboots through the runtime's one reset path 200 ms after
-its log line, which names the cause. `fwMainCmt` is not NV, so it is 0
-again in the image that boots. The bootloader installs the image (the bootload flag is in flash,
-so a reset mid-install installs again), and the staged record is deleted once the new version
-runs. The application and `/data` survive in LittleFS, unless the new core took the file system's
-room (§4.5).
+its log line, which names the cause. The reboot cannot be lost: its timer tries again whenever the
+event queue is full, and where the timer cannot run the node reboots at once. `fwMainCmt` is not
+NV, so it is 0 again in the image that boots. The bootloader installs the image (the bootload flag
+is in flash, so a reset mid-install installs again), and the staged record is deleted once the new
+version runs. The application and `/data` survive in LittleFS, unless the new core took the file
+system's room (§4.5).
 
 ### 2.3 Self-recovery: a new core on trial
 
