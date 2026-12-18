@@ -1271,6 +1271,26 @@ bool fw_slot_committing(void)
   return s_committing;
 }
 
+#if !defined(FW_SLOT_RAW_BASE)
+// A delta names its base by the start of that bundle's SHA-256, which the
+// running bundle reports as app.hash, 16 lowercase hex digits (the gateway
+// names the delta by them): a delta made from any other bundle, or met with
+// none running, is refused before its expansion erases a page, rather than
+// after it as a CRC-32 that fails.
+static bool runs_base(const bundle_z_t *z)
+{
+  static const char hex[] = "0123456789abcdef";
+  const char *hash = features_get_app()->hash;
+  for (int i = 0; i < BUNDLE_Z_BASE_ID_LEN; i++) {
+    // An empty or short hash ends at its '\0', which is no digit.
+    if (hash[2 * i] != hex[z->base_id[i] >> 4] || hash[2 * i + 1] != hex[z->base_id[i] & 0xF]) {
+      return false;
+    }
+  }
+  return true;
+}
+#endif
+
 // AppMain. One slice: the CRC, the product ID, then (the core's own image) the bootloader's
 // verify, until the slice's time is spent.
 static void check_step(void *arg)
@@ -1406,6 +1426,8 @@ static void check_step(void *arg)
           s_expand.why = NULL;
           if (src == NULL || !bundle_z_parse(src + s_write_base, s_check.size, &z)) {
             s_expand.why = "not a bundle in transit this core expands";
+          } else if (z.method == BUNDLE_Z_DELTA && !runs_base(&z)) {
+            s_expand.why = "the running bundle is not the delta's base";
           } else if (z.size > s_write_base) {
             s_expand.why = "no room for the bundle below it";
           } else if (!bundle_z_begin(src + s_write_base, s_check.size, &z, fw_slot_write_at,
