@@ -2146,6 +2146,33 @@ static void a_staged_bundle_that_fails_before_a_gateway_is_heard_is_fetched_late
   s_gateway = false;
 }
 
+// A transit file that rebuilds a bundle whose header does not read, with the
+// gateway gone by its check: the failure names the bundle the goal asked for,
+// and why what the slot held failed.
+static void a_rebuilt_bundle_that_does_not_read_is_named_as_the_goal(void)
+{
+  boot("meter", "meter");
+  s_staged = false;
+  s_gateway = true;
+  s_fetches = 0;
+  (void)snprintf(s_app.set, sizeof s_app.set, "%s", s_vec_goal);
+  tick_for(1000);
+  CHECK(fetched_as(0, ".fpz", FW_IMAGE_APP_Z));
+  uint8_t *bad = malloc(s_unsigned_len);
+  CHECK(bad != NULL);
+  memcpy(bad, s_unsigned, s_unsigned_len);
+  bad[0] ^= 0xff;   // the magic
+  s_gateway = false;
+  stage(bad, s_unsigned_len);
+  CHECK(s_restarts == 0 && s_fetches == 1);
+  char want[160];
+  (void)snprintf(want, sizeof want, "%.*s %s failed: no gateway heard to fetch it signed (%s)",
+                 (int)(strchr(s_vec_goal, '@') - s_vec_goal), s_vec_goal, strchr(s_vec_goal, '@') + 1,
+                 bundle_err_name(BUNDLE_E_MAGIC));
+  CHECK(strstr(show(), want) != NULL);
+  free(bad);
+}
+
 // A node holding no site key would refuse every form, so the goal fails as
 // NO_SITE_KEY, naming the bundle, without a download, and is latched: no form
 // is fetched however long it waits, until the site key is stored.
@@ -2245,6 +2272,8 @@ int main(int argc, char **argv)
        NULL},
       {"a staged bundle that fails before a gateway is heard is fetched later",
        a_staged_bundle_that_fails_before_a_gateway_is_heard_is_fetched_later, NULL},
+      {"a rebuilt bundle that does not read is named as the goal",
+       a_rebuilt_bundle_that_does_not_read_is_named_as_the_goal, NULL},
       {"a node with no site key fails the goal without a download",
        a_node_with_no_site_key_fails_the_goal_without_a_download, NULL},
       {"app install with no site key downloads nothing", app_install_with_no_site_key_downloads_nothing, NULL},

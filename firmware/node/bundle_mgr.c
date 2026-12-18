@@ -583,13 +583,16 @@ static bool refetch_signed(const char *why)
     return false;
   }
   s_rebuilt = false;
-  if (!net_core_gateway(&s_fetch_gateway)) {
-    fail(APP_ERR_NET, "no gateway heard to fetch it signed");
-    return true;
-  }
+  // The bundle asked for, which is what a failure from here names.
   memset(&s_info, 0, sizeof s_info);
   strncpy(s_info.app, s_fetch_app, sizeof s_info.app - 1);
   strncpy(s_info.version, s_fetch_version, sizeof s_info.version - 1);
+  if (!net_core_gateway(&s_fetch_gateway)) {
+    char reason[96];   // why it is not fetched signed, then why the slot's bundle failed
+    (void)snprintf(reason, sizeof reason, "no gateway heard to fetch it signed (%s)", why);
+    fail(APP_ERR_NET, reason);
+    return true;
+  }
   set_state(ST_FETCHING);
   fall_back(FETCH_SIGNED, true, "failed its check:", why);
   return true;
