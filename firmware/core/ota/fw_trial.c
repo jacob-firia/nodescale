@@ -64,10 +64,19 @@ void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running)
   bool on_prev = fw_version_eq(running, t->rec.prev_version);
   switch ((fw_trial_state_t)t->rec.state) {
     case FW_TRIAL_ON_TRIAL:
-      if (!on_new) {
-        clear(t);  // the new core never ran (its install failed), or another was flashed
+      if (!on_new && t->rec.from_boots != 0 && !on_prev && running > 0.0f) {
+        // The core on trial that committed the new one, booting again before
+        // the new one ran (a reset before the commit's reboot, or an install
+        // refused): its own trial goes on, this boot counted after its others.
+        // The record does not name the committing core, so a third core
+        // flashed by other means in that moment takes this trial over.
+        t->rec.new_version = running;
+        t->rec.boots = t->rec.from_boots;
+      } else if (!on_new) {
+        clear(t);  // the new core never ran (its install failed), or another was flashed over it
         return;
       }
+      t->rec.from_boots = 0;
       if (t->rec.boots < UINT8_MAX) {
         t->rec.boots++;
       }
@@ -118,7 +127,10 @@ void fw_trial_commit(fw_trial_t *t, float version, float running)
     return;  // the revert's own install: its record stands until the previous core runs
   }
   if (t->rec.state == FW_TRIAL_ON_TRIAL) {
-    // A core on trial that commits another keeps the last good one as the previous.
+    // A core on trial that commits another keeps the last good one as the
+    // previous, and its own boots until the new one runs: booting again
+    // before that, it takes its own trial back (fw_trial_boot()).
+    t->rec.from_boots = t->rec.boots;
     t->rec.new_version = version;
     t->rec.boots = 0;
     t->rec.fetch_fails = 0;

@@ -138,14 +138,16 @@ deleted, and the new goal's download may begin. A committing image is never disa
 ### 2.2 Commit
 
 The gateway writes `fwMainCmt = <version>`. `fw_slot_commit_if_armed()` accepts only the armed
-version with no check pending; it reports COMMITTING, sets the image to bootload
-(`bootloader_rebootAndInstall()`) and reboots through the runtime's one reset path 200 ms after
-its log line, which names the cause. The reboot cannot be lost: its timer tries again whenever the
-event queue is full, and where the timer cannot run the node reboots at once. `fwMainCmt` is not
-NV, so it is 0 again in the image that boots. The bootloader installs the image (the bootload flag
-is in flash, so a reset mid-install installs again), and the staged record is deleted once the new
-version runs. The application and `/data` survive in LittleFS, unless the new core took the file
-system's room (§4.5).
+version with no check pending; it reports COMMITTING, sets the image to bootload and reboots
+into the bootloader (`bootloader_rebootAndInstall()`) through the runtime's one reset path 200 ms
+after its log line, which names the cause. The reboot cannot be lost: its timer tries again
+whenever the event queue is full, and where the timer cannot run the node reboots at once.
+`fwMainCmt` is not NV, so it is 0 again in the image that boots. The bootloader installs the image
+only at that reboot: setting it to bootload writes nothing, so any other reset before it boots
+the running core again. A reset mid-install installs again only when the bootloader's boot check
+rejects the half-written application, as a secure build's signature check does. The staged record
+is deleted once the new version runs. The application and `/data` survive in LittleFS, unless the
+new core took the file system's room (§4.5).
 
 ### 2.3 Self-recovery: a new core on trial
 
@@ -157,9 +159,13 @@ core it replaced. The coprocessor's answer is required on every node: one withou
 policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
 `firmware/node/fw_trial_port.c`. Dev and secure builds alike.
 
-- **At commit** (`fw_slot.c`, after the bootloader has the image), the port writes a trial record
-  to NV (`NV_KEY_FW_TRIAL`): the new version and the running one, the previous core. A core on
-  trial that commits another keeps the last confirmed one as the previous.
+- **At commit** (`fw_slot.c`, after the image is set to bootload, before the reboot), the port
+  writes a trial record to NV (`NV_KEY_FW_TRIAL`): the new version and the running one, the
+  previous core. A core on trial that commits another keeps the last confirmed one as the
+  previous, and its own boot count until the new core first runs. A reset before the commit's
+  reboot, or an install the bootloader refuses, boots the running core again (§2.2). Its boot
+  drops a record naming a core that never ran or, when that core was on trial itself, takes its
+  own trial back and counts this boot after its earlier ones, so it is still replaced if it is bad.
 - **At boot**, before the coprocessor link and the network (`app_init.c`), the record counts the
   boot of a core on trial. The fourth boot starts the revert.
 - **The confirm** clears the record. A confirm that comes late, while the revert is still

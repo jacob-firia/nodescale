@@ -15,6 +15,8 @@
 # held to the node's bounds, and the coprocessor's sent each session and change.
 # test_fw_trial: the self-recovery policy (ota/fw_trial.h) in a simulated node,
 # with a reset injected after every step and every pair of steps.
+# test_no_trial: the trial port's stand-in on a kit that applies no core
+# defines every function node/fw_trial_port.h declares.
 # test_data_model: the data model engine against the reference node's generated
 # data model and the generator's schema blobs (tests/host/), with only
 # core_port's lock and log line and device_config stubbed. Needs python3.
@@ -176,7 +178,7 @@ TESTS := $(BUILD)/test_log_ring $(BUILD)/test_node_contact $(BUILD)/test_data_mo
          $(BUILD)/test_dm_guard $(BUILD)/test_dm_guard_small_pool \
          $(BUILD)/test_node_proto $(BUILD)/test_node_proto_secure $(BUILD)/test_tftp_get $(BUILD)/test_port_core \
          $(BUILD)/test_coproc_core $(BUILD)/test_coproc_dfu \
-         $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_identify $(BUILD)/test_tx_power $(BUILD)/test_fw_trial \
+         $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_identify $(BUILD)/test_tx_power $(BUILD)/test_fw_trial $(BUILD)/test_no_trial \
          $(BUILD)/test_gbl_verify $(BUILD)/test_mfota_asm $(BUILD)/test_utc_sync \
          $(BUILD)/test_qstr_pool \
          $(BUILD)/test_float_text $(BUILD)/test_float_text_novm $(BUILD)/test_slot_plan $(BUILD)/test_hold_plan $(BUILD)/test_trial_plan \
@@ -323,6 +325,13 @@ $(BUILD)/test_tx_power: test_tx_power.c $(NODE)/tx_power.h $(GEN)/features.h | $
 
 $(BUILD)/test_fw_trial: test_fw_trial.c ../ota/fw_trial.c ../ota/fw_trial.h ../ota/fw_slot.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote .. -iquote ../ota -o $@ test_fw_trial.c ../ota/fw_trial.c -lm
+
+# The trial port's stand-in on a kit that applies no core defines all of fw_trial_port.h.
+$(BUILD)/test_no_trial: test_no_trial.c ../../../ports/dk_mg24/dk_mg24_app/no_trial.c ../../node/fw_trial_port.h | $(BUILD)
+	@for f in $$(sed -n 's/^[a-z_]* \(fw_trial_port_[a-z_]*\)(.*/\1/p' ../../node/fw_trial_port.h); do \
+	  grep -q "$$f(" test_no_trial.c || { echo "test_no_trial.c does not call $$f"; exit 1; }; \
+	done
+	$(CC) $(CFLAGS) $(SAN) -iquote ../../node -o $@ test_no_trial.c ../../../ports/dk_mg24/dk_mg24_app/no_trial.c
 
 # The reference node's data model, as wp2_fg25_app generates it.
 $(GEN)/features.c $(GEN)/features.h: $(wildcard $(SHARED)/*.py) | $(BUILD)

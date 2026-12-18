@@ -64,7 +64,8 @@ typedef struct {
   uint8_t state;        /* fw_trial_state_t */
   uint8_t boots;        /* boots of the new core on trial */
   uint8_t fetch_fails;  /* fetches started since the last success, counted before each starts */
-  uint8_t reserved;
+  uint8_t from_boots;   /* ON_TRIAL, committed by a core itself on trial: that core's boots, until
+                           the new core first runs (0 otherwise, and in records that predate it) */
   float new_version;    /* the core on trial (or reverted) */
   float prev_version;   /* the core it replaced, the one reinstalled */
 } fw_trial_record_t;
