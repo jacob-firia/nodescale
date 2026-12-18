@@ -288,7 +288,8 @@ macro(nodescale_core _nc_target)
     # node's own C but its port glue (port_core.c), the runtime's services
     # (the RTOS setup, LEDs, NV, reset and the core port's lock) and network
     # port selection. The VM's port is below. What stays at -Og is the glue,
-    # where a debugger is most wanted: each mesh's node code (ports/<mesh>/node),
+    # where a debugger is most wanted: each mesh's node code (ports/<mesh>/node;
+    # wp2_fg25_app builds both meshes' at -Os, in its own CMakeLists.txt),
     # the node's port glue, the runtime's app loop, core port and UART driver,
     # and the project's target and mesh tables; to step through one of the
     # others, drop it from this list locally.

@@ -64,12 +64,13 @@ fails the build when less is left. The debug wp2_fg25_app image runs closest to 
 (the interpreter, extmod and its libraries), the SDK, the VM's port (`mp/*.c`), QCBOR, the
 portable OTA modules (`core/ota/`, stepped through on the host under their tests), the shared
 core's and the node's own C, the runtime's services (its lock included), network port selection,
-the USB DFU receiver and the USB driver under it, and the Thread mesh's node code are built at
+the USB DFU receiver and the USB driver under it, and both meshes' node code are built at
 `-Os` even in debug (`cmake/nodescale_core.cmake` and the project's `CMakeLists.txt` list them).
-Only the glue stays at `-Og`: the Wi-SUN mesh's node code (and on other images, each mesh's), the
-node's port glue, the runtime's app loop, core port and UART driver, and the
-project's target and mesh tables (`fw_targets.c`, `net_meshes.c`). When a change crosses the margin, find room (or move more to `-Os`) rather
-than lower it; `FLASH_MARGIN_MIN=0 ./build.sh ...` builds anyway, for a local experiment only.
+Only the glue stays at `-Og`: the node's port glue, the runtime's app loop, core port and UART
+driver, and the project's target and mesh tables (`fw_targets.c`, `net_meshes.c`). The other
+images (the dev kits) keep each mesh's node code at `-Og` too. When a change crosses the margin,
+find room (or move more to `-Os`) rather than lower it; `FLASH_MARGIN_MIN=0 ./build.sh ...` builds
+anyway, for a local experiment only.
 
 ## Secure builds
 
