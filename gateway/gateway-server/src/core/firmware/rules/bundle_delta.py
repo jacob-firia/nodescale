@@ -35,7 +35,8 @@ A node refuses a patch longer than 16 bytes for each byte of the bundle, plus
 16. ``make_patch`` ends a record only where its scan has moved on by at least a
 byte of the bundle, so it makes at most one record for each byte, plus one, and
 a record's three varints take at most 15 bytes: a patch it makes is never that
-long.
+long. ``make_delta`` checks the bound all the same, and writes no delta for a
+patch over it, so no change to ``make_patch`` can send a delta a node refuses.
 
 The base is the image's files in the image's order (each directory's entries
 by name, as ``_romfs.py`` lays them out), their bytes concatenated, without
@@ -85,6 +86,12 @@ _DICT_MIN = 4096
 _DICT_MAX = 64 * 1024
 _LC, _LP, _PB = 0, 0, 0
 _BASE_ID_LEN = 8
+
+
+def _patch_max(size: int) -> int:
+    """The longest patch a node takes for a bundle of ``size`` bytes (bundle.h's BUNDLE_Z_PATCH_MAX)."""
+    return 16 * size + 16
+
 
 # A delta larger than this share of the bundle in transit (or of the bundle,
 # when it has none) is not written: the node gets the bundle instead.
@@ -307,11 +314,14 @@ def make_delta(base_bundle: bytes, bundle: bytes, worth: int | None = None) -> b
     """The delta to ``bundle`` from a node running ``base_bundle``, or None when it is not worth sending.
 
     ``worth``: the bytes it must come under, half the bundle in transit's
-    (default: half the bundle's). Raises BundleError when either is not a bundle.
+    (default: half the bundle's). None too for a patch longer than a node
+    takes. Raises BundleError when either is not a bundle.
     """
     parse_bundle(bundle)
     base = base_view(base_bundle)
     patch = make_patch(base, bundle)
+    if len(patch) > _patch_max(len(bundle)):
+        return None
     dict_size = min(_DICT_MAX, max(_DICT_MIN, len(patch)))
     stream = lzma.compress(patch, format=lzma.FORMAT_RAW, filters=_filters(dict_size))
     props = (_PB * 5 + _LP) * 9 + _LC
