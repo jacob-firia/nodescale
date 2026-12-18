@@ -864,6 +864,10 @@ static void commit_timer_cb(void *arg)
 {
   (void)arg;
   if (!post_event_handler(commit_reboot, NULL) && osTimerStart(s_commit_timer, 1) != osOK) {
+    // From the timer service task: reset_prepare() parks the outputs and may
+    // wait for their frames (osDelay), holding every other timer meanwhile. The
+    // outputs are safe to drive from here, as their state changes under a
+    // critical section and their frames go out from a hardware timer.
     commit_reboot(NULL);
   }
 }
@@ -912,16 +916,23 @@ bool fw_slot_commit_if_armed(float version)
   if (s_armed_version <= 0.0f || !fw_version_eq(version, s_armed_version) || s_check_pending) {
     return false;
   }
-  app_log_info("%s commit v%.1f accepted\n", self_name(), (double)version);
   // Dropped so later ticks do not post the commit again before the reboot.
   // The arm property keeps reporting the image: it is still in the slot.
+  fw_ota_state_t armed_sta = *self_props().sta;
+  float armed_version = s_armed_version;
   s_armed_version = 0.0f;
   s_committing = true;
   *self_props().sta = FW_OTA_COMMITTING;
   if (!post_event_handler(commit, NULL)) {
+    // The queue is full: the image stays armed, at the version it was armed
+    // with (the caller's may differ within fw_version_eq's tolerance), and
+    // the next commit tries again.
+    s_armed_version = armed_version;
     s_committing = false;
+    *self_props().sta = armed_sta;
     return false;
   }
+  app_log_info("%s commit v%.1f accepted\n", self_name(), (double)version);
   return true;
 }
 
