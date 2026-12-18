@@ -453,9 +453,9 @@ static fw_fetch_result_t s_fetch_result;   // fetch_done()'s, while the lock was
 // then signed and whole, .sfpk, which a gateway with a site key writes; then
 // whole, .fpk (bundle.h). A gateway that signs makes its delta and transit
 // file from the signed form, so either rebuilds the .sfpk byte for byte. A
-// form that did not serve is followed by the next (not found, refused by the
-// slot, a CRC-32 that failed, a delta whose base is not the application's
-// image, a stream that did not expand; the signed form only when not found),
+// form that did not serve is followed by the next (not found, the image
+// refused by the slot, a delta whose base is not the application's image, a
+// stream that did not expand; the signed form only when not found),
 // at once, in the same attempt, and from then on until the goal changes. A
 // secure build installs only a signed bundle, so it never fetches the .fpk:
 // with no signed form on the gateway the attempt ends, and the next, after
@@ -560,9 +560,11 @@ static void fall_back(fetch_form_t form, bool checked, const char *what, const c
 // signed form is followed only when the gateway has none (it holds no site
 // key): one it has and that did not serve would not serve unsigned either.
 // A secure build follows it with nothing (FETCH_LAST). A failure that says
-// nothing about the form (no answer, the slot taken by another writer, a
-// read-back that does not match what arrived) ends the attempt instead, so
-// the next one asks for the same form again.
+// nothing about the form (no answer, the slot busy or taken by another
+// writer, a write that failed, a read-back that does not match what arrived)
+// ends the attempt instead, so the next one asks for the same form again; the
+// slot refusing the form itself (FW_FETCH_REFUSED: too big, no room, a first
+// block it does not take) falls back like a form that is not there.
 static bool fetch_next_instead(fw_fetch_result_t result)
 {
   if (s_fetch_form == FETCH_LAST || result == FW_FETCH_NET || result == FW_FETCH_SLOT || result == FW_FETCH_CRC ||
@@ -626,7 +628,7 @@ static void fetch_done_locked(fw_fetch_result_t result)
 #endif
   if (result != FW_FETCH_OK) {
     app_err_t err = result == FW_FETCH_NOT_FOUND ? APP_ERR_NOT_FOUND
-                    : result == FW_FETCH_SLOT    ? APP_ERR_SLOT
+                    : result == FW_FETCH_SLOT || result == FW_FETCH_REFUSED ? APP_ERR_SLOT
                     : result == FW_FETCH_VERIFY  ? APP_ERR_BAD_BUNDLE
                                                  : APP_ERR_NET;
     fail(err, fw_fetch_result_name(result));

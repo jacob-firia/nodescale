@@ -2162,6 +2162,54 @@ static void a_slot_taken_does_not_give_up_the_transit_file(void)
   s_gateway = false;
 }
 
+// The slot refusing a transit file itself (no room beneath it for its
+// bundle, a first block it does not take) says the form will not serve: the
+// signed form is fetched at once, in the same attempt, and installed.
+static void a_transit_file_the_slot_refuses_is_fetched_signed(void)
+{
+  boot("meter", "meter");
+  int restarts = s_restarts;
+  s_staged = false;
+  s_gateway = true;
+  s_fetches = 0;
+  (void)snprintf(s_app.set, sizeof s_app.set, "%s", s_vec_goal);
+  tick_for(1000);
+  CHECK(fetched_as(0, ".fpz", FW_IMAGE_APP_Z));
+  fetch_ends(FW_FETCH_REFUSED);
+  run_events();
+  CHECK(fetched_as(1, ".sfpk", FW_IMAGE_APP));
+  stage(s_signed, s_signed_len);
+  tick_for(1000);
+  CHECK(s_restarts > restarts && s_fetches == 2);
+  s_gateway = false;
+}
+
+// A delta the slot refuses falls back the same way, through the transit
+// file, which the slot refuses too, to the signed form.
+static void a_delta_the_slot_refuses_is_fetched_signed(void)
+{
+  boot("meter", "meter");
+  int restarts = s_restarts;
+  s_staged = false;
+  s_gateway = true;
+  s_fetches = 0;
+  (void)snprintf(s_app.hash, sizeof s_app.hash, "0123456789abcdef");
+  (void)snprintf(s_app.set, sizeof s_app.set, "%s", s_vec_goal);
+  tick_for(1000);
+  CHECK(fetched_as(0, ".0123456789abcdef.fpd", FW_IMAGE_APP_Z));
+  fetch_ends(FW_FETCH_REFUSED);
+  run_events();
+  CHECK(fetched_as(1, ".fpz", FW_IMAGE_APP_Z));
+  fetch_ends(FW_FETCH_REFUSED);
+  run_events();
+  CHECK(fetched_as(2, ".sfpk", FW_IMAGE_APP));
+  stage(s_signed, s_signed_len);
+  tick_for(1000);
+  CHECK(s_restarts > restarts && s_fetches == 3);
+  s_app.hash[0] = '\0';
+  s_gateway = false;
+}
+
 // The same for a delta whose slot does not read back what arrived.
 static void a_read_back_mismatch_does_not_give_up_the_delta(void)
 {
@@ -2225,6 +2273,8 @@ int main(int argc, char **argv)
        a_staged_bundle_that_fails_before_a_gateway_is_heard_is_fetched_later, NULL},
       {"a slot taken does not give up the transit file", a_slot_taken_does_not_give_up_the_transit_file, NULL},
       {"a read-back mismatch does not give up the delta", a_read_back_mismatch_does_not_give_up_the_delta, NULL},
+      {"a transit file the slot refuses is fetched signed", a_transit_file_the_slot_refuses_is_fetched_signed, NULL},
+      {"a delta the slot refuses is fetched signed", a_delta_the_slot_refuses_is_fetched_signed, NULL},
   };
 #else
 int main(int argc, char **argv)

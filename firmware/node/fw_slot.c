@@ -296,15 +296,23 @@ bool fw_slot_held(void)
 }
 
 static bool begin(fw_image_target_t target, uint32_t image_size);
+static bool s_refused_image;   // fw_slot_refused_image()
 
 bool fw_slot_begin(fw_image_target_t target, uint32_t image_size)
 {
+  s_refused_image = false;
   return !s_held && begin(target, image_size);
 }
 
 bool fw_slot_begin_held(fw_image_target_t target, uint32_t image_size)
 {
+  s_refused_image = false;
   return s_held && begin(target, image_size);
+}
+
+bool fw_slot_refused_image(void)
+{
+  return s_refused_image;
 }
 
 static bool begin(fw_image_target_t target, uint32_t image_size)
@@ -329,6 +337,7 @@ static bool begin(fw_image_target_t target, uint32_t image_size)
   if (image_size == 0 || image_size > capacity) {
     core_log(APP_LOG_LEVEL_ERROR, "ERROR: an image of %lu B does not fit the slot (%lu B)\n",
                   (unsigned long)image_size, (unsigned long)capacity);
+    s_refused_image = true;
     return false;
   }
   uint32_t base = 0;
@@ -344,6 +353,7 @@ static bool begin(fw_image_target_t target, uint32_t image_size)
                 : top                   ? app_area_admit_top(pages, &below)
                                         : app_area_admit(pages, fw_target_is(target, FW_APPLY_SELF), held_image);
   if (d == SLOT_DL_REFUSED) {
+    s_refused_image = true;
     return false;
   }
   if (top) {
@@ -441,6 +451,7 @@ bool fw_slot_write_at(uint32_t offset, const uint8_t *buf, size_t len)
       core_log(APP_LOG_LEVEL_WARNING, "Slot: a bundle in transit refused at its first block (%lu B to %lu B of room)\n",
                (unsigned long)z.size, (unsigned long)s_write_base);
       report(s_target, 0, FW_OTA_ERROR, FW_OTA_ERR_WRITE);
+      s_refused_image = true;
       return false;
     }
   }
@@ -450,6 +461,7 @@ bool fw_slot_write_at(uint32_t offset, const uint8_t *buf, size_t len)
     core_delta_t d;
     if (!cd_header_ok(buf, len < s_image_size ? len : s_image_size, &d)) {
       core_log(APP_LOG_LEVEL_WARNING, "Slot: a core delta refused at its first block\n");
+      s_refused_image = true;
       return false;
     }
   }
