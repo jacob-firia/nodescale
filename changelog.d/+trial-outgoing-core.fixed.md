@@ -1,0 +1,1 @@
+A node that installs a new core keeps it on trial until the new core itself reaches the gateway. Before, in the moment between the commit and the reboot, the core being replaced could confirm the trial, so a bad new core was not put back, or start the revert, so a good new core could be put back at once; a revert could also forget the version it had reverted.

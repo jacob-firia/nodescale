@@ -261,6 +261,11 @@ line. The staged record is deleted once the new version runs.
 The core stages an application bundle (`.fpk`, `FirmwareUpdate.md` §4) by the same
 rules, so one campaign updates a fleet's application as it does its core.
 
+Target 5 is the same bundle in transit (`.fpz`, `FirmwareUpdate.md` §4.7), with the same tag
+in the version bytes: the receiver assembles it as it does target 3, and the slot owner expands
+it into the bundle before it is staged. A core before 1.7 drops target 5, so the gateway sends it
+only when every enrolled node's core takes it.
+
 | | an image | a bundle |
 |---|---|---|
 | Enroll | `fwMainSet` / `fwCoprocSet` = `-v` | `app.set = "-<app>@<version>"` |
@@ -324,8 +329,8 @@ mesh's measured poll cycles (`src/core/mfota/use_cases/campaign_service.py`).
 - **One slot, one image per campaign.** Both images would fit, but splitting the slot buys nothing.
 - **No signature on the wire.** Fragments carry none; a secure build checks an assembled image's
   signature exactly as it checks one fetched by TFTP (`firmware/docs/Security.md` 4). A bundle is
-  sent as the signed `.sfpk` the gateway wrote at upload, the form TFTP serves, so a secure node
-  checks its signature at install the same way; a gateway that holds a site key refuses to send a
+  sent as the signed `.sfpk` the gateway wrote at upload, or in transit as the `.fpz` made from
+  it, the forms TFTP serves, so a secure node checks its signature at install the same way; a gateway that holds a site key refuses to send a
   bundle with no signed form, and does not enroll a node whose core is older than the first
   release that reads a signed bundle (1.3). The mesh's own security gates both transports.
 - **The idle guard pauses** a campaign after a pass in which no node gained. A campaign run on its

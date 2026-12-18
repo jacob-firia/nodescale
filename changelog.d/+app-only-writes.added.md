@@ -1,0 +1,1 @@
+The gateway sends a write of an `app_only` setting only to a node that has reported that setting, now or before a gateway restart; for any other node it refuses that setting by name ("Not sent: this node has not reported this setting; its firmware may not carry it") and sends the rest of the write, on the batch, single-property and fleet write paths alike.

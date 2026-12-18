@@ -19,11 +19,12 @@
 #
 # status    the gateway at a glance: each service the compose files run, with its container's
 #           state and health; whether the console answers /api/health through caddy; the
-#           gateway-server image's version; the trusted release keys' fingerprints; and the
-#           newest update job; and a warning when the Zigbee coordinator's udev rule names
-#           another port than ZIGBEE_SERIAL_PORT (see zigbee-coordinator). Exit 0 when every
-#           service is running (and healthy, where it has a healthcheck) and the console answers,
-#           else 1.
+#           gateway-server image's version; the trusted release keys' fingerprints; the newest
+#           update job; a warning when the Zigbee coordinator's udev rule names another port
+#           than ZIGBEE_SERIAL_PORT (see zigbee-coordinator); and, where the compose files run
+#           tftpd-hpa, whether the host rule that keeps TFTP to the mesh is loaded. Exit 0 when
+#           every service is running (and healthy, where it has a healthcheck), the console
+#           answers and the TFTP rule is loaded where it is needed, else 1.
 # logs      the services' logs, every service's or the ones named (docker compose logs);
 #           --follow, --since and --tail pass through, and --tail is 200 unless given.
 # setup-code
@@ -1520,6 +1521,25 @@ cmd_gateway_status() {
         echo "last update: none"
     fi
     zigbee_rule_check || true
+    # Without the host rule (host/nodescale-tftp-mesh-only), a tftpd-hpa already running answers
+    # on every interface, and one starting refuses to.
+    if jq -e '.services["tftpd-hpa"]' <<< "$cfg" > /dev/null; then
+        local tftp
+        if tftp="$(nft list table inet tftp_mesh_only 2>&1)" && grep -q 'udp dport 69' <<< "$tftp"; then
+            # TFTP_RULE_MARKER: the marker's path, as tftpd-hpa's own variable; tests set it.
+            if [ -e "${TFTP_RULE_MARKER:-/run/nodescale-tftp/loaded}" ]; then
+                echo "tftp:     from the mesh only"
+            else
+                echo "tftp:     the rule is loaded but its marker is missing, so a new tftpd-hpa will not start (systemctl restart nodescale-tftp-mesh-only)"
+                bad=1
+            fi
+        elif grep -qi 'not permitted' <<< "$tftp"; then
+            echo "tftp:     unknown: reading the firewall needs root"
+        else
+            echo "tftp:     NOT mesh-only: the rule is not loaded, so a running tftpd-hpa answers on every interface and a new one will not start (systemctl restart nodescale-tftp-mesh-only)"
+            bad=1
+        fi
+    fi
     exit "$bad"
 }
 

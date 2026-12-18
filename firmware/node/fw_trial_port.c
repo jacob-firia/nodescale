@@ -82,11 +82,14 @@ static void tick(void *arg)
   fw_trial_state_t before = (fw_trial_state_t)s_trial.rec.state;
 
   // The confirm: the radio chip answered on the coprocessor link (its version came in
-  // the link's hello) and the gateway acknowledged the registration.
+  // the link's hello) and the gateway acknowledged the registration. The tick also runs
+  // in a commit's reboot delay, on the core being replaced: the policy then does nothing.
   if ((before == FW_TRIAL_ON_TRIAL || before == FW_TRIAL_REVERTING || before == FW_TRIAL_AWAITING) &&
       fed_cur != 0.0f && net_core_registered()) {
     fw_trial_confirm(&s_trial);
-    app_log_info("Self-recovery: core v%.1f confirmed\n", (double)FW_MAIN_VERSION);
+    if ((fw_trial_state_t)s_trial.rec.state == FW_TRIAL_NONE) {
+      app_log_info("Self-recovery: core v%.1f confirmed\n", (double)FW_MAIN_VERSION);
+    }
   }
 
   net_addr_t gateway;

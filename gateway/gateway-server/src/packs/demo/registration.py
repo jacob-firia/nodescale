@@ -18,7 +18,7 @@ from src.composition.contract import PackRegistration
 from src.core.asset_tags.tag_types import TagTypeAction
 from src.core.commissioning.use_cases.queries.setup_status import SETUP_STATUS_RUNG
 from src.core.devices.rules.vm_field_classes import ChangeClass
-from src.core.mfota.rules.eligibility import SIGNED_BUNDLES
+from src.core.mfota.rules.eligibility import SIGNED_BUNDLES, TRANSIT_ROLE
 from src.packs.demo.alarms import envsns_alarm_catalog
 from src.packs.demo.build_env_sensor_view_model import build_env_sensor_variant
 from src.packs.demo.device_kinds import ENV_SENSOR
@@ -30,8 +30,9 @@ from src.packs.demo.view_model_types import EnvSensorNodeViewModel
 # the sensor's board: the core's receiver takes both images from 0.3
 # (firmware/docs/MulticastUpdate.md), and application
 # bundles from 1.2. Every core from 1.3 reads a signed bundle; 1.2 was built both
-# before and after the core learned to, so a 1.2 node is not sent one.
-WP2_FIRST_RECEIVER = {"main": "0.3", "coproc": "0.3", "app": "1.2", SIGNED_BUNDLES: "1.3"}
+# before and after the core learned to, so a 1.2 node is not sent one. Every core
+# from 1.7 expands a bundle in transit.
+WP2_FIRST_RECEIVER = {"main": "0.3", "coproc": "0.3", "app": "1.2", SIGNED_BUNDLES: "1.3", TRANSIT_ROLE: "1.7"}
 
 _S = ChangeClass.STABLE
 _V = ChangeClass.VOLATILE_AT_SOURCE

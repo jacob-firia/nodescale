@@ -18729,6 +18729,7 @@
           "sync.twin_wins",
           "system.alarm_rule",
           "system.asset_tag_rule",
+          "system.automation",
           "system.bulk_commissioning",
           "system.bulk_job_orchestrator",
           "system.firmware_rollout",

@@ -11,7 +11,10 @@
 // bad (it never does, and may crash), and a gateway whose fetches succeed or
 // fail by the scenario's script. The port's loop is the firmware's
 // (firmware/node/fw_trial_port.c): each second, confirm if the core can, then
-// do what fw_trial_next() asks.
+// do what fw_trial_next() asks. As in the port, whichever core runs confirms once
+// it is registered, the old core included, and a commit's reboot waits a moment
+// (fw_slot.c's COMMIT_DELAY_MS) in which the outgoing core's whole tick still runs,
+// at that core's own uptime: the old core commits long after its boot.
 //
 // A step is anything the node does that outlives a reset: a record written,
 // a fetch started or ended, an install. Each scenario runs once to count its
@@ -151,8 +154,44 @@ static bool gateway_up(const node_t *n, const scenario_t *sc)
   return n->now_ms >= sc->gateway_down_ms;
 }
 
+// The running core has heard the coprocessor link and the gateway has acknowledged its
+// registration: the port's confirm condition, which says nothing of which core runs.
+static bool registered(const node_t *n, const scenario_t *sc)
+{
+  bool good = n->running == OLD || sc->good;
+  return good && gateway_up(n, sc) && (n->running == OLD || n->uptime_ms >= CONFIRM_MS);
+}
+
+// The port's tick: confirm if the running core is registered.
+static void confirm_if_registered(node_t *n, const scenario_t *sc)
+{
+  if (registered(n, sc)) {
+    fw_trial_confirm(&n->t);
+    see_state(n);
+  }
+}
+
+// The port's tick in a commit's reboot delay, on the outgoing core: it may save,
+// and must do nothing else. The slot holds the accepted image, so nothing is armed.
+static void delay_tick(node_t *n, const scenario_t *sc)
+{
+  confirm_if_registered(n, sc);
+  for (;;) {
+    fw_trial_do_t act = fw_trial_next(&n->t, n->uptime_ms, !n->fetch_running, false);
+    see_state(n);
+    if (act == FW_TRIAL_DO_NOTHING) {
+      return;
+    }
+    if (act != FW_TRIAL_DO_SAVE) {
+      FAIL("the outgoing core's tick in the reboot delay asked for action %d", (int)act);
+    }
+    save(n);
+  }
+}
+
 // The node's commit of @p version: the port records the trial, the slot sets
-// it to bootload, and the node reboots. One step.
+// it to bootload, and the node reboots after a moment in which the outgoing
+// core's tick may still run. One step.
 static bool commit(node_t *n, const scenario_t *sc, float version)
 {
   fw_trial_commit(&n->t, version, n->running);
@@ -160,6 +199,7 @@ static bool commit(node_t *n, const scenario_t *sc, float version)
   if (n->t.dirty) {
     save(n);
   }
+  delay_tick(n, sc);  // the reboot's delay: the outgoing core's tick still runs
   n->to_bootload = version;
   n->steps++;  // the record and the bootload flag are written before the reset either way
   boot(n, sc);
@@ -191,10 +231,7 @@ static bool tick(node_t *n, const scenario_t *sc)
       return true;
     }
   }
-  if (on_new && sc->good && gateway_up(n, sc) && n->uptime_ms >= CONFIRM_MS) {
-    fw_trial_confirm(&n->t);
-    see_state(n);
-  }
+  confirm_if_registered(n, sc);
 
   // The node knows a gateway's address whether or not it answers; only a running fetch stops another.
   fw_trial_do_t act = fw_trial_next(&n->t, n->uptime_ms, !n->fetch_running,
@@ -268,6 +305,7 @@ static int run(const scenario_t *sc, int r0, int r1)
   n.running = OLD;
   boot(&n, sc);
   n.resets = 0;
+  n.uptime_ms = 2u * FW_TRIAL_WINDOW_MS;  // the old core has run a while before the rollout reaches it
   // The gateway's rollout: the new core staged, armed, committed.
   n.slot_armed = NEW;
   commit(&n, sc, NEW);
@@ -373,6 +411,53 @@ static void test_records(void)
   printf("  ok: torn and foreign records are dropped; a second commit keeps the last good core\n");
 }
 
+// A commit's reboot waits a moment, and the trial's tick that runs in it is the outgoing
+// core's: registered, and up longer than the trial's window. The record must reach the new
+// core's first boot as the commit wrote it: not confirmed, not reverting. So must a revert's.
+static void test_outgoing_core(void)
+{
+  snprintf(g_run, sizeof g_run, "the outgoing core");
+  const uint32_t long_up = 2u * FW_TRIAL_WINDOW_MS;
+  fw_trial_t t;
+  fw_trial_boot(&t, NULL, OLD);
+  fw_trial_commit(&t, NEW, OLD);
+  fw_trial_saved(&t);
+  fw_trial_confirm(&t);
+  if (t.rec.state != FW_TRIAL_ON_TRIAL) {
+    FAIL("the core being replaced confirmed the new core's trial");
+  }
+  if (fw_trial_next(&t, long_up, true, false) != FW_TRIAL_DO_NOTHING || t.rec.state != FW_TRIAL_ON_TRIAL) {
+    FAIL("the core being replaced acted on the new core's trial at its own uptime");
+  }
+  fw_trial_record_t r = t.rec;
+  fw_trial_boot(&t, &r, NEW);
+  if (t.rec.state != FW_TRIAL_ON_TRIAL || t.rec.boots != 1) {
+    FAIL("the new core did not boot on trial");
+  }
+  fw_trial_saved(&t);
+  fw_trial_confirm(&t);
+  if (t.rec.state != FW_TRIAL_NONE) {
+    FAIL("the new core's own confirm did not end its trial");
+  }
+
+  // The revert's own install: the new core, reverting, commits the previous one. Its late
+  // confirm in the reboot's delay must not drop the record the previous core boots into.
+  fw_trial_record_t rev = {FW_TRIAL_MAGIC, FW_TRIAL_REVERTING, 4, 1, 0, NEW, OLD};
+  fw_trial_boot(&t, &rev, NEW);
+  fw_trial_saved(&t);
+  fw_trial_commit(&t, OLD, NEW);
+  fw_trial_confirm(&t);
+  if (t.rec.state != FW_TRIAL_REVERTING || fw_trial_next(&t, long_up, true, false) != FW_TRIAL_DO_NOTHING) {
+    FAIL("the reverting core's tick in the revert's reboot delay changed its record");
+  }
+  r = t.rec;
+  fw_trial_boot(&t, &r, OLD);
+  if (t.rec.state != FW_TRIAL_REVERTED) {
+    FAIL("the previous core did not boot REVERTED");
+  }
+  printf("  ok: in a commit's reboot delay, the outgoing core's tick leaves the trial as committed\n");
+}
+
 int main(void)
 {
   printf("fw_trial:\n");
@@ -396,6 +481,7 @@ int main(void)
   }
   test_goal_after_revert();
   test_records();
+  test_outgoing_core();
   for (unsigned st = 0; st < FW_TRIAL_STATE_COUNT; st++) {
     if ((g_states_seen & (1u << st)) == 0) {
       snprintf(g_run, sizeof g_run, "coverage");

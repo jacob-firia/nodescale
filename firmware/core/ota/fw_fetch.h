@@ -47,8 +47,9 @@ typedef void (*fw_fetch_done_fn)(fw_fetch_result_t result);
 /**
  * Fetch @p filename into the slot as an image for @p target, checked against
  * @p version (0 for a bundle, whose record carries none).
- * @return false if a fetch is running, or @p target is neither a bundle, a data
- *         file nor an entry of the port's table; @p done is then never called.
+ * @return false if a fetch is running, or @p target is neither a bundle (whole
+ *         or in transit), a data file, a core delta (for a table with a
+ *         self-applied target) nor an entry of the port's table; @p done is then never called.
  */
 bool fw_fetch_start_file(fw_image_target_t target, const char *filename, float version, const net_addr_t *gateway,
                          fw_fetch_done_fn done);
