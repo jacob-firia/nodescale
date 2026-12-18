@@ -14,9 +14,11 @@
  *     read afterwards and acknowledged as already written.
  *   - fg_verify starts the slot's check, which runs in slices (fw_slot.c), and
  *     is answered when the check reports.
- *   - fg_commit of an FG25 image answers before it acts, since the commit
- *     reboots the node; an MG24 image or a bundle is started first and then
- *     answered, since neither takes the port away.
+ *   - fg_commit is started first and then answered, so a commit the node
+ *     refuses is answered as refused and can be sent again. An FG25 image's
+ *     commit only posts an event, which sets the image to install and reboots
+ *     the node shortly after, so its answer still goes out before the port
+ *     does.
  */
 
 #include "usb_dfu.h"
@@ -412,10 +414,13 @@ static void op_commit(QCBORDecodeContext *d, int64_t slot)
       send_status(slot, ST_REFUSED);
       return;
     }
-    // Answered first: the commit reboots the node and takes the port with it.
-    send_status(slot, ST_OK);
-    (void)fw_slot_commit_if_armed(s.version);
-    s.done = true;
+    // Posted, then answered: the commit runs from AppMain's queue after this
+    // reply and leads to the node's reboot. Refused (the queue full), the
+    // image stays armed and the session with it, for the host to send
+    // fg_commit again.
+    bool posted = fw_slot_commit_if_armed(s.version);
+    send_status(slot, posted ? ST_OK : ST_REFUSED);
+    s.done = posted;
     return;
   }
   bool started = s.target == FW_IMAGE_COPROC ? ota_mgr_apply_coproc(s.version) : bundle_mgr_install_staged();
