@@ -2078,9 +2078,12 @@ static void runs_base_of(const uint8_t *delta, uint32_t len)
 // One that cannot make the bundle leaves nothing staged, says why, and leaves
 // the application as it was: an image of another bundle, none at all, a base
 // one byte off, a patch corrupted under a good CRC-32, or one that runs past
-// its base (hand-made, below). One whose base is not the bundle app.hash
-// names (another bundle's hash, none, or a header naming another base, its
-// file's CRC-32 good) is refused before its expansion erases a page. The node then fetches the bundle in transit, or whole.
+// its base (hand-made, below). One refused for its base (an image of another
+// bundle or none, a header naming another base's length, or a base that is not
+// the bundle app.hash names: another bundle's hash, none, or a header naming
+// another base, its file's CRC-32 good) is refused before its expansion erases
+// a page: nothing is written but the transit file's own pages. The node then
+// fetches the bundle in transit, or whole.
 static void a_delta_that_does_not_make_the_bundle(void)
 {
   static uint8_t bad[sizeof s_fpd];
@@ -2121,6 +2124,8 @@ static void a_delta_that_does_not_make_the_bundle(void)
       bad[cases[i].at] ^= cases[i].xor_with;
     }
     (void)snprintf(features_get_app()->hash, APP_HASH_CHARS, "%s", cases[i].hash ? cases[i].hash : base_hash);
+    slot_area_t a = area();
+    uint32_t below = P - slot_area_pages(&a);
     fw_slot_check_result_t r = transit_in(bad, s_fpd_len);
     memcpy(features_get_app()->hash, base_hash, sizeof base_hash);
     if (r != FW_SLOT_CHECK_VERIFY_FAILED || strstr(fw_slot_expand_why(), cases[i].why) == NULL) {
@@ -2130,6 +2135,14 @@ static void a_delta_that_does_not_make_the_bundle(void)
           fw_slot_expand_why()[0] != '\0');
     CHECK(fw_slot_app_staged_size() == 0 && !fw_slot_check_pending() && !s_z.active && s_z.segs == NULL);
     CHECK(cases[i].image == 1 ? image_is(0xA1) : cases[i].image == 2 || image_holds(image, s_romfs_len));
+    if (strstr(cases[i].why, "delta's base") != NULL) {
+      for (uint32_t pg = 0; pg < P; pg++) {
+        if (s_dl_touched[pg] && (pg < below - pages_of(s_fpd_len) || pg >= below)) {
+          printf("  delta case %zu: page %u written\n", i, (unsigned)pg);
+        }
+        CHECK(!s_dl_touched[pg] || (pg >= below - pages_of(s_fpd_len) && pg < below));
+      }
+    }
     CHECK(fw_slot_begin(FW_IMAGE_APP, PAGE));   // the slot takes writers again
   }
 }
