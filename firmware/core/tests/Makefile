@@ -41,6 +41,9 @@
 # test_coproc_dfu: the coprocessor's update (node/coproc_dfu.c) against a scripted serial
 # bootloader on the link's UART: a bootloader of version -102 or later takes
 # the image, an older one is refused, a silent one is no link.
+# test_usb_dfu: the USB update session's commit (the reference board's
+# usb_dfu.c) driven over the wire format, with the slot and AppMain's queue
+# stubbed: a commit the full queue refuses is answered so and can be sent again.
 # test_slot_plan: the image slot's policy (node/slot_plan.h): every
 # writer's bound (core, coprocessor and bundle downloads, the installer's image and
 # rollback copy, a rollback), at the real sizes and exhaustively in a small slot.
@@ -177,7 +180,7 @@ PY_CRYPTO     := $(if $(shell command -v uv),uv run --quiet --no-project --with 
 TESTS := $(BUILD)/test_log_ring $(BUILD)/test_node_contact $(BUILD)/test_data_model $(BUILD)/test_data_model_small_pool \
          $(BUILD)/test_dm_guard $(BUILD)/test_dm_guard_small_pool \
          $(BUILD)/test_node_proto $(BUILD)/test_node_proto_secure $(BUILD)/test_tftp_get $(BUILD)/test_port_core \
-         $(BUILD)/test_coproc_core $(BUILD)/test_coproc_dfu \
+         $(BUILD)/test_coproc_core $(BUILD)/test_coproc_dfu $(BUILD)/test_usb_dfu \
          $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_identify $(BUILD)/test_tx_power $(BUILD)/test_fw_trial $(BUILD)/test_no_trial \
          $(BUILD)/test_gbl_verify $(BUILD)/test_mfota_asm $(BUILD)/test_utc_sync \
          $(BUILD)/test_qstr_pool \
@@ -432,6 +435,13 @@ COPROC_DFU_SRC := $(NODE)/coproc_dfu.c $(BOARD)/fw_targets.c $(GEN)/features.c $
 $(BUILD)/test_coproc_dfu: test_coproc_dfu.c $(COPROC_DFU_SRC) $(NODE)/coproc_dfu.h $(BOARD)/fw_slot_owner.h ../coproc_link/coproc_link_client.h \
                       $(GEN)/features.h | $(BUILD)
 	$(CC) $(DM_FLAGS) $(DM_INC) $(PORT_INC) -iquote ../ota $(SAN) -o $@ test_coproc_dfu.c $(COPROC_DFU_SRC) -lm
+
+# host/usb_dfu/ stands in for the SDK's I/O stream; the test defines the session's peers.
+USB_DFU_SRC := $(BOARD)/usb_dfu.c ../uart_rpc/cobs.c ../uart_rpc/crc16.c ../ota/crc32.c $(GEN)/features.c $(QCBOR_SRC)
+$(BUILD)/test_usb_dfu: test_usb_dfu.c $(USB_DFU_SRC) $(wildcard $(NODE)/*.h $(BOARD)/*.h ../ota/*.h ../uart_rpc/*.h) \
+                       ../../runtime/app.h $(wildcard host/usb_dfu/*.h) $(GEN)/features.h | $(BUILD)
+	$(CC) $(DM_FLAGS) $(SAN) -iquote host/usb_dfu -iquote host -iquote $(NODE) -iquote $(BOARD) -iquote ../../runtime \
+	    -iquote $(GEN) -iquote .. -iquote ../ota -iquote ../uart_rpc -iquote ../cbor/inc -o $@ test_usb_dfu.c $(USB_DFU_SRC) -lm
 
 BUNDLE_SRC  := ../ota/bundle.c ../ota/bundle_sig.c ../ota/sha256.c
 BUNDLE_DEPS := $(BUNDLE_SRC) ../ota/bundle.h ../ota/bundle_sig.h ../ota/sha256.h
