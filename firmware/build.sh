@@ -553,34 +553,54 @@ flash_margin_min() {
     esac
 }
 
+# With a margin to hold, a figure that cannot be measured fails the build, so a
+# toolchain or linker script change cannot turn the check off unnoticed.
 check_flash_margin() {
     local name="$1" out_file="$2" map_file="$3"
     local objdump="${ARM_GCC_DIR:-}/bin/arm-none-eabi-objdump"
-    [[ -f "$out_file" && -f "$map_file" && -x "$objdump" ]] || return 0
-    local region
-    region=$(awk '/^Memory Configuration/ { m = 1 } m && $1 == "FLASH" { print $2, $3; exit }' "$map_file")
-    [[ -n "$region" ]] || return 0
-    local origin length
-    read -r origin length <<<"$region"
     local min="${FLASH_MARGIN_MIN:-$(flash_margin_min "$name")}"
-    # objdump -h: "Idx Name Size VMA LMA ...", flags on the line after.
-    "$objdump" -h "$out_file" | awk -v origin=$((origin)) -v length_=$((length)) -v min="$min" '
-        function hex(s,   i, c, v) { v = 0; s = tolower(s)
-            for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)) - 1; v = v * 16 + c }
-            return v }
-        $1 ~ /^[0-9]+$/ && NF >= 7 { size = hex($3); lma = hex($5); getline flags
-            if (flags ~ /LOAD/ && size > 0 && lma >= origin && lma < origin + length_ && lma + size > end) end = lma + size }
-        END {
-            if (!end) exit 0
-            used = end - origin; left = length_ - used
-            printf "  %-40s flash %7d of %d, %d left", "flash region (all loaded):", used, length_, left
-            if (min > 0) printf " (margin %d)", min
-            printf "\n"
-            if (min > 0 && left < min) exit 1
-        }' || {
-        err "$name: under ${min} bytes of flash left (firmware/CLAUDE.md, \"Flash margin\"); FLASH_MARGIN_MIN=0 to build anyway"
+    local unmeasured="" region="" headers=""
+    if [[ ! -x "$objdump" ]]; then
+        unmeasured="no objdump at $objdump"
+    elif [[ ! -f "$out_file" ]]; then
+        unmeasured="no $out_file"
+    elif [[ ! -f "$map_file" ]]; then
+        unmeasured="no $map_file"
+    elif ! region=$(awk '/^Memory Configuration/ { m = 1 } m && $1 == "FLASH" { print $2, $3; exit }' "$map_file") \
+            || [[ -z "$region" ]]; then
+        unmeasured="no FLASH region in the map's Memory Configuration"
+    elif ! headers=$("$objdump" -h "$out_file"); then
+        unmeasured="objdump could not read $out_file"
+    fi
+    local origin length status=0
+    if [[ -z "$unmeasured" ]]; then
+        read -r origin length <<<"$region"
+        # objdump -h: "Idx Name Size VMA LMA ...", flags on the line after.
+        awk -v origin=$((origin)) -v length_=$((length)) -v min="$min" '
+            function hex(s,   i, c, v) { v = 0; s = tolower(s)
+                for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)) - 1; v = v * 16 + c }
+                return v }
+            $1 ~ /^[0-9]+$/ && NF >= 7 { size = hex($3); lma = hex($5); getline flags
+                if (flags ~ /LOAD/ && size > 0 && lma >= origin && lma < origin + length_ && lma + size > end) end = lma + size }
+            END {
+                if (!end) exit 2
+                used = end - origin; left = length_ - used
+                printf "  %-40s flash %7d of %d, %d left", "flash region (all loaded):", used, length_, left
+                if (min > 0) printf " (margin %d)", min
+                printf "\n"
+                if (min > 0 && left < min) exit 1
+            }' <<<"$headers" || status=$?
+        (( status == 2 )) && unmeasured="no loaded section in the FLASH region"
+    fi
+    if [[ -n "$unmeasured" ]]; then
+        (( min > 0 )) || return 0
+        err "$name: flash margin not measured: $unmeasured (firmware/AGENTS.md, \"Flash margin\")"
         return 1
-    }
+    fi
+    if (( status != 0 )); then
+        err "$name: under ${min} bytes of flash left (firmware/AGENTS.md, \"Flash margin\"); FLASH_MARGIN_MIN=0 to build anyway"
+        return 1
+    fi
 }
 
 # ── GBL generation (release builds of the main SoC and coprocessor applications)
