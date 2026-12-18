@@ -1527,6 +1527,71 @@ static void the_commit_reboot_is_never_lost(void)
   CHECK(s_reboots == reboots + 1);
 }
 
+// A check whose next slice neither the timer nor AppMain's queue takes. One
+// not yet started is refused, without its outcome. One under way, refused
+// from AppMain, ends at once as FW_SLOT_CHECK_NOT_RUN with nothing armed; one
+// the timer task could not reschedule waits for fw_slot_poll(), which goes on
+// with it or ends it the same way. Either way the slot is free again.
+static void a_check_that_cannot_be_scheduled(void)
+{
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  uint32_t size = 65 * PAGE, crc = crc32_update(0, SLOT, size);
+  fill_queue();
+  s_timer_refuse = true;
+  s_checked = FW_SLOT_CHECK_VERIFY_FAILED;
+  CHECK(!fw_slot_check_start(FW_IMAGE_MAIN, 2.5f, size, crc, on_checked));
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(!fw_slot_check_pending() && s_checked == FW_SLOT_CHECK_VERIFY_FAILED && !timers_pending());
+
+  // From AppMain: a slice whose next is refused.
+  s_checked = FW_SLOT_CHECK_ARMED;
+  CHECK(fw_slot_check_start(FW_IMAGE_MAIN, 2.5f, size, crc, on_checked));
+  CHECK(fw_slot_check_pending() && ((fake_timer_t *)s_check_timer)->pending);
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  fill_queue();
+  s_timer_refuse = true;
+  check_step(NULL);
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(s_checked == FW_SLOT_CHECK_NOT_RUN);
+  CHECK(!fw_slot_check_pending() && fw_slot_armed_version() == 0.0f && *self_props().sta != FW_OTA_ARMED);
+  CHECK(!timers_pending());
+
+  // From the timer task, then AppMain's poll with room again: it goes on and arms.
+  CHECK(fw_slot_check_start(FW_IMAGE_MAIN, 2.5f, size, crc, on_checked));
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  fill_queue();
+  s_timer_refuse = true;
+  check_timer_cb(NULL);
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(fw_slot_check_pending() && !timers_pending());   // nothing would run it again
+  fw_slot_poll();
+  drain_timer();
+  CHECK(s_checked == FW_SLOT_CHECK_ARMED && fw_slot_armed_version() == 2.5f);
+
+  // From the timer task, and the poll refused too: it ends.
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  s_checked = FW_SLOT_CHECK_ARMED;
+  CHECK(fw_slot_check_start(FW_IMAGE_MAIN, 2.5f, size, crc, on_checked));
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  fill_queue();
+  s_timer_refuse = true;
+  check_timer_cb(NULL);
+  fw_slot_poll();
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(s_checked == FW_SLOT_CHECK_NOT_RUN && !fw_slot_check_pending() && fw_slot_armed_version() == 0.0f);
+  fw_slot_poll();   // nothing left to take up
+  CHECK(!timers_pending() && !fw_slot_check_pending());
+  // Nothing holds the slot: the image comes again and arms.
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+}
+
 static void downloads_never_write_the_area(void)
 {
   // A large application at the top, a copy below it: 26 pages.
@@ -2792,6 +2857,38 @@ static void a_core_delta_commit_that_fails(void)
   CHECK(!s_dl_touched[P - 1]);   // nothing written in the application's place
 }
 
+// A core delta's commit whose next slice neither the timer nor AppMain's
+// queue takes, at its start and partway through its rebuild: the commit
+// fails as any failed rebuild does, rather than sit at COMMITTING.
+static void a_core_delta_commit_that_cannot_be_scheduled(void)
+{
+  node_properties_t *w = cd_node(60);
+  CHECK(cd_armed());
+  w->fwMainCmt = CD_GOAL;
+  fill_queue();
+  s_timer_refuse = true;
+  CHECK(!fw_slot_commit_if_armed(CD_GOAL));
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(s_cd_why != NULL && strstr(s_cd_why, "scheduled") != NULL);
+  cd_failed(w);
+
+  w = cd_node(60);
+  CHECK(cd_armed());
+  w->fwMainCmt = CD_GOAL;
+  CHECK(fw_slot_commit_if_armed(CD_GOAL));
+  run_check(CHECK_CD_WRITE, 2);
+  CHECK(s_check.phase == CHECK_CD_WRITE && fw_slot_committing() && check_timer_pending());
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  fill_queue();
+  s_timer_refuse = true;
+  check_step(NULL);
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(!check_timer_pending());
+  cd_failed(w);
+}
+
 // The preflight refuses while the application's area is busy (a trial) and
 // while the USB session holds the slot: nothing changes, it stays armed, and
 // a later commit goes ahead.
@@ -3071,6 +3168,7 @@ int main(int argc, char *argv[])
   a_trial_keeps_the_copy();
   armed_refuses_every_writer();
   a_refused_commit_post_keeps_the_arm();
+  a_check_that_cannot_be_scheduled();
   a_refused_commit_keeps_the_armed_version();
   committing_refuses_every_writer();
   the_commit_reboot_is_never_lost();
@@ -3147,6 +3245,7 @@ int main(int argc, char *argv[])
       a_core_delta_that_fails_its_dry_run();
       a_reset_anywhere_in_a_core_delta_commit();
       a_core_delta_commit_that_fails();
+      a_core_delta_commit_that_cannot_be_scheduled();
       a_core_delta_commit_that_waits();
       a_core_delta_commit_with_no_heap_gives_up();
       a_core_delta_whose_goal_moves_mid_commit();

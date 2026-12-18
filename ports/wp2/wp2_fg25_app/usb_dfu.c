@@ -395,6 +395,12 @@ static void check_done(fw_slot_check_result_t result)
   if (!s.active || s.state != SESS_VERIFYING) {
     return;
   }
+  if (result == FW_SLOT_CHECK_NOT_RUN) {
+    // Not checked, not wrong: the image is still whole, for fg_verify again.
+    s.state = SESS_WRITING;
+    send_status(s.verify_slot, ST_REFUSED);
+    return;
+  }
   if (result != FW_SLOT_CHECK_ARMED) {
     s.state = SESS_IDLE;
     send_status(s.verify_slot, ST_VERIFY);
