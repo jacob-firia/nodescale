@@ -912,7 +912,7 @@ with its record as a download does.
 
 | Target | `fg_commit` |
 |---|---|
-| Core image | Answered first, then `fw_slot_commit_if_armed()`: the node reboots and installs (§2.2) |
+| Core image | `fw_slot_commit_if_armed()`, then answered: the commit runs from AppMain's queue after the answer, and the node reboots and installs (§2.2); refused (the queue full), answered as refused, with the image still armed and the session open for another `fg_commit` |
 | Coprocessor image | `ota_mgr_apply_coproc()`: the DFU of §3 from the staged image, with no goal, three attempts five seconds apart, then answered |
 | Bundle | `bundle_mgr_install_staged()`: the check, install and trial of §4.3, then answered |
 
