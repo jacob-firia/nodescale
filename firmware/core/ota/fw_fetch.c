@@ -133,6 +133,9 @@ static void on_check_done(fw_slot_check_result_t result)
     case FW_SLOT_CHECK_VERIFY_FAILED:
       finish(FW_FETCH_VERIFY);
       break;
+    case FW_SLOT_CHECK_NOT_RUN:
+      finish(FW_FETCH_SLOT);   // as for a check that did not start
+      break;
   }
 }
 

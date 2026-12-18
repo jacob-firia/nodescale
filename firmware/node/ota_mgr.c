@@ -382,6 +382,7 @@ static void tick(void *arg)
   fw_target_props_t self = fw_target_props(s_self, w);
   fw_target_props_t fed = fw_target_props(s_fed, w);
 
+  fw_slot_poll();
   mfota_rx_tick();
   if (coproc_dfu_active()) {
     return;

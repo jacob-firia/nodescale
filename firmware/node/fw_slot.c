@@ -596,6 +596,9 @@ static uint32_t cd_pages(uint32_t bytes)
 static uint32_t s_verify_ctx[(BOOTLOADER_STORAGE_VERIFICATION_CONTEXT_SIZE + 3u) / 4u];
 static uint8_t s_check_buf[CHECK_READ_LEN] __attribute__((aligned(4)));
 static osTimerId_t s_check_timer;
+// The timer task could not schedule the check's next slice: fw_slot_poll()
+// takes it up from AppMain.
+static volatile bool s_check_unscheduled;
 
 #if defined(NODESCALE_SECURE_BUILD)
 // A secure build checks a coprocessor image's GBL signature here, before any
@@ -618,16 +621,20 @@ static void check_step(void *arg);
 static void check_timer_cb(void *arg)
 {
   (void)arg;
-  if (!post_event_handler(check_step, NULL)) {
-    (void)osTimerStart(s_check_timer, 1);
+  if (!post_event_handler(check_step, NULL) && osTimerStart(s_check_timer, 1) != osOK) {
+    s_check_unscheduled = true;
   }
 }
 
-static void check_schedule(void)
+// The check's next slice, from the timer or else as an event. False when
+// neither takes it: nothing would run the check again, so the caller ends it.
+static bool check_schedule(void)
 {
-  if (osTimerStart(s_check_timer, 1) != osOK) {
-    (void)post_event_handler(check_step, NULL);
+  if (osTimerStart(s_check_timer, 1) == osOK || post_event_handler(check_step, NULL)) {
+    return true;
   }
+  core_log(APP_LOG_LEVEL_ERROR, "ERROR: the slot check's next slice could not be scheduled\n");
+  return false;
 }
 
 static uint32_t le32(const uint8_t *p)
@@ -746,6 +753,10 @@ static void check_finish(fw_slot_check_result_t result, int32_t ret)
       }
       report(s_check.target, 0, FW_OTA_ERROR, FW_OTA_ERR_VERIFY);
       break;
+    case FW_SLOT_CHECK_NOT_RUN:
+      core_log(APP_LOG_LEVEL_WARNING, "%s image v%.1f not checked: its next slice could not be scheduled\n", what,
+               (double)s_check.version);
+      break;
   }
   s_stats.slices = s_check.slices;
   s_stats.longest_ms = s_check.longest_ms;
@@ -757,6 +768,33 @@ static void check_finish(fw_slot_check_result_t result, int32_t ret)
   s_check_pending = false;
   if (done != NULL) {
     done(result);
+  }
+}
+
+// A check under way whose next slice cannot be scheduled ends now, with
+// nothing armed, rather than wait for a slice that never comes: an image's
+// as FW_SLOT_CHECK_NOT_RUN, a core delta's commit as a failed commit (its
+// goal fetches the GBL).
+static void check_stalled(void)
+{
+#if !defined(FW_SLOT_RAW_BASE)
+  if (s_cd.committing) {
+    s_cd_why = "its next slice could not be scheduled";
+    check_finish(FW_SLOT_CHECK_VERIFY_FAILED, 0);
+    return;
+  }
+#endif
+  check_finish(FW_SLOT_CHECK_NOT_RUN, 0);
+}
+
+void fw_slot_poll(void)
+{
+  if (!s_check_unscheduled) {
+    return;
+  }
+  s_check_unscheduled = false;
+  if (s_check_pending && !check_schedule()) {
+    check_stalled();
   }
 }
 
@@ -1183,7 +1221,10 @@ static bool cd_commit_start(float version)
   s_check.version = version;
   s_check.phase = take ? CHECK_CD_TAKE : CHECK_CD_ERASE;
   s_check_pending = true;
-  check_schedule();
+  if (!check_schedule()) {
+    check_stalled();
+    return false;
+  }
   return true;
 }
 
@@ -1552,7 +1593,9 @@ static void check_step(void *arg)
   if (ms > s_check.longest_ms) {
     s_check.longest_ms = ms;
   }
-  check_schedule();
+  if (!check_schedule()) {
+    check_stalled();
+  }
 }
 
 bool fw_slot_check_pending(void)
@@ -1584,12 +1627,18 @@ bool fw_slot_check_start(fw_image_target_t target, float version, uint32_t size,
   s_check.expect_crc = expect_crc;
   s_check.done = done;
   s_check.phase = CHECK_CRC;
-  s_stats.checks++;
+  s_check_unscheduled = false;
 #if !defined(FW_SLOT_RAW_BASE)
   bootloader_init();
 #endif
+  if (!check_schedule()) {
+    // Not started: refused, as a busy slot's would be.
+    s_check.phase = CHECK_IDLE;
+    s_check_pending = false;
+    return false;
+  }
+  s_stats.checks++;
   app_log_info("Checking the %s image v%.1f in the slot\n", target_name(target), (double)version);
-  check_schedule();
   return true;
 }
 
@@ -1715,6 +1764,12 @@ static staged_nv_t s_restore;
 
 static void restore_done(fw_slot_check_result_t result)
 {
+  if (result == FW_SLOT_CHECK_NOT_RUN) {
+    // Not checked, not wrong: the record stays for the next boot's check.
+    // This boot nothing is staged from it, and a download meanwhile
+    // replaces it.
+    return;
+  }
   if (result != FW_SLOT_CHECK_ARMED) {
     if (result == FW_SLOT_CHECK_CRC_MISMATCH) {
       core_log(APP_LOG_LEVEL_WARNING, "The staged record v%.1f does not match the slot; cleared\n",
@@ -1768,7 +1823,7 @@ void fw_slot_restore_staged(void)
   s_image_size = rec.size;
   s_write_base = rec.at;
   if (!fw_slot_check_start((fw_image_target_t)rec.target, rec.version, rec.size, rec.image_id, restore_done)) {
-    core_log(APP_LOG_LEVEL_WARNING, "The staged record v%.1f was not re-checked: the slot is busy\n",
+    core_log(APP_LOG_LEVEL_WARNING, "The staged record v%.1f was not re-checked: the check did not start\n",
                   (double)rec.version);
   }
 }

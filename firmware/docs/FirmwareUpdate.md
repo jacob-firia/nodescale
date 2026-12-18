@@ -908,7 +908,9 @@ image is then written as a download is: in order, each chunk from an event of it
 first write into a page erases it, the last chunk of a bundle padded to whole words, the CRC-32
 kept as it goes. A chunk whose answer the host lost is acknowledged without writing it again.
 `fg_verify` runs the slot's check (§2.1), product ID included, and on success stages the image
-with its record as a download does.
+with its record as a download does. A check that cannot go on (its next slice could not be
+scheduled) is answered as refused, with the image still written, and the host may send
+`fg_verify` again.
 
 **The commit** follows the target:
 

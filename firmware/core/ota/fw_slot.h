@@ -75,6 +75,9 @@ typedef enum {
   FW_SLOT_CHECK_VERIFY_FAILED,  /* the image was rejected (the bootloader's verify, or it is
                                    not built for this board); reported ERROR/VERIFY. A bundle
                                    in transit that did not expand (fw_slot_expand_why()) */
+  FW_SLOT_CHECK_NOT_RUN,        /* the check could not go on: neither the timer nor AppMain's
+                                   queue took its next slice. Nothing is armed or reported; as
+                                   for a refused fw_slot_check_start(), the caller may try again */
 } fw_slot_check_result_t;
 
 /** Why the last bundle in transit did not expand, or "". */
@@ -129,6 +132,11 @@ bool fw_slot_read_at(uint32_t offset, uint8_t *buf, size_t len);
  *  outcome. Every begin is refused meanwhile. */
 bool fw_slot_check_pending(void);
 
+/** From AppMain, about once a second (ota_mgr.c's tick): a check whose next
+ *  slice the timer task could not schedule goes on, or ends as
+ *  FW_SLOT_CHECK_NOT_RUN. */
+void fw_slot_poll(void);
+
 /**
  * Check the written image and, if it passes, hold it armed.
  * @param target     What the image is for.
@@ -137,7 +145,9 @@ bool fw_slot_check_pending(void);
  * @param expect_crc CRC-32 (crc32.h) the slot's first size bytes must have.
  * @param done       Called once, on the application task, with the outcome;
  *                   may be NULL.
- * @return false if a check is already pending; done is then never called.
+ * @return false if the check cannot start (one is pending, the slot is
+ *         leased, size is 0, or its first slice cannot be scheduled); done
+ *         is then never called.
  *
  * The work runs in slices of about 20 ms, so no handler blocks for the whole
  * image. done is never called from inside this function.
