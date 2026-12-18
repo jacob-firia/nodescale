@@ -153,7 +153,8 @@ static lost_msg_t s_lost;       // AppMain's
 // CLI's are not, and never latch a failure. A goal that failed is latched:
 // one whose bundle failed (it is bad, or this core cannot run it) in NV until
 // app.set changes, since installing it again would fail again, after every
-// reboot; one that could not be fetched in RAM, for GOAL_HOLDOFF_MS. Before
+// reboot, or for a secure node's NO_SITE_KEY, until the site key is stored;
+// one that could not be fetched in RAM, for GOAL_HOLDOFF_MS. Before
 // the VM restarts to install a goal, the latch is written as TRIAL_RESET, so
 // a reset during the install or the trial is a failure the next boot knows;
 // in this boot it is armed, not a failure, until the install ends. A reset is
@@ -1427,7 +1428,11 @@ static void report_enrolled(app_properties_t *a)
   }
 }
 
-static bool start_fetch(const char *app, const char *version, const net_addr_t *gateway)
+// Fetch the bundle, for the goal or not. False when no download could start
+// (one runs, or the name is too long). A secure node holding no site key
+// refuses every form alike, so it fails the attempt as NO_SITE_KEY without
+// a download, and returns true with the state left idle.
+static bool start_fetch(const char *app, const char *version, const net_addr_t *gateway, bool for_goal)
 {
   memset(&s_info, 0, sizeof s_info);
   strncpy(s_info.app, app, sizeof s_info.app - 1);
@@ -1436,9 +1441,17 @@ static bool start_fetch(const char *app, const char *version, const net_addr_t *
   (void)snprintf(s_fetch_version, sizeof s_fetch_version, "%s", version);
   s_last[0] = '\0';
   s_fetch_gateway = *gateway;
+#if defined(NODESCALE_SECURE_BUILD)
+  if (site_key_get() == NULL) {
+    s_for_goal = for_goal;
+    fail(APP_ERR_NO_SITE_KEY, bundle_sig_verdict_name(BUNDLE_SIG_NO_KEY));
+    return true;
+  }
+#endif
   if (!fetch_form(first_form())) {
     return false;
   }
+  s_for_goal = for_goal;
   set_state(ST_FETCHING);
   return true;
 }
@@ -1502,6 +1515,12 @@ static void goal_tick(void)
   if (s_failed.goal[0] != '\0' && (strcmp(s_failed.goal, a->set) != 0 || strcmp(a->set, a->cur) == 0)) {
     forget_failed();   // another goal, none, or this one met after all: the latch is spent
   }
+#if defined(NODESCALE_SECURE_BUILD)
+  if (s_failed.goal[0] != '\0' && s_failed.err == APP_ERR_NO_SITE_KEY && site_key_get() != NULL) {
+    forget_failed();   // the site key it lacked is stored now: the goal is tried afresh
+    s_goal[0] = '\0';
+  }
+#endif
   if (s_failed.goal[0] != '\0' && (!s_failed_nv || reset_retry(a)) &&
       get_system_time_ms() - s_failed_ms >= GOAL_HOLDOFF_MS) {
     s_reset_tries = s_failed.tries;
@@ -1559,8 +1578,7 @@ static void goal_tick(void)
   if (!net_core_gateway(&gateway)) {
     return;
   }
-  if (start_fetch(s_want_app, s_want_version, &gateway)) {
-    s_for_goal = true;
+  if (start_fetch(s_want_app, s_want_version, &gateway, true)) {
     s_goal_attempts++;
   }
 }
@@ -1810,9 +1828,12 @@ static void cli_install_locked(int argc, char *argv[])
     printf("\r\nno gateway heard yet");
     return;
   }
-  s_for_goal = false;
-  if (!start_fetch(argv[1], argv[2], &gateway)) {
+  if (!start_fetch(argv[1], argv[2], &gateway, false)) {
     printf("\r\nbusy, or the name is too long");
+    return;
+  }
+  if (s_state != ST_FETCHING) {
+    printf("\r\n%s", s_last);
     return;
   }
   printf("\r\ndownloading %s %s", argv[1], argv[2]);
