@@ -1012,7 +1012,7 @@ static void do_fetch(fw_image_target_t target, float version, fw_fetch_done_fn d
   if (s_net_fails) {
     r = FW_FETCH_NET;
   } else if (!fw_slot_begin(target, s_file_len)) {
-    r = FW_FETCH_SLOT;
+    r = fw_slot_refused_image() ? FW_FETCH_REFUSED : FW_FETCH_SLOT;
   } else {
     for (uint32_t at = 0; at < s_file_len && r == FW_FETCH_OK; at += 1024) {
       uint8_t buf[1024];
@@ -1021,7 +1021,7 @@ static void do_fetch(fw_image_target_t target, float version, fw_fetch_done_fn d
       uint32_t w = (n + 3u) & ~3u;
       memset(buf + n, 0xFF, w - n);
       if (!fw_slot_write_at(at, buf, w)) {
-        r = FW_FETCH_SLOT;
+        r = fw_slot_refused_image() ? FW_FETCH_REFUSED : FW_FETCH_SLOT;
       }
     }
     if (r == FW_FETCH_OK) {
@@ -1382,8 +1382,9 @@ static void armed_refuses_every_writer(void)
   CHECK(fw_slot_armed_version() == 2.5f);
   CHECK(fw_slot_low_pages() == 65);
   // Every writer, the main SoC's own next image included, and the USB session.
-  CHECK(!fw_slot_begin(FW_IMAGE_MAIN, PAGE));
+  CHECK(!fw_slot_begin(FW_IMAGE_MAIN, PAGE) && !fw_slot_refused_image());
   CHECK(!fw_slot_begin(FW_IMAGE_COPROC, PAGE));
+  CHECK(!fw_slot_begin(FW_IMAGE_APP_Z, PAGE) && !fw_slot_refused_image());
   CHECK(!fw_slot_begin(FW_IMAGE_APP, PAGE));
   fw_slot_hold(true);
   CHECK(!fw_slot_begin_held(FW_IMAGE_MAIN, PAGE));
@@ -1905,8 +1906,8 @@ static void a_bundle_in_transit_without_room_is_refused_at_its_first_block(void)
   // block, before the rest is sent.
   uint32_t len = (below - 1) * PAGE;
   memset(big + s_fpz_len, 0, len - s_fpz_len);
-  CHECK(fw_slot_begin(FW_IMAGE_APP_Z, len));
-  CHECK(!fw_slot_write_at(0, big, 1024));
+  CHECK(fw_slot_begin(FW_IMAGE_APP_Z, len) && !fw_slot_refused_image());
+  CHECK(!fw_slot_write_at(0, big, 1024) && fw_slot_refused_image());
   slot_area_t a = area();
   CHECK(area_eq(&a, before.image, before.copy, before.copy_top) && image_is(0xB2));
 }
@@ -1923,7 +1924,14 @@ static void a_bundle_in_transit_too_big_beside_the_copy_takes_it(void)
   CHECK(fw_slot_begin(FW_IMAGE_APP_Z, (below + 1) * PAGE));
   slot_area_t a = area();
   CHECK(a.image == before.image && a.copy == 0 && image_is(0xB2));
-  CHECK(!fw_slot_begin(FW_IMAGE_APP_Z, (P - before.image + 1) * PAGE));
+  CHECK(!fw_slot_begin(FW_IMAGE_APP_Z, (P - before.image + 1) * PAGE) && fw_slot_refused_image());
+  // So is one too big for the slot; a writer admitted after it is not.
+  CHECK(!fw_slot_begin(FW_IMAGE_APP, fw_slot_size() + PAGE) && fw_slot_refused_image());
+  CHECK(fw_slot_begin(FW_IMAGE_APP_Z, (below + 1) * PAGE) && !fw_slot_refused_image());
+  // Another writer's refused begin is not taken for a refusal of the write
+  // that follows.
+  CHECK(!fw_slot_begin(FW_IMAGE_APP, fw_slot_size() + PAGE) && fw_slot_refused_image());
+  CHECK(!fw_slot_write_at(1, s_fpz, 4) && !fw_slot_refused_image());
 }
 
 // ---------------------------------------- a bundle as a delta (bundle_z.c)

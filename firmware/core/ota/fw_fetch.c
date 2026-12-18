@@ -23,6 +23,7 @@ static struct {
   uint32_t gen;        /* the slot's generation at our begin */
   uint32_t crc;
   bool slot_lost;      /* the slot refused us, or another writer took it */
+  bool refused;        /* ... refused this image itself (fw_slot_refused_image()) */
   bool no_size;
   fw_fetch_done_fn done;
 } s;
@@ -78,6 +79,7 @@ static bool on_start(uint32_t size, void *ctx)
   }
   if (!fw_slot_begin(s.target, size)) {
     s.slot_lost = true;
+    s.refused = fw_slot_refused_image();
     return false;
   }
   s.size = size;
@@ -106,6 +108,7 @@ static bool on_block(uint32_t offset, const uint8_t *data, size_t len, bool last
   }
   if (!fw_slot_write_at(offset, data, n)) {
     s.slot_lost = true;  // the slot has reported ERROR/WRITE or ERASE
+    s.refused = fw_slot_refused_image();
     return false;
   }
   int32_t pct = (int32_t)(((uint64_t)(offset + len) * 100u) / s.size);
@@ -149,7 +152,7 @@ static void on_done(tftp_get_result_t result, void *ctx)
   } else if (result == TFTP_GET_REFUSED && s.no_size) {
     finish(FW_FETCH_NO_SIZE);
   } else if (result == TFTP_GET_REFUSED && s.slot_lost) {
-    finish(FW_FETCH_SLOT);
+    finish(s.refused ? FW_FETCH_REFUSED : FW_FETCH_SLOT);
   } else {
     finish(FW_FETCH_NET);
   }
@@ -233,6 +236,7 @@ const char *fw_fetch_result_name(fw_fetch_result_t result)
     case FW_FETCH_SLOT:      return "slot";
     case FW_FETCH_CRC:       return "CRC";
     case FW_FETCH_VERIFY:    return "verify";
+    case FW_FETCH_REFUSED:   return "refused by the slot";
   }
   return "?";
 }
