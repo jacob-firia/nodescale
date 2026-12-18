@@ -218,6 +218,13 @@ node_properties_t *features_get_node(void)
   return (node_properties_t *)s_node_obj;
 }
 
+// app.hash: the running bundle's, which a delta must name as its base.
+static uint8_t s_app_obj[sizeof(app_properties_t)];
+app_properties_t *features_get_app(void)
+{
+  return (app_properties_t *)s_app_obj;
+}
+
 const ApplicationProperties_t sl_app_properties = { .app = { .productId = FW_PRODUCT_ID_MAIN } };
 
 static uint32_t s_btl_capabilities;
@@ -1985,10 +1992,23 @@ static void a_delta_rebuilds_the_bundle_from_the_image(void)
   CHECK(fw_slot_holds_staged(FW_IMAGE_APP_Z, 0.0f, fpd_crc) && fw_slot_holds_staged(FW_IMAGE_APP, 0.0f, fpk_crc));
 }
 
+// The bundle running is the base @p delta names: app.hash as the running
+// bundle reports it, 16 lowercase hex digits.
+static void runs_base_of(const uint8_t *delta, uint32_t len)
+{
+  bundle_z_t z;
+  CHECK(bundle_z_parse(delta, len, &z) && z.method == BUNDLE_Z_DELTA);
+  for (int i = 0; i < BUNDLE_Z_BASE_ID_LEN; i++) {
+    (void)snprintf(features_get_app()->hash + 2 * i, 3, "%02x", z.base_id[i]);
+  }
+}
+
 // One that cannot make the bundle leaves nothing staged, says why, and leaves
 // the application as it was: an image of another bundle, none at all, a base
 // one byte off, a patch corrupted under a good CRC-32, or one that runs past
-// its base (hand-made, below). The node then fetches the bundle in transit, or whole.
+// its base (hand-made, below). One whose base is not the bundle app.hash
+// names (another bundle's hash, none, or a header naming another base, its
+// file's CRC-32 good) is refused before its expansion erases a page. The node then fetches the bundle in transit, or whole.
 static void a_delta_that_does_not_make_the_bundle(void)
 {
   static uint8_t bad[sizeof s_fpd];
@@ -2000,13 +2020,19 @@ static void a_delta_that_does_not_make_the_bundle(void)
     int image;          // 0 the base, 1 another bundle's, 2 none, 3 the base one byte off
     uint32_t at;        // the delta's byte changed, or 0
     uint8_t xor_with;
+    const char *hash;   // app.hash, or NULL for the base's
   } cases[] = {
-    { "not the delta's base", 1, 0, 0 },
-    { "not the delta's base", 2, 0, 0 },
-    { "CRC-32", 3, 0, 0 },
-    { "", 0, BUNDLE_Z_DELTA_HEADER_LEN + 40, 0x5A },
-    { "not the delta's base", 0, 28, 0x01 },   // the header's base length
+    { "not the delta's base", 1, 0, 0, NULL },
+    { "not the delta's base", 2, 0, 0, NULL },
+    { "CRC-32", 3, 0, 0, NULL },
+    { "", 0, BUNDLE_Z_DELTA_HEADER_LEN + 40, 0x5A, NULL },
+    { "not the delta's base", 0, 28, 0x01, NULL },   // the header's base length
+    { "running bundle is not the delta's base", 0, 0, 0, "0123456789abcdef" },
+    { "running bundle is not the delta's base", 0, 0, 0, "" },
+    { "running bundle is not the delta's base", 0, BUNDLE_Z_HEADER_LEN + 3, 0x10, NULL },   // the base's id
   };
+  char base_hash[APP_HASH_CHARS];
+  memcpy(base_hash, features_get_app()->hash, sizeof base_hash);
   for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
     boot(false);
     memcpy(image, s_romfs, s_romfs_len);
@@ -2022,7 +2048,9 @@ static void a_delta_that_does_not_make_the_bundle(void)
     if (cases[i].at != 0) {
       bad[cases[i].at] ^= cases[i].xor_with;
     }
+    (void)snprintf(features_get_app()->hash, APP_HASH_CHARS, "%s", cases[i].hash ? cases[i].hash : base_hash);
     fw_slot_check_result_t r = transit_in(bad, s_fpd_len);
+    memcpy(features_get_app()->hash, base_hash, sizeof base_hash);
     if (r != FW_SLOT_CHECK_VERIFY_FAILED || strstr(fw_slot_expand_why(), cases[i].why) == NULL) {
       printf("  delta case %zu: result %d, why \"%s\"\n", i, (int)r, fw_slot_expand_why());
     }
@@ -3088,6 +3116,7 @@ int main(int argc, char *argv[])
     s_romfs_len = read_file(argv[4], s_romfs, sizeof s_romfs);
     CHECK(s_fpd_len > BUNDLE_Z_DELTA_HEADER_LEN && s_fpd_len < sizeof s_fpd && s_romfs_len > 64 * 1024 &&
           s_romfs_len < sizeof s_romfs);
+    runs_base_of(s_fpd, s_fpd_len);
     a_delta_rebuilds_the_bundle_from_the_image();
     a_bundle_expand_slice_ends_inside_its_budget();
     a_delta_that_does_not_make_the_bundle();
@@ -3161,6 +3190,7 @@ int main(int argc, char *argv[])
     CHECK(s_fpk_len > 64 * 1024 && s_fpz_len > BUNDLE_Z_HEADER_LEN && s_fpz_len < sizeof s_fpz &&
           s_fpd_len > BUNDLE_Z_DELTA_HEADER_LEN && s_fpd_len < sizeof s_fpd && s_romfs_len > 64 * 1024 &&
           s_romfs_len < sizeof s_romfs);
+    runs_base_of(s_fpd, s_fpd_len);
     a_bundle_in_transit_expands_beneath_the_application();
     a_delta_rebuilds_the_bundle_from_the_image();
     random_changes_stay_in_bounds(0x5f9c0071u, 400);

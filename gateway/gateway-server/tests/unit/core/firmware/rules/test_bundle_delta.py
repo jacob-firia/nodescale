@@ -27,8 +27,9 @@ from src.core.firmware.rules.bundle_rules import BundleError, parse_bundle, sign
 pytestmark = pytest.mark.unit
 
 
-def _records(patch: bytes, size: int) -> int:
-    """How many records ``patch`` has: its varints (d, e, z) and their bytes, until ``size`` is made."""
+def _walk(patch: bytes, size: int) -> list[tuple[int, int]]:
+    """Each record of ``patch`` as a node reads it, until ``size`` is made: the
+    base offset it starts from and its difference's length."""
 
     def varint(at: int) -> tuple[int, int]:
         n = shift = 0
@@ -40,14 +41,36 @@ def _records(patch: bytes, size: int) -> int:
             if b < 0x80:
                 return n, at
 
-    at = made = records = 0
+    at = made = start = 0
+    records = []
     while made < size:
         d, at = varint(at)
+        records.append((start, d))
         e, at = varint(at + d)
-        _, at = varint(at + e)
+        z, at = varint(at + e)
         made += d + e
-        records += 1
+        start += d + (-(z >> 1) - 1 if z & 1 else z >> 1)
     return records
+
+
+def _records(patch: bytes, size: int) -> int:
+    """How many records ``patch`` has: its varints (d, e, z) and their bytes, until ``size`` is made."""
+    return len(_walk(patch, size))
+
+
+def _hard_cases(seed: int) -> tuple[bytes, list[bytes]]:
+    """A base, and bundles to patch to from it that stretch make_patch: zeroed,
+    unrelated, cut, tiny, repeating, the base shuffled in pieces down to 3 bytes
+    and interleaved with other bytes."""
+    rng = random.Random(seed)
+    base = rng.randbytes(rng.randrange(0, 4000)) + bytes(rng.randrange(0, 4000))
+    news = [bytes(len(base)), rng.randbytes(3000), base[: len(base) // 3], b"x", b"ab" * 900]
+    for width in (37, 9, 3):
+        pieces = [base[i : i + width] for i in range(0, len(base), width)]
+        rng.shuffle(pieces)
+        news.append(b"".join(pieces))
+    news.append(b"".join(base[i : i + 2] + b"ab" for i in range(0, len(base), 5)))
+    return base, news
 
 
 def _module(seed: int, size: int) -> bytes:
@@ -157,18 +180,22 @@ class TestPatch:
     def test_a_patch_is_never_longer_than_a_node_takes(self, seed: int) -> None:
         # A node refuses a patch longer than 16 bytes a bundle byte, plus 16:
         # make_patch keeps under it by making at most a record a byte, plus one.
-        rng = random.Random(seed)
-        base = rng.randbytes(rng.randrange(0, 4000)) + bytes(rng.randrange(0, 4000))
-        news = [bytes(len(base)), rng.randbytes(3000), base[: len(base) // 3], b"x", b"ab" * 900]
-        for width in (37, 9, 3):
-            pieces = [base[i : i + width] for i in range(0, len(base), width)]
-            rng.shuffle(pieces)
-            news.append(b"".join(pieces))
-        news.append(b"".join(base[i : i + 2] + b"ab" for i in range(0, len(base), 5)))
+        base, news = _hard_cases(seed)
         for new in news:
             patch = make_patch(base, new)
             assert len(patch) <= 16 * len(new) + 16
             assert _records(patch, len(new)) <= len(new) + 1
+
+    @pytest.mark.parametrize("seed", range(12))
+    def test_every_record_starts_inside_the_base(self, seed: int) -> None:
+        # A node refuses a record whose base offset is past the base, even one
+        # whose difference copies nothing (bundle_z.c's patch()): make_patch
+        # starts each record at a match in the base, or at its start.
+        base, news = _hard_cases(seed)
+        news += [base + b"tail", b"head" + base, base[len(base) // 2 :] + base[: len(base) // 2]]
+        for new in news:
+            for start, d in _walk(make_patch(base, new), len(new)):
+                assert 0 <= start <= len(base) and d <= len(base) - start
 
     def test_from_nothing_and_to_nothing(self) -> None:
         assert apply_patch(b"", make_patch(b"", b"abc" * 10), 30) == b"abc" * 10
