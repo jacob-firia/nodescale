@@ -54555,7 +54555,7 @@
     "body": {
       "data": {
         "availableVersions": [],
-        "currentVersion": "0.7.0",
+        "currentVersion": "0.7.1",
         "updateAvailable": false
       },
       "meta": {
@@ -54574,20 +54574,20 @@
   {
     "body": {
       "data": {
-        "coreVersion": "0.7.0",
+        "coreVersion": "0.7.1",
         "imageTag": null,
         "packContract": "nodescale/v1alpha2",
         "packs": [
           {
             "id": "demo",
-            "version": "0.7.0"
+            "version": "0.7.1"
           },
           {
             "id": "zigbee",
-            "version": "0.7.0"
+            "version": "0.7.1"
           }
         ],
-        "version": "0.7.0"
+        "version": "0.7.1"
       },
       "meta": {
         "apiVersion": "v1",
