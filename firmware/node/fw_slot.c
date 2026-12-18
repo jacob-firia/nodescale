@@ -437,6 +437,7 @@ static bool erase_once(uint32_t page)
 // first write that touches it and no range is written twice.
 bool fw_slot_write_at(uint32_t offset, const uint8_t *buf, size_t len)
 {
+  s_refused_image = false;   // each write answers for itself, not another writer's begin
   uint32_t limit = (s_image_size + 3u) & ~3u;
   if (len == 0 || (offset & 3u) || (len & 3u) || (uint64_t)offset + len > limit) {
     return false;

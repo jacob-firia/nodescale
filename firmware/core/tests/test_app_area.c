@@ -1925,6 +1925,13 @@ static void a_bundle_in_transit_too_big_beside_the_copy_takes_it(void)
   slot_area_t a = area();
   CHECK(a.image == before.image && a.copy == 0 && image_is(0xB2));
   CHECK(!fw_slot_begin(FW_IMAGE_APP_Z, (P - before.image + 1) * PAGE) && fw_slot_refused_image());
+  // So is one too big for the slot; a writer admitted after it is not.
+  CHECK(!fw_slot_begin(FW_IMAGE_APP, fw_slot_size() + PAGE) && fw_slot_refused_image());
+  CHECK(fw_slot_begin(FW_IMAGE_APP_Z, (below + 1) * PAGE) && !fw_slot_refused_image());
+  // Another writer's refused begin is not taken for a refusal of the write
+  // that follows.
+  CHECK(!fw_slot_begin(FW_IMAGE_APP, fw_slot_size() + PAGE) && fw_slot_refused_image());
+  CHECK(!fw_slot_write_at(1, s_fpz, 4) && !fw_slot_refused_image());
 }
 
 // ---------------------------------------- a bundle as a delta (bundle_z.c)
