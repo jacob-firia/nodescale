@@ -12,6 +12,7 @@ import struct
 import cbor2
 import pytest
 
+from src.core.firmware.rules import bundle_delta
 from src.core.firmware.rules.bundle_delta import (
     apply_patch,
     base_hash,
@@ -229,6 +230,17 @@ class TestDelta:
         # Under a larger allowance it is made, and still makes the bundle.
         delta = make_delta(base, bundle, worth=10 * len(bundle))
         assert delta is not None and expand_delta(delta, base) == bundle
+
+    def test_a_patch_longer_than_a_node_takes_writes_no_delta(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # make_patch keeps under the node's bound, 16 bytes a bundle byte plus
+        # 16; were it ever to go over, make_delta writes no delta at all rather
+        # than one every node refuses. Zeros compress well, so worth is no bar.
+        base, bundle = build_bundle(app_files(), "1.0.0"), build_bundle(app_files(edit=3), "1.0.1")
+        limit = 16 * len(bundle) + 16
+        monkeypatch.setattr(bundle_delta, "make_patch", lambda _base, _new: bytes(limit))
+        assert make_delta(base, bundle, worth=len(bundle)) is not None
+        monkeypatch.setattr(bundle_delta, "make_patch", lambda _base, _new: bytes(limit + 1))
+        assert make_delta(base, bundle, worth=len(bundle)) is None
 
     def test_its_header_is_the_nodes(self) -> None:
         base, bundle = build_bundle(app_files(), "1.0.0"), build_bundle(app_files(edit=3), "1.0.1")
