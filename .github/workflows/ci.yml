@@ -1,13 +1,14 @@
 # SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# Every push to main, and every pull request into it, runs the checks CONTRIBUTING.md asks a
-# change to keep passing, in a stock Python image pinned by digest, with tools downloaded at
-# pinned versions and checked against their SHA-256 sums (the firmware job's few Debian packages
-# come from the image's signed archive instead). The token is read-only, every action
-# is pinned to a commit, and nothing here runs with secrets, so a fork's pull request runs it as
-# safely as a push. The tests and the firmware build run side by side, and the `check` job passes
-# only when both did, so a branch ruleset requires that one check before a merge.
+# Every push to main, every pull request into it, and every merge group the merge queue builds
+# for it runs the checks CONTRIBUTING.md asks a change to keep passing, in a stock Python image
+# pinned by digest, with tools downloaded at pinned versions and checked against their SHA-256
+# sums (the firmware job's few Debian packages come from the image's signed archive instead). The
+# token is read-only, every action is pinned to a commit, and nothing here runs with secrets, so a
+# fork's pull request runs it as safely as a push. The tests and the firmware build run side by
+# side, and the `check` job passes only when both did, so a branch ruleset requires that one check
+# before a merge, and the merge queue the same check on each merge group.
 name: ci
 
 on:
@@ -15,6 +16,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  merge_group:
 
 permissions:
   contents: read
