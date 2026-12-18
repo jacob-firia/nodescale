@@ -218,8 +218,9 @@ class FilesystemFirmwareProvider:
         upload wrote beside it (``.sfpk``) when there is one, else the bundle itself.
 
         The served form is None while the ``.sfpk`` beside it is not this build's
-        signed form (the bundle was uploaded again and its signed form is not yet
-        rewritten): nothing is made from either until it is.
+        signed form (a file put in the library by anything but the upload, which
+        keeps the old build's off its name while it replaces a bundle): nothing is
+        made from either until it is.
         """
         bundle = fpk.read_bytes()
         signed = signed_form_path(fpk)
