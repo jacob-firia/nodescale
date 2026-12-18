@@ -60,8 +60,9 @@ fetched itself, and for one you installed or set, run `slc signature trust --sdk
 out what is stored in flash and copied to RAM at boot (`.data`, 5.7 KB on wp2_fg25_app), so the
 next line, `flash region (all loaded)`, is the one to read: the bytes left in the project's FLASH
 region. A project with a stated margin (`flash_margin_min` in `build.sh`: wp2_fg25_app, 2 KB)
-fails the build when less is left, and when the figure cannot be measured (no objdump, `.map` or
-FLASH region, or nothing loaded into it). The debug wp2_fg25_app image runs closest to full: MicroPython
+fails the build when less is left, and when the figure cannot be measured (no objdump, `.out`,
+`.map` or FLASH region, or nothing loaded into it).
+The debug wp2_fg25_app image runs closest to full: MicroPython
 (the interpreter, extmod and its libraries), the SDK, the VM's port (`mp/*.c`), QCBOR, the
 portable OTA modules (`core/ota/`, stepped through on the host under their tests), the shared
 core's and the node's own C, the runtime's services (its lock included), network port selection,

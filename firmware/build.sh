@@ -559,7 +559,7 @@ check_flash_margin() {
     local name="$1" out_file="$2" map_file="$3"
     local objdump="${ARM_GCC_DIR:-}/bin/arm-none-eabi-objdump"
     local min="${FLASH_MARGIN_MIN:-$(flash_margin_min "$name")}"
-    local unmeasured="" region="" headers=""
+    local unmeasured="" region="" headers="" origin="" length=""
     if [[ ! -x "$objdump" ]]; then
         unmeasured="no objdump at $objdump"
     elif [[ ! -f "$out_file" ]]; then
@@ -569,12 +569,14 @@ check_flash_margin() {
     elif ! region=$(awk '/^Memory Configuration/ { m = 1 } m && $1 == "FLASH" { print $2, $3; exit }' "$map_file") \
             || [[ -z "$region" ]]; then
         unmeasured="no FLASH region in the map's Memory Configuration"
+    elif ! read -r origin length <<<"$region" \
+            || [[ ! "$origin" =~ ^0x[0-9a-fA-F]+$ || ! "$length" =~ ^0x[0-9a-fA-F]+$ ]]; then
+        unmeasured="the map's FLASH region is not an origin and length in hex: $region"
     elif ! headers=$("$objdump" -h "$out_file"); then
         unmeasured="objdump could not read $out_file"
     fi
-    local origin length status=0
+    local status=0
     if [[ -z "$unmeasured" ]]; then
-        read -r origin length <<<"$region"
         # objdump -h: "Idx Name Size VMA LMA ...", flags on the line after.
         awk -v origin=$((origin)) -v length_=$((length)) -v min="$min" '
             function hex(s,   i, c, v) { v = 0; s = tolower(s)
@@ -583,18 +585,22 @@ check_flash_margin() {
             $1 ~ /^[0-9]+$/ && NF >= 7 { size = hex($3); lma = hex($5); getline flags
                 if (flags ~ /LOAD/ && size > 0 && lma >= origin && lma < origin + length_ && lma + size > end) end = lma + size }
             END {
-                if (!end) exit 2
+                if (!end) exit 3
                 used = end - origin; left = length_ - used
                 printf "  %-40s flash %7d of %d, %d left", "flash region (all loaded):", used, length_, left
                 if (min > 0) printf " (margin %d)", min
                 printf "\n"
                 if (min > 0 && left < min) exit 1
             }' <<<"$headers" || status=$?
-        (( status == 2 )) && unmeasured="no loaded section in the FLASH region"
+        case $status in
+            0|1) ;;
+            3) unmeasured="no loaded section in the FLASH region" ;;
+            *) unmeasured="awk could not read objdump's section list" ;;
+        esac
     fi
     if [[ -n "$unmeasured" ]]; then
         (( min > 0 )) || return 0
-        err "$name: flash margin not measured: $unmeasured (firmware/AGENTS.md, \"Flash margin\")"
+        err "$name: flash margin not measured: $unmeasured (firmware/AGENTS.md, \"Flash margin\"); FLASH_MARGIN_MIN=0 to build anyway"
         return 1
     fi
     if (( status != 0 )); then
