@@ -1414,6 +1414,48 @@ static void armed_refuses_every_writer(void)
   CHECK(fw_slot_armed_version() == 0.0f);
 }
 
+static void queued_nothing(void *arg)
+{
+  (void)arg;
+}
+
+// A commit the queue cannot take leaves the image armed, as it was, and the
+// next commit tries again.
+static void a_refused_commit_post_keeps_the_arm(void)
+{
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  fw_ota_state_t before = *self_props().sta;
+  CHECK(before == FW_OTA_ARMED);
+  s_queue_posts = true;
+  while (post_event_handler(queued_nothing, NULL)) {
+  }
+  CHECK(!fw_slot_commit_if_armed(2.5f));
+  CHECK(fw_slot_armed_version() == 2.5f);
+  CHECK(*self_props().sta == before && !s_committing);
+  run_posts();
+  CHECK(fw_slot_commit_if_armed(2.5f));
+  CHECK(fw_slot_armed_version() == 0.0f && *self_props().sta == FW_OTA_COMMITTING);
+}
+
+// A refused commit for a version that matches the armed one only within
+// fw_version_eq's tolerance leaves the armed version as it was, not the
+// commit's.
+static void a_refused_commit_keeps_the_armed_version(void)
+{
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  s_queue_posts = true;
+  while (post_event_handler(queued_nothing, NULL)) {
+  }
+  CHECK(!fw_slot_commit_if_armed(2.54f));
+  CHECK(fw_slot_armed_version() == 2.5f);
+  CHECK(*self_props().sta == FW_OTA_ARMED && !s_committing);
+  run_posts();
+}
+
 static void committing_refuses_every_writer(void)
 {
   boot(false);
@@ -3085,6 +3127,8 @@ int main(int argc, char *argv[])
   a_flash_error_names_no_copy();
   a_trial_keeps_the_copy();
   armed_refuses_every_writer();
+  a_refused_commit_post_keeps_the_arm();
+  a_refused_commit_keeps_the_armed_version();
   committing_refuses_every_writer();
   a_commit_whose_trial_does_not_save_is_refused();
   the_commit_reboot_is_never_lost();
