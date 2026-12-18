@@ -29,7 +29,8 @@
 # - VM: the MicroPython VM and what the core runs it with (the application
 #   supervisor and area, bundles, the port, `sys`, the VM's own sources);
 # - debug builds at -Os for what is not stepped through (QCBOR, the portable
-#   OTA modules, the generated data model, the generated project's output, the SDK, MicroPython),
+#   OTA modules, the shared core's and the node's own C but the port glue, the generated
+#   data model, the generated project's output, the SDK, MicroPython),
 #   so the debug image fits (TheoryOfOps.md 6.1);
 # - the checkout's path mapped out of assert() strings.
 #
@@ -243,6 +244,15 @@ macro(nodescale_core _nc_target)
             ${_fw}/core/ota/bundle_sig.c
             ${_node}/site_key.c
             ${_fw}/core/ota/sha256.c
+            # A bundle in transit or as a delta, expanded in the slot
+            # (bundle_z.c), and a core rebuilt from its delta (core_z.c, with
+            # the core's LZMA encoder), through the LZMA SDK's decoder, which
+            # the vendor SDK's bootloader carries
+            ${_node}/bundle_z.c
+            ${_node}/core_z.c
+            ${_fw}/core/ota/core_delta.c
+            ${_fw}/core/ota/lzma_enc.c
+            ${SISDK_DIR}/bootloader/platform/bootloader/parser/compression/lzma/LzmaDec.c
             # machine.ADC (mp/machine_adc_port.c)
             ${SISDK_DIR}/platform_core/platform/emlib/src/em_iadc.c
             # machine.Counter (mp/machine_counter.c)
@@ -251,22 +261,48 @@ macro(nodescale_core _nc_target)
         list(APPEND _nc_sdk_extra
             ${SISDK_DIR}/platform_core/platform/emlib/src/em_iadc.c
             ${SISDK_DIR}/platform_core/platform/emlib/src/em_pcnt.c
+            ${SISDK_DIR}/bootloader/platform/bootloader/parser/compression/lzma/LzmaDec.c
         )
+        set(_nc_lzma_dir ${SISDK_DIR}/bootloader/platform/bootloader/parser/compression/lzma)
+        set_property(SOURCE ${_node}/bundle_z.c ${_node}/core_z.c APPEND PROPERTY INCLUDE_DIRECTORIES ${_nc_lzma_dir})
+        # A debug image has no room for a core rebuilt from its delta (core_z.h):
+        # it fetches each core whole. -DNODESCALE_DEBUG_CORE_DELTA=ON builds the
+        # rebuild into a debug image too, for one that drops something else.
+        option(NODESCALE_DEBUG_CORE_DELTA "Build the core-delta rebuild into a debug image" OFF)
+        if(NOT NODESCALE_DEBUG_CORE_DELTA)
+            set_property(SOURCE ${_node}/core_z.c ${_node}/fw_slot.c APPEND PROPERTY COMPILE_DEFINITIONS
+                "$<$<CONFIG:debug>:NODESCALE_CORE_DELTA=0>")
+        endif()
+        # The decoder in its smaller form (rolled loops, a little slower).
+        set_property(SOURCE ${_nc_lzma_dir}/LzmaDec.c APPEND PROPERTY COMPILE_DEFINITIONS _LZMA_SIZE_OPT)
         nodescale_core_vm_(${_nc_target})
     endif()
 
     # Debug builds at -Os for what a debugger is not wanted in, so the debug
-    # image fits its region (TheoryOfOps.md 6.1); the core's own C stays
-    # at -Og. The SDK's sources (the generated target's and the drivers above),
-    # QCBOR (vendored; its decoder is the core's largest object at -Og), the
-    # portable OTA modules (each stepped through on the host, under its test
-    # in core/tests), the generated project sources and the generated data model.
+    # image fits its region (TheoryOfOps.md 6.1). The SDK's sources (the
+    # generated target's and the drivers above), QCBOR (vendored; its decoder
+    # is the core's largest object at -Og), the portable OTA modules (each
+    # stepped through on the host, under its test in core/tests), the
+    # generated project sources and data model, the shared core's own C (the
+    # data model, the gateway protocol, the coprocessor link and its RPC), the
+    # node's own C but its port glue (port_core.c), the runtime's services
+    # (the RTOS setup, LEDs, NV, reset and the core port's lock) and network
+    # port selection. The VM's port is below. What stays at -Og is the glue,
+    # where a debugger is most wanted: each mesh's node code (ports/<mesh>/node),
+    # the node's port glue, the runtime's app loop, core port and UART driver,
+    # and the project's target and mesh tables; to step through one of the
+    # others, drop it from this list locally.
     sisdk_sources(_nc_slc_sdk_src slc)
     file(GLOB _nc_qcbor_src ${_fw}/core/cbor/src/*.c)
     file(GLOB _nc_core_ota_src ${_fw}/core/ota/*.c)
     file(GLOB _nc_autogen_src ${CMAKE_CURRENT_LIST_DIR}/../autogen/*.c)
+    file(GLOB _nc_node_os_src ${_node}/*.c ${_fw}/core/*.c ${_fw}/core/coproc_link/*.c ${_fw}/core/uart_rpc/*.c)
+    list(REMOVE_ITEM _nc_node_os_src ${_node}/port_core.c)
+    set(_nc_runtime_os_src ${_fw}/runtime/app_rtos.c ${_fw}/runtime/led_mgr.c
+        ${_fw}/runtime/nv_mgr.c ${_fw}/runtime/reset.c ${_fw}/runtime/core_port_lock.c
+        ${_fw}/net/net_port_select.c)
     set_property(SOURCE ${_nc_slc_sdk_src} ${_nc_sdk_extra} ${_nc_qcbor_src} ${_nc_core_ota_src}
-        ${_nc_autogen_src} ${_dm_gen}/features.c
+        ${_nc_autogen_src} ${_dm_gen}/features.c ${_nc_node_os_src} ${_nc_runtime_os_src}
         APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:debug>:-Os>")
 
     # Keep build paths out of assert() strings, so the image's size does not
@@ -380,9 +416,8 @@ macro(nodescale_core_vm_ _nc_target)
     set_property(SOURCE ${MICROPY_SOURCE_PY} ${MICROPY_SOURCE_EXTMOD} ${MICROPY_SOURCE_LIB}
         APPEND PROPERTY COMPILE_OPTIONS -Wno-unused-parameter -Wno-missing-field-initializers -Wno-sign-compare -Wno-shadow)
     # The VM's port (firmware/node/mp) at -Os in a debug build too: with it at
-    # -Og the debug image outgrows the flash region. The core's own C beside
-    # it stays at -Og; to step through a native module, drop it from this list
-    # locally.
+    # -Og the debug image outgrows the flash region. To step through a native
+    # module, drop it from this list locally.
     file(GLOB _nc_mp_port_src ${MICROPY_PORT_DIR}/*.c)
     set_property(SOURCE ${_nc_mp_port_src} APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:debug>:-Os>")
     # The frozen modules' generated tables (mkrules.cmake's frozen_content.c).

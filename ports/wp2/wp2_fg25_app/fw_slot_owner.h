@@ -42,7 +42,30 @@ void fw_slot_claim_commit_reset(void);
  *  mismatched commit is refused. @return true if the commit began. */
 bool fw_slot_commit_if_armed(float version);
 
-/** The FG25 image held armed for fwMainCmt, or 0. */
+/** A core delta's commit is rebuilding and checking the GBL: the goals wait. */
+bool fw_slot_committing(void);
+
+/** Whether the core goal @p version is to be fetched whole: its core delta
+ *  failed, or the last try of one ended in a reset (a fault, the watchdog, a
+ *  power cut), which the record in NV says across the reboot. */
+bool fw_slot_delta_refused(float version);
+
+/** Whether the core goal @p version may come as a core delta: not refused,
+ *  and a bootloader that installs an unsigned GBL (the node writes no
+ *  signature). */
+bool fw_slot_delta_wanted(float version);
+
+/** Refuse the core delta for @p version: a fetch of it failed. */
+void fw_slot_delta_refuse(float version);
+
+/** Forget a refusal for any version but @p goal: the goal changed or was met. */
+void fw_slot_delta_forget_except(float goal);
+
+/** The self target's goal as each tick reads it: a goal met (@p goal equals
+ *  @p cur) or another goal forgets the refusal; no goal (0) keeps it. */
+void fw_slot_delta_goal_seen(float goal, float cur);
+
+/** The core's own image held armed for its commit property, or 0. */
 float fw_slot_armed_version(void);
 
 /** If the FG25 goal @p goal (negative: a multicast enrollment for |goal|) no

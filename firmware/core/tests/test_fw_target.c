@@ -309,6 +309,16 @@ static void test_fetch(void)
   CHECK(fw_fetch_app_pct() == 50 && W->fwMainPct == -7 && W->fwCoprocPct == -7);
   s_tftp_active = false;
   s_tftp_sink->on_done(TFTP_GET_NOT_FOUND, NULL);
+
+  // So is one in transit's, though no table names its target.
+  memset(&slot, 0, sizeof slot);
+  CHECK(fw_fetch_start_file(FW_IMAGE_APP_Z, "envsensor-1.0.fpz", 0.0f, &gw, fetch_done));
+  CHECK_STR(s_tftp_name, "envsensor-1.0.fpz");
+  CHECK(s_tftp_sink->on_start(1000, NULL) && slot.begin_target == FW_IMAGE_APP_Z);
+  CHECK(s_tftp_sink->on_block(0, block, sizeof block, false, NULL));
+  CHECK(fw_fetch_app_pct() == 50 && W->fwMainPct == -7 && W->fwCoprocPct == -7);
+  s_tftp_active = false;
+  s_tftp_sink->on_done(TFTP_GET_NOT_FOUND, NULL);
 }
 
 // --------------------------------------------------------------- multicast

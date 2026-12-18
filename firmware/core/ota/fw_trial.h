@@ -84,6 +84,7 @@ typedef struct {
   bool fetch_counted;    /* the next fetch's attempt is counted; it starts once saved */
   uint32_t next_fetch_ms;  /* uptime before which no fetch starts */
   uint32_t fetches;      /* fetches started this boot */
+  bool committed;        /* this boot has committed a core: the trial waits for the reboot */
 } fw_trial_t;
 
 /**
@@ -96,7 +97,9 @@ void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running)
 /**
  * The node is about to reboot into @p version, replacing @p running. Puts the
  * new core on trial; the port saves the record before the reboot. The revert's
- * own install keeps the revert's record.
+ * own install keeps the revert's record. Until the reboot, the trial does
+ * nothing but finish writing its record: the core still running is the one being replaced, so neither its
+ * registration nor its uptime says anything about the core the record names.
  */
 void fw_trial_commit(fw_trial_t *t, float version, float running);
 

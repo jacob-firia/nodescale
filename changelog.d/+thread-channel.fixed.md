@@ -1,0 +1,1 @@
+The Thread border router forms on the channel it chose: it opens its control socket to gateway-server only once Thread has started, reads the channel back before starting and refuses a network on any other, and logs the channel the daemon holds. `OT_CHANNEL`, when set, wins over `OT_CHANNELS`.

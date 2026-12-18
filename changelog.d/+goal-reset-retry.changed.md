@@ -1,0 +1,1 @@
+An application goal whose install or trial a reset cut short, on a node with no application running in its place, is installed again after the five-minute holdoff, three installs in all, counted in its NV record; before, such a node ran nothing until `app.set` changed. With an application running, the goal stays failed as before.

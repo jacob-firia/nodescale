@@ -21,6 +21,7 @@
 #include "cli.h"
 #include "console.h"
 #include "coproc_dfu.h"
+#include "data_fetch.h"
 #include "features.h"
 #include "fw_fetch.h"
 #include "fw_slot_owner.h"
@@ -143,6 +144,8 @@ bool bundle_mgr_busy(void) { return false; }
 const char *bundle_mgr_last(void) { return ""; }
 bool bundle_mgr_install_staged(void) { return false; }
 bool ota_mgr_apply_coproc(float version) { return false; }
+const char *data_fetch_usb_refusal(void) { return NULL; }
+void data_fetch_adopt(const char *name, uint32_t size, uint32_t crc) {}
 
 static cli_fn_t s_cmd_dfu;
 void cli_register(const char *name, cli_fn_t fn, const char *help)
