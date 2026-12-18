@@ -47,6 +47,12 @@ Together they are the SINGLE SOURCE OF TRUTH for:
        init_value=0.0,             # Default value at startup
    ),
 
+   A property only an application on the node carries takes app_only=True:
+   the application's bundle registers it, and no compiled image is built
+   with it (build_image_registry), so no C firmware reports or accepts a
+   setting it does not act on. The gateway's model (get_registry()) and the
+   schema a bundle carries keep it.
+
    Never reuse a key listed in the set's retired_keys (tombstones).
    Removing a property means adding its key to retired_keys.
    A new enum value never takes a number in its enum's `reserved` map: those
@@ -321,18 +327,39 @@ def _set_order(fs: FeatureSet, positions: Dict[str, int]) -> Tuple[int, int]:
     return (1, fs.key)
 
 
+def _without_app_only(fs: FeatureSet) -> FeatureSet:
+    """The set without its app_only properties (PropDescriptor.app_only).
+
+    Raises:
+        ValueError: a property the image keeps counts its elements in an
+            app_only property.
+    """
+    dropped = {p.name for p in fs.properties if p.app_only}
+    if not dropped:
+        return fs
+    kept = [p for p in fs.properties if not p.app_only]
+    for p in kept:
+        if p.count_field in dropped:
+            raise ValueError(f"{fs.name}.{p.name} counts its elements in {p.count_field}, which is app_only")
+    return dataclasses.replace(fs, properties=kept)
+
+
 def _assemble(
     fragments: List[Fragment],
     set_names: Optional[List[str]] = None,
     nv_layout: Optional[NvLayout] = None,
     compiled: Optional[List[str]] = None,
+    image: bool = False,
 ) -> FeatureRegistry:
     """Build a registry from fragments, optionally restricted to named sets.
 
     ``compiled`` names the sets the image compiles in when the rest of the
-    model is registered at run time (FeatureRegistry).
+    model is registered at run time (FeatureRegistry). ``image`` builds a
+    compiled image's model, which leaves out every app_only property.
     """
     sets = [fs for frag in fragments for fs in frag.feature_sets]
+    if image:
+        sets = [_without_app_only(fs) for fs in sets]
     if set_names is not None:
         wanted = set(set_names)
         sets = [fs for fs in sets if fs.name in wanted]
@@ -496,6 +523,9 @@ def build_image_registry(
     the device. The generated ``features_validate_mask`` rejects any bit the
     image does not carry.
 
+    No image carries an app_only property (PropDescriptor.app_only): only an
+    application registers it, from its bundle. get_registry() keeps it.
+
     With neither, the result is the whole-model image: every set of every
     fragment present except the opt-in ones (FeatureSet.opt_in), which only an
     image that names them carries. That is what an image that names no sets
@@ -531,7 +561,7 @@ def build_image_registry(
     registry = _built()
     fragments = _model_fragments()
     if sets is None and role is None:
-        return _assemble(fragments, _whole_image_sets(), nv_layout=layout)
+        return _assemble(fragments, _whole_image_sets(), nv_layout=layout, image=True)
 
     known = [fs.name for fs in registry.feature_sets]
     if role is not None:
@@ -564,8 +594,8 @@ def build_image_registry(
         # The model is the compiled sets alone: an application's sets are its
         # own pack's, registered from its bundle. (The node core names only the
         # core pack's; a dev-kit image may compile an application's in C.)
-        return _assemble(fragments, selected, nv_layout=layout, compiled=selected)
-    return _assemble(fragments, selected, nv_layout=layout)
+        return _assemble(fragments, selected, nv_layout=layout, compiled=selected, image=True)
+    return _assemble(fragments, selected, nv_layout=layout, image=True)
 
 
 def encode_message(data: dict) -> dict:

@@ -163,7 +163,9 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
 - **At boot**, before the coprocessor link and the network (`app_init.c`), the record counts the
   boot of a core on trial. The fourth boot starts the revert.
 - **The confirm** clears the record. A confirm that comes late, while the revert is still
-  fetching, also cancels it: a core that reaches the gateway is good.
+  fetching, also cancels it: a core that reaches the gateway is good. From a commit to its
+  reboot (200 ms) the trial does nothing but finish writing its record: the tick that runs then is the outgoing core's, whose
+  registration and uptime say nothing about the new one, so it neither confirms nor starts a revert.
 - **The revert** fetches the previous core by TFTP (`main-v<M>_<m>.gbl`, §2.1) from the gateway
   the node knows, and once the slot holds it checked and armed, commits it as in §2.2. Each attempt
   is counted in NV before it starts, so one a reset cuts short still counts. A boot's first attempt
@@ -193,6 +195,112 @@ for a debug probe beside the build. `python/tools/gbl.py verify <image> --key <p
 a file the way the bootloader does. A test board's bootloader learns the key from the token file
 `sign.py genkey` writes, flashed to its top page; a production board holds it in the chip's
 secure key storage.
+
+### 2.5 As a delta from the running core
+
+A core update reaches the node as a delta when one serves: `<prefix>-v<goal>.v<cur>.gbd`, the new
+core as a patch from the one the node runs (`core/ota/core_delta.h`). The node rebuilds the new
+core's program bytes from its running core, read in place, compresses them again with its own
+LZMA encoder (`core/ota/lzma_enc.c`: the bootloader's 8 KB dictionary, `lc1 lp1 pb2`, an end
+mark), and writes an ordinary LZMA GBL into the slot: the target GBL's header and application
+tags, which the delta carries verbatim, one LZMA program tag and the end tag. The bootloader
+installs it as any GBL, through the same checks and the same commit (§2.2).
+
+**The fetch.** `ota_mgr.c` asks for the delta first while the core's own target's `cur` property
+(`fwMainCur` on the reference node) names a version, the
+bootloader enforces neither signed nor encrypted upgrades (the node writes no signature), and the
+goal is not refused as a delta. Any failure of the delta but the network's (no such file, a header
+refused at its first block, a check that fails) refuses it, in NV (`NV_KEY_CORE_DELTA`), and the goal
+fetches the GBL with the GBL's own attempts. The refusal is kept until the goal changes or is met.
+
+**The gateway** keeps each GBL of a self-applied target (the pack's `ImageApply.SELF`) in `bases/`
+by version, so the version a node reports names its base, and before it writes the goal writes the
+delta from that base (`gateway/gateway-server/src/core/firmware/rules/core_delta.py`). It sends
+none, and the node fetches the GBL, when it has no copy of the node's core, when the delta comes to
+more than half the GBL, when the delta's pages and the rebuilt GBL's (the GBL's size and 5%) would
+not fit the slot's pages together (80 on the reference node), or when the GBL holds a tag the node does not write (a signature,
+encryption, metadata, a bootloader or SE upgrade).
+
+**The check** (`fw_slot.c`, `firmware/node/core_z.c`) runs in the slot's 20 ms slices, as any
+image's. The delta lies where a bundle in transit lies, at the top of the pages below the
+application's area. After its CRC-32:
+
+1. the first bytes of the running core hash to the delta's base (the first 8 bytes of a
+   SHA-256), or the delta is for another core;
+2. the refusal is written to NV, so a fault or a watchdog reset in what follows leaves the goal
+   fetching the GBL (a staged delta record is not restored while its version is refused); if NV
+   does not take it, the delta is not used;
+3. the dry run: the whole rebuild, nothing written. A second decoder with the bootloader's own
+   limits (10 KB of probabilities, an 8 KB dictionary) expands the encoder's stream as it comes,
+   and both the image and its expansion must hash to the delta's SHA-256. It yields the stream's
+   length and CRC-32, and the GBL and the delta must fit the slot together.
+
+Then the refusal is deleted and the delta is armed like the core's own image: its `arm` property,
+ARMED, and a
+staged record that names it and where it lies, so a reboot checks it again.
+
+**The commit.** The commit property first runs a preflight that changes nothing: the rebuild's
+memory from the C heap, and, when the GBL and the delta do not fit together below the application's
+area, an application area with
+no install, trial or restart in progress (a running application is released by the take). A refusal leaves the image armed, and the gateway's
+next commit tries again. Then, in the same slices, with the core's state COMMITTING and the goals
+waiting:
+
+1. the refusal is written to NV again (if NV does not take it, the delta is disarmed and the
+   goal fetches the GBL);
+2. the application's place is taken, as a core download takes it (§4.5), when the GBL and the
+   delta do not fit together below the application's area: the application is released, and the commit waits for the VM to start again without
+   it;
+3. the delta moves to the slot's top, page by page from the top down, and its CRC-32 is read
+   back;
+4. the GBL's pages are erased, one a slice;
+5. the rebuild writes the GBL from the slot's start, all but its end tag;
+6. the GBL is read back from flash and expanded by the bootloader-limited decoder, which must end
+   on its end mark and hash to the image;
+7. the end tag is written: only now does the slot hold a GBL the bootloader would take;
+8. the GBL's CRC-32 is learned, then its product ID and the bootloader's verify, as for any GBL.
+
+It installs as §2.2 from an ordinary staged record of the core's own image, unless the goal moved
+meanwhile: then the rebuilt GBL stays armed as any such image, which the changed goal disarms.
+
+**A failure installs nothing.** Any step that fails erases the slot's first page once writing has
+begun, so no GBL header is left, ends the take of the application's place, clears the `arm` and
+commit properties and reports DOWNLOADING; the refusal in NV fetches the GBL. A reset in the middle (a
+fault, the watchdog, a power cut) leaves no staged record, and an end tag only after the read-back
+passed; the bootloader installs only on a commit's reset. The core region is never written by the
+node. If the application's place was taken, the application is restored as after any core
+download (§4.5).
+
+**The bootloader's checks are its own.** The GBL is checked exactly as a downloaded one: the
+structure and CRC-32 of its tags, the product ID, `bootloader_verifyImage()`, and at the install
+the bootloader's own parse. A bootloader that enforces signed upgrades is never sent a delta.
+
+**The slices.** Every step of the check and the commit is a few ms: 4 KB of the base
+hashed, 256 B of the image rebuilt (`bundle_z_step` decodes no more of the patch than the step
+has left to make), 512 B of the delta moved, 512 B of stream read back and at most 512 B of image
+expanded from it. A slice takes another step of the same phase only while half again its
+longest step so far still fits its 20 ms; a new phase starts a slice, and so do a page's erase,
+the stream's end and `core_z_begin`, each slower than the steps around it.
+
+**The cost.** The rebuild's memory, about 112 KB, comes from the C heap only while a delta is
+checked or committed; none of it is the VM's. The node's own LZMA makes the rebuilt GBL a few
+percent larger than the uploaded one, which the gateway's fit allows for. A debug GBL is larger
+than a release one, so a debug core takes only a smaller delta beside it in the slot.
+
+**On a board.** The host tests run the rebuild against the SDK's decoder, not the bootloader, so
+what only the bootloader and the flash decide is a board test, run on a node with the release
+core:
+
+1. a core delta from the running release core to the next is fetched, checked, committed, and
+   the bootloader installs the rebuilt GBL and the node boots the goal's version;
+2. a reset at each phase of the commit (preflight, refusal written, the application's place
+   taken, the delta moved, the rebuild, the read-back, before and after the end tag) leaves a
+   node that boots its old core or the new one, never neither, and a goal that fetches the GBL
+   after any reset before the end tag;
+3. a slot holding a rebuilt GBL with no end tag is never installed, at a commit or at a reset
+   with a bad application;
+4. every slice of the dry run and the commit ends inside its 20 ms, read from the core's own
+   slice log.
 
 ---
 
@@ -315,7 +423,13 @@ rather than sitting in the header because the hash covers the header, and so the
 is signed too: removing the signature changes the header, the hash and the bundle's identity.
 Signing adds 69 bytes (the header's `sig` entry and the signature). Every core refuses a scheme it
 does not know. A gateway that signs serves the signed form as `<app>-<version>.sfpk` beside the
-unsigned `.fpk`: the core asks for the `.sfpk` first and, if the gateway has none, the `.fpk`.
+unsigned `.fpk`, and makes its delta and transit file (§4.7) from the `.sfpk`: the core asks for
+the delta, then the transit file, then the `.sfpk` and, if the gateway has none, the `.fpk`. A
+secure build never asks for the `.fpk`, which it would refuse: with no `.sfpk` on the gateway
+(an upload still being signed) the attempt ends as `NOT_FOUND`, and the next, after the hold-off,
+starts again from the delta; if a delta or transit file was there but served nothing the node
+installs (it did not stage, or what it rebuilt failed its check, as from a gateway that does not
+sign), the next asks for the `.sfpk` alone. Each form rebuilds the same signed bytes, which the node checks as one fetched whole.
 `bundle.py build --sign <key>` signs with `sign.py`'s signers, and `show --site-key <pem>` checks a
 signature.
 
@@ -345,11 +459,13 @@ A bundle is staged in the image slot as its third target, beside the core and co
 so it arrives the way they do and survives a reboot staged; an armed core image outranks it, and
 staging an image displaces it (§5).
 
-1. **Into the slot**: the unicast download (`core/ota/fw_fetch.c`) of `<app>-<version>.sfpk`, or
-   `<app>-<version>.fpk` when the gateway has no signed form (§4.2), from the gateway (the goal in
-   `app.set`, or `app install <app> <version>`); ahead of time, a multicast campaign the node is
-   enrolled in (§4.6); or over USB (§7). A goal naming the bundle the slot already holds skips the
-   download.
+1. **Into the slot**: the unicast download (`core/ota/fw_fetch.c`) of
+   `<app>-<version>.<hash>.fpd`, the bundle as a delta from the one that runs, then
+   `<app>-<version>.fpz`, the bundle in transit (§4.7), then `<app>-<version>.sfpk`, the bundle
+   signed (§4.2), then `<app>-<version>.fpk` (never on a secure build), from the gateway (the
+   goal in `app.set`, or `app install <app> <version>`); ahead of time, a multicast campaign the
+   node is enrolled in (§4.6); or over USB (§7). A goal naming the bundle the slot already holds
+   skips the download; if that bundle then fails its check, it is fetched as the `.sfpk` (§4.7).
 2. **Check**, on AppMain (`firmware/node/bundle_mgr.c`): the CRC as for any image, then the header
    against this core (`api` at most `nodescale.API_VERSION`, `mpy` this MicroPython's `.mpy`
    version and, for a bundle with native code, its native architecture and sub-version,
@@ -454,7 +570,8 @@ pack's records are deleted and its own values committed. A rollback finds the ol
 untouched; one to a bundle of another pack takes over the NV records as an install does, so the
 pack's sets start from their defaults and the gateway sends its targets again.
 
-Bundles are whole; there is no differential format.
+What installs is always a whole bundle, named by its SHA-256; it travels whole, compressed or as a
+delta from the bundle that runs (§4.7).
 
 ### 4.4 From the gateway
 
@@ -484,8 +601,9 @@ NUL-terminated buffer, so `set` persists in NV with no length beside it.
 | `fsFmt` | RO | times the file system was formatted on this node (`NV_KEY_FS_FORMATS`): one that did not mount, a core update that took its room, `fs format`; making a blank one is not counted |
 
 `bundle_mgr.c` drives `set` once a second while no install runs: a goal that is not `cur` is
-fetched as in §4.3, after any firmware goal (§1), then checked (the bundle must be the app and
-version the goal names) and installed. A failure is latched against the goal:
+fetched as in §4.3 (as a delta, then in transit, §4.7, then signed and whole),
+after any firmware goal (§1), then checked (the bundle must be the app and version the goal
+names) and installed. A failure is latched against the goal:
 
 - One a download again may cure (no answer, a stall, a busy slot) is tried three times, 5 s
   apart, then reported failed and tried again after five minutes. One the gateway does not have
@@ -497,9 +615,14 @@ version the goal names) and installed. A failure is latched against the goal:
   writing `set` empty and then the goal.
 - Before the VM restarts to install a goal, the record is written as `TRIAL_RESET`, and removed
   when the trial passes: a reset during the install or the trial is a failure the next boot
-  knows, not an install begun again forever.
+  knows, not an install begun again forever. The record counts the installs a reset cut short.
+  A reset is no fault of the bundle's, so when no application runs in its place (none was
+  installed, or there was no rollback copy to return to, as in the re-install after a core
+  update), the goal is installed again after five minutes, three installs in all; otherwise the
+  node would run nothing until someone wrote `set` again. With an application running, the goal
+  stays failed as above.
 
-`sta` is then `failed` with `err`, and the previous application runs. Between installs `sta`
+`sta` is then `failed` with `err`, and the previous application runs, if there is one. Between installs `sta`
 follows the VM: `active`, `crashed`, `stopped`, or `idle` with nothing to run. `app install` at
 the console installs outside the goal and never latches; a goal it leaves unmet is installed
 again.
@@ -547,8 +670,9 @@ learned data is best effort.
 
 `set = "-<app>@<version>"` enrolls the node, as a negative `fwMainSet` does for an image:
 `bundle_mgr.c` hands the receiver the CRC-32 of `<app>@<version>` (`mfota_rx_set_app_tag`), which
-takes a target-3 campaign carrying that tag and stages the bundle in the slot (the campaign sends
-the `.sfpk` when the gateway signed one, §4.2, as a fetch takes it); nothing is
+takes a target-3 campaign carrying that tag, or a target-5 one carrying it in transit (§4.7),
+and stages the bundle in the slot (the campaign sends the `.sfpk` when the gateway signed one,
+§4.2, as a fetch takes it); nothing is
 installed and nothing is latched. The wire format and the receiver's side are
 [`MulticastUpdate.md`](MulticastUpdate.md). While enrolled, `sta` is `downloading`
 (with `pct`) while the image assembles, `staged` once the slot holds that bundle, `failed` while
@@ -556,6 +680,114 @@ its last image failed (`slot` or `bad_bundle`; the next pass begins it again), a
 running application's. The staged record survives a reboot as an image's does. Applying is the
 ordinary goal: `set = "<app>@<version>"` finds the bundle staged and goes straight to the check
 and the trial, with no download.
+
+### 4.7 In transit
+
+A bundle crosses the mesh compressed: `<app>-<version>.fpz`, its *transit file*, which the node
+expands into the bundle in the slot. Everything after the slot (the CRC, the header check, the
+SHA-256, the install, the trial and the rollback) sees the bundle itself, and the SHA-256 is the
+bundle's, never the transit file's. A bundle of Python bytecode typically crosses at about half
+its size. A gateway that signs bundles (§4.2) compresses the signed form, so the bundle expanded
+is the `.sfpk`, signature and all, and the node checks it exactly as a `.sfpk` fetched whole.
+
+The format is `firmware/core/ota/bundle.h`, "A bundle in transit": a 20-byte header (`FPZ1`, the
+method, 1 for LZMA, its properties byte, the dictionary's size, and the bundle's size and CRC-32)
+and a raw LZMA stream. The gateway writes it
+(`gateway/gateway-server/src/core/firmware/rules/bundle_transit.py`) beside each `.fpk` in its
+TFTP root, at startup and after each upload, from the form it serves: the `.sfpk` beside the
+`.fpk` when it signed the bundle, else the `.fpk`. It writes again one that no longer expands to
+that form (a bundle uploaded again, or signed since), writes none while the `.sfpk` beside a
+`.fpk` is another upload's signed form, and removes it with its `.fpk`. It writes none when it
+would save less than a tenth. The dictionary is the bundle's size, from 4 KB to 64 KB, and the
+literal and position bits are 0, so the decoder's tables are about 6 KB.
+
+The node:
+
+1. Fetches `<app>-<version>.fpz` once the gateway has no delta for it, as target 5 (`FW_IMAGE_APP_Z`). The slot places it at
+   the top of the pages below the application's area, so the bundle can expand from the slot's
+   start beneath it. One that does not fit beside the rollback copy takes the copy's pages, as
+   the bundle sent whole would (never during a trial). Its first block names the bundle's size:
+   a bundle with no room beneath it, or a header this core does not expand, is refused there,
+   before the rest crosses the mesh, and the goal fetches the `.sfpk`, then the `.fpk` (a secure
+   build, never the `.fpk`).
+2. Checks it on AppMain: the CRC of what arrived, then expands it in 512 B steps of output
+   (`firmware/node/bundle_z.c`, over the LZMA SDK's decoder `LzmaDec.c`, which the port
+   supplies), in the check's 20 ms slices; a step whose writes reach a page not yet erased
+   starts a slice. It then reads the bundle back for its CRC-32 against the header's. The
+   decoder's tables and dictionary come from the C heap, never MicroPython's, and are freed
+   when it ends.
+3. Stages the bundle: the staged record names target 3, the bundle's CRC and size, and keeps the
+   transit file's CRC so a campaign that sent it knows the node already holds it. A record with
+   no transit file keeps the 16 bytes older cores write and read, so an older core installed
+   from this one still reads it.
+
+A goal whose `.fpz` the gateway does not have, or whose `.fpz` did not stage (a corrupt stream,
+a CRC that is not the header's, no heap for the dictionary), is fetched as the `.sfpk` at once, in
+the same attempt, and as the `.fpk` when the gateway has no `.sfpk` (a secure build ends the
+attempt there instead), each from then on until the goal changes. On a secure build, a fallback
+reached only because each form before it was missing ends with that attempt (§4.2). A `.sfpk` the gateway has that
+does not stage ends the attempt: the bundle unsigned would not serve either. A transfer that failed is tried again in the form it asked for. Over USB
+(§7) a bundle goes whole.
+
+A bundle expanded or patched that stages but then fails its check (§4.3: a header this core
+cannot read, another application or version, its SHA-256, or its signature on a secure build) is
+fetched as the `.sfpk` at once, in the same attempt: the gateway made that transit file or delta
+from a form this node does not install, such as the `.fpk` before it signed bundles. This only
+moves forward: a `.sfpk` that fails its own check ends the attempt, with its error, and the
+bundle is never then fetched unsigned. So is a bundle a goal finds already staged and that fails
+its check: one a campaign sent, or one rebuilt whose check a reset cut short. One that fails
+before the node has heard a gateway (the first moments after a boot) ends the attempt as a
+transfer that failed, never latched, and is fetched once a gateway is heard. A secure node
+holding no site key refuses every form, so its `NO_SITE_KEY` ends the attempt at once.
+
+Nothing in a transit file or a delta is trusted. The node expands and patches it before any
+signature check, within the bounds of its header (a dictionary of 4 KB to 64 KB, the bundle's
+size, the base's length), into the slot and nowhere else, and installs only what then passes the
+check every bundle passes. `firmware/docs/Security.md` says what this adds to a secure build.
+
+**As a delta.** A node running a bundle fetches the next one first as
+`<app>-<version>.<hash>.fpd`, where `<hash>` is `app.hash` (the start of the hash the bundle
+carries, signed or not): the new bundle as a patch from the one it runs. The application's image already holds that bundle's code, so the patch carries only what
+changed: for an application's point releases, typically a few percent of the bundle, against
+about half for the `.fpz`. The format is `bundle.h`, "A bundle as a delta": a
+transit file of method 2, whose header adds the base (the first 8 bytes of its bundle's hash
+and its length) and whose LZMA stream expands to a sequential patch, records of bytes added to
+the base's, bytes as they are, and a move of the base offset. The gateway writes it
+(`gateway/gateway-server/src/core/firmware/rules/bundle_delta.py`, bsdiff's matching) when it
+sets the goal, from its copy of the node's bundle, and only when it is under half the `.fpz`.
+It keeps a copy of every bundle its library has held, each form (as uploaded and signed), by the
+hash it carries, in its TFTP root's `bases/`, so a version deleted from the library is still a
+base for the nodes that run it; deleting a bundle deletes its deltas. A delta rebuilds the form
+the gateway serves: the `.sfpk` when it signed the bundle.
+
+The base is what the image holds of the bundle: the image's files in the image's order (each
+directory's entries by name), their bytes concatenated, without `bundle.json`, which the
+installer writes. Neither the safe hold nor the data files are in it (they are in LittleFS, which
+the core does not read); a delta carries them.
+
+The node places and checks the `.fpd` as a `.fpz`, as target 5, and patches in the same 512 B
+steps: `bundle_z.c` walks the image's ROMFS records for the base's pieces, read in place, and
+rebuilds the bundle from the slot's start, its CRC-32 checked against the header's and then its
+SHA-256 as for any bundle. A delta whose header names a base other than the bundle `app.hash`
+reports (refused before its expansion erases a page), whose base is not the image (another bundle
+runs, none does, or its length is not the header's), or whose bundle's CRC-32 fails, does not stage, and the goal
+fetches the `.fpz` at once, in the same attempt, then the `.sfpk` and the `.fpk` as above. One the gateway does
+not have (no copy of that base, or not worth sending) costs one request. The base's table (512 B)
+comes from the C heap beside the decoder's, while the patch runs. The patcher and the walk add
+about 1.4 KB to the core.
+A delta fetched, patched, installed and run on a node is a board test, as a bundle in transit is.
+
+A multicast campaign sends the `.fpz` as target 5, with the bundle's tag, only when every node it
+enrolls runs a core that expands it (core 1.7 on) and the `.fpz` was made from the form it would
+otherwise send (the `.sfpk` when the gateway signed the bundle); one older core in the campaign
+means the whole campaign sends the `.sfpk` or the `.fpk` as target 3, since an older core drops a target it does not know
+without a word. A node is sized for the `.fpz` at its first block and for the bundle it expands
+to only once the header arrives: one whose pages below the application's area hold the bundle
+but not the bundle and the `.fpz` together refuses the campaign's first block on every pass,
+where by unicast it would fetch the `.sfpk` or the `.fpk`.
+
+**On a board.** The expansion's 20 ms slices, and a bundle in transit fetched,
+expanded, installed and run on a node, are board tests.
 
 ---
 
@@ -590,7 +822,11 @@ the rule for who may write which pages:
   coprocessor DFU or to the installer unpacking a bundle.
 - **The USB update session holds the slot** (§7) from its start to its end: no other writer
   begins meanwhile.
-- **The staged record** (`NV_KEY_FW_STAGED_IMAGE`: target, version, `image_id`, size) survives a
+- **A bundle in transit** (§4.7) is written at the top of the room below the area, taking the
+  rollback copy's pages only when it does not fit beside them, and expanded from the slot's
+  start; the bundle it expands to must fit beneath it, which its first block shows.
+- **The staged record** (`NV_KEY_FW_STAGED_IMAGE`: target, version, `image_id`, size, and the
+  transit file's CRC for a bundle that arrived in transit) survives a
   reboot, and the slot is checked against it again 5 s after boot. It is cleared once the image it
   names runs (`fw_slot_retire_coproc_if_running()` for the coprocessor).
 
@@ -615,7 +851,7 @@ installs it (§4.6). The unicast download is always the fallback. The receiver
 ## 7. Over USB
 
 `dfu` at the USB console hands the port to a binary session (`wp2_fg25_app/usb_dfu.c`) that fills
-the slot with any of the three targets, then hands it to the same check, commit, DFU or install
+the slot with any of four targets, then hands it to the same check, commit, DFU or install
 as a mesh download would. Any host program that speaks the session below can drive it; the
 images it sends are byte-identical to the ones the gateway serves (`main-v<M>_<m>.gbl`,
 `coproc-v<M>_<m>.gbl`, `<app>-<version>.fpk`).
@@ -632,15 +868,22 @@ would still commit it) and a coprocessor image or a bundle staged.
 **The wire.** `COBS(CBOR(["cmd", [slot, args...]]) + CRC16-CCITT) + 0x00`, answered by `["ret",
 [slot, status, ...]]` with status 0 for success. The five ops are `fg_get`, `fg_init(size,
 version, target)`, `fg_chunk(offset, bytes)`, `fg_verify` and `fg_commit(version)`. `fg_init`'s
-target is `fw_image_target_t` (1 the core image, 2 the coprocessor image, 3 a bundle); absent, it
-is a core image, so a host that sends no target is still understood; a bundle's version is 0.
+target is `fw_image_target_t` (1 the core image, 2 the coprocessor image, 3 a bundle, 4 a data
+file); absent, it is a core image, so a host that sends no target is still understood; a bundle's
+version is 0. A data file (§9, such as another board's image an application sends on) carries
+its name as a fifth argument, `fg_init(size, 0, 4, name)`. It is written under a fetch's rules:
+refused while a firmware or bundle goal is under way or waiting, while a data fetch is asked for or
+running, or while anything is staged or armed, but never by the session's own hold on the slot.
+Its check is the CRC-32 alone; once checked it is READY under that name, so the application reads
+it with `nodescale._fetch` as it reads a fetched file, and `fg_commit` only ends the session. A
+fetch asked for while a session holds the slot fails at once.
 The node does not read `fg_init`'s version from the image: a host takes it from the image's file
 name, as the gateway does, so a host must not rename an image.
 `fg_get` answers the slot, the status, `fwMainCur`, `fwMainSta`, `fwMainArm`, the slot's size and the
 protocol version, then the coprocessor's version, state and error, the staged image, `app.cur`,
 `app.sta`, `app.err`, the last install's outcome and why the slot is busy, so a host follows a
 coprocessor update or a trial through short sessions after the one that started it. The banner
-(`DFUFG READY 2 wp2 chunk=240 idle=30 cap=600 targets=fg25,mg24,app`) is the last text before the
+(`DFUFG READY 2 wp2 chunk=240 idle=30 cap=600 targets=fg25,mg24,app,data`) is the last text before the
 port goes binary, and a frame delimiter follows it, so what of the banner a host has not yet read
 cannot corrupt the first reply.
 
@@ -723,7 +966,10 @@ name:
    own), before the board is touched, then sends it to the bootloader from the slot and lets the
    slot go. A read that finds the slot taken stops the update; the board waits in its
    bootloader, and the application fetches the file again.
-3. An application may still send a file on the node (in `/apps/dev`, say), checked the same way.
+3. A host may write the file into the slot over USB instead (§7, the data target), under the
+   same rules; it is then READY under its name exactly as a fetched file is, and `state()`'s sixth
+   field names it, so an application can take the file the slot already holds without a fetch.
+4. An application may still send a file on the node (in `/apps/dev`, say), checked the same way.
 
 `tools/bundle.py` refuses a `.bin` over 8 KB in an application directory, so a board's image does
 not creep back into a bundle. When the update runs is the application's: a console command, a

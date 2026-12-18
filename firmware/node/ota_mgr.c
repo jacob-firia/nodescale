@@ -5,6 +5,7 @@
 
 #include "ota_mgr.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -89,6 +90,7 @@ static fetch_goal_t s_self_fetch;
 static fetch_goal_t s_fed_fetch;
 static fw_image_target_t s_fetch_target;
 static float s_fetch_version;
+static bool s_fetch_delta;                 // the fetch running is the self target's core delta
 static bool s_fetch_mine;     // the running download is this manager's, not a bundle's
 static bool s_no_gateway_logged;
 
@@ -258,6 +260,13 @@ static void fetch_done(fw_fetch_result_t result)
   fetch_goal_t *g = fetch_goal_of(s_fetch_target);
   s_fetch_mine = false;
   s_last_end_ms = get_system_time_ms();
+  if (s_fetch_delta && result != FW_FETCH_OK && result != FW_FETCH_NET) {
+    // Not on the gateway, refused at its first block, or not rebuilt: the
+    // goal is fetched whole, with the GBL's own attempts.
+    fw_slot_delta_refuse(s_fetch_version);
+    g->attempts = 0;
+    return;
+  }
   if (result == FW_FETCH_OK) {
     // Checked and staged: the slot has reported ARMED (the core's own image
     // held for its commit, the coprocessor's for the DFU the next tick starts).
@@ -297,15 +306,26 @@ static void fetch(node_properties_t *w, fw_image_target_t target, float version,
     return;
   }
   s_no_gateway_logged = false;
+  char name[TFTP_GET_FILENAME_MAX];
+  fw_fetch_filename(name, sizeof name, target, version);
+  // The core's own update comes as a delta from the running core while one
+  // may: <prefix>-v<goal>.v<cur>.gbd (core_delta.h).
+  float cur = *fw_target_props(fw_target_find(target), w).cur;
+  size_t stem = strlen(name);
+  bool delta = target == s_self->target && cur > 0.0f && fw_slot_delta_wanted(version) && stem > 4u &&
+               strcmp(name + stem - 4u, ".gbl") == 0;
+  if (delta) {
+    int tenths = (int)lroundf(cur * 10.0f);
+    (void)snprintf(name + stem - 4u, sizeof name - (stem - 4u), ".v%d_%d.gbd", tenths / 10, tenths % 10);
+  }
   s_fetch_target = target;
   s_fetch_version = version;
-  if (!fw_fetch_start(target, version, &gateway, fetch_done)) {
+  s_fetch_delta = delta;
+  if (!fw_fetch_start_file(delta ? FW_IMAGE_CORE_D : target, name, version, &gateway, fetch_done)) {
     return;
   }
   s_fetch_mine = true;
   g->attempts++;
-  char name[TFTP_GET_FILENAME_MAX];
-  fw_fetch_filename(name, sizeof name, target, version);
   app_log_info("OTA: downloading %s (attempt %lu)\n", name, (unsigned long)g->attempts);
   fw_target_props_t p = fw_target_props(fw_target_find(target), w);
   *p.pct = 0;
@@ -371,6 +391,11 @@ static void tick(void *arg)
     }
     return;
   }
+  // A core rebuilt from its delta installs, or falls back, before any goal
+  // moves.
+  if (fw_slot_committing()) {
+    return;
+  }
   // The USB update session holds the slot: no goal may take it.
   if (fw_slot_held()) {
     return;
@@ -384,6 +409,7 @@ static void tick(void *arg)
 
   drop_stale_goal(&s_self_boot, *self.cur, self.goal);
   drop_stale_goal(&s_fed_boot, *fed.cur, fed.goal);
+  fw_slot_delta_goal_seen(*self.goal, *self.cur);
   fw_slot_retire_coproc_if_running(*fed.cur, *fed.goal);
 
   if (s_last_end_ms != 0 && get_system_time_ms() - s_last_end_ms < HOLDOFF_MS) {
@@ -437,14 +463,18 @@ static void tick(void *arg)
 
 bool ota_mgr_busy(void)
 {
+  return fw_slot_held() || ota_mgr_updating();
+}
+
+bool ota_mgr_updating(void)
+{
   resolve_targets();
   node_properties_t *w = features_get_node();
   fw_target_props_t self = fw_target_props(s_self, w);
   fw_target_props_t fed = fw_target_props(s_fed, w);
   mfota_asm_status_t img;
   mfota_asm_get_status(&img);
-  if (fw_fetch_active() || coproc_dfu_active() || fw_slot_check_pending() || img.in_progress || fw_slot_held() ||
-      s_local_fed > 0.0f) {
+  if (fw_fetch_active() || coproc_dfu_active() || fw_slot_check_pending() || img.in_progress || s_local_fed > 0.0f) {
     return true;
   }
   if (*self.sta == FW_OTA_ARMED || *self.sta == FW_OTA_COMMITTING || *fed.sta == FW_OTA_COMMITTING) {
@@ -466,7 +496,7 @@ static void restore(void *arg)
 static const char *target_name(uint8_t target)
 {
   const fw_target_t *t = fw_target_find((fw_image_target_t)target);
-  return t != NULL ? t->name : target == FW_IMAGE_APP ? "bundle" : "?";
+  return t != NULL ? t->name : target == FW_IMAGE_APP || target == FW_IMAGE_APP_Z ? "bundle" : "?";
 }
 
 static void cmd_mfota(int argc, char *argv[])
