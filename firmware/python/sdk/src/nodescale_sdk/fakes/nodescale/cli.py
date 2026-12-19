@@ -75,8 +75,11 @@ def run(line, /):
             raise ValueError("a NUL in the line")
         if len(raw) >= _LINE_MAX:
             raise ValueError("line too long")
-    whole = raw.split(b"\0", 1)[0].decode(errors="ignore")      # the node's C string
-    line = raw.split(b"\0", 1)[0][: _LINE_MAX - 1].decode(errors="ignore")  # what it splits
+    # The node compares bytes: latin-1 keeps every byte as one character, so a byte that is
+    # not UTF-8 stays in its word, as it does in C.
+    cstring = raw.split(b"\0", 1)[0]                     # the node's C string
+    whole = cstring.decode("latin-1")
+    line = cstring[: _LINE_MAX - 1].decode("latin-1")    # what it splits and runs
     words = _words(line)
     if len(words) > _MAX_ARGS:
         raise ValueError("too many arguments")
@@ -94,4 +97,4 @@ def run(line, /):
     reply = _named(_node.core_commands, name)
     if reply is None:
         raise ValueError("unknown command %s" % name)
-    return reply(line) if callable(reply) else reply
+    return reply(cstring[: _LINE_MAX - 1].decode(errors="replace")) if callable(reply) else reply

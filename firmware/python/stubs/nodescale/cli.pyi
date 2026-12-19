@@ -47,9 +47,10 @@ def run(line: str, /) -> str:
     raises ``OSError`` (``EPERM``), among them OpenThread's CLI
     (``ot <line>``), ``repl``, bare ``dfu``, a data-model write and the
     commands that restart the application or reboot the node. Its words must
-    match the table's exactly, case included (``Version`` is refused), and a
-    line it would run cut short raises ``ValueError``: one holding a NUL, or
-    of 528 bytes or more.
+    match the table's exactly, case included (``Version`` is refused). A line
+    it would run cut short raises ``ValueError``: one holding a NUL, or of 528
+    bytes or more; so, as in either build, do an unknown command, a Python
+    command, ``py <statement>`` and a line of more than 16 words.
 
     A dev build runs every C command. On Thread, ``run("ot <line>")`` reaches
     OpenThread's CLI, and its answer follows on its own line. Commands meant

@@ -1561,9 +1561,9 @@ read-only status such as `nb`, `version`, `sys` or `dm <set> <prop>`, its words 
 case included. Any other line of a core command raises `OSError` (`EPERM`): OpenThread's CLI
 (`ot <line>`), `repl`, bare `dfu`, a data-model write, and the commands that restart the
 application or reboot the node. A line it would run cut short (one holding a NUL, or of 528 bytes
-or more) raises `ValueError`, as in either build do an unknown command, a Python command and a
-line of more than 16 words. So an application meant for secure nodes uses only mesh-read lines,
-and `Node(secure=True)` in the SDK's tests holds it to them.
+or more) raises `ValueError`, as in either build do an unknown command, a Python command,
+`py <statement>` and a line of more than 16 words. So an application meant for secure nodes uses
+only mesh-read lines, and `Node(secure=True)` in the SDK's tests holds it to them.
 
 A dev build runs every C command. On Thread, `cli.run("ot <line>")` reaches the OpenThread CLI.
 `repl` and `dfu` refuse, and their refusal is the text returned; a command that restarts the

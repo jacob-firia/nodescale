@@ -197,17 +197,19 @@ def test_cli_commands(app):
 
 
 def _cli_run_probe(app, **kwargs):
-    """A node whose `probe <line>` command answers what cli.run(<line>) gave, or raised."""
+    """A node whose `probe <line>` command answers what cli.run(<line>) gave, or raised, and
+    `probeb <line>` the same for the line as bytes, each character one byte."""
     node = app("""
         from nodescale import cli, sys
-        def probe(line):
+        def answer(line):
             try:
-                return "ok " + cli.run(line.split(" ", 1)[1])
+                return "ok " + cli.run(line)
             except OSError as e:
                 return "OSError %d" % e.args[0]
             except ValueError as e:
                 return "ValueError " + str(e)
-        cli.register("probe", probe)
+        cli.register("probe", lambda line: answer(line.split(" ", 1)[1]))
+        cli.register("probeb", lambda line: answer(line.split(" ", 1)[1].encode("latin-1")))
         cli.register("env", lambda line: "the application's env")   # a table name this node lacks
         def taken(name):
             try:
@@ -276,6 +278,11 @@ def test_cli_run_on_a_secure_node_runs_only_what_the_mesh_may(app):
     assert node.cli("probe version" + " " * 521) == "ValueError line too long"   # 528 bytes
     assert node.cli("probe " + "\u00e9" * 264) == "ValueError line too long"     # 264 characters
     assert node.cli("probe version\0dfu") == "ValueError a NUL in the line"
+    # Bytes that are not UTF-8 stay in their words, as the node compares bytes.
+    assert node.cli("probeb dfu status") == "ok idle"
+    assert node.cli("probeb dfu status\xff") == eperm
+    assert node.cli("probeb vers\xffion") == "ValueError unknown command vers\xffion"
+    assert node.cli("probeb \xffdfu status") == "ValueError unknown command \xffdfu"
 
 
 def test_net_state_and_its_callback(app):
