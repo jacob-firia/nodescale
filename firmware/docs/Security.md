@@ -110,7 +110,8 @@ parts' secure hardware is the Secure Engine. The image targets are `main` for th
   status) and refuses everything else with one reply. Every registered command has a class, so a
   new one cannot slip through unclassed; the site key, the network's credentials, renames,
   reboots and code all stay USB-only. An application's `nodescale.cli.run()` runs the same
-  mesh-read lines and no others. USB is never filtered.
+  mesh-read lines and no others, and refuses whole a line it would run cut short (a NUL, or
+  528 bytes or more). USB is never filtered.
 - **Does not cover:** data-model writes. They ride the `get` and `fget` requests' desired
   properties, not `cmd`, and are gated only by the mesh credential (9). Commands an application
   registers at run time are refused over the mesh, not classed.

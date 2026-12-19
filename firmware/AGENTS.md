@@ -207,3 +207,8 @@ every line. An application's `nodescale.cli.run()` is held to the same lines. Th
 - Commands an application registers at run time are refused over the mesh on a secure build.
 - `core/tests/test_cli_vm.c` holds `nodescale.cli.run()` to the mesh's answer for every line of
   the table, in both builds.
+- The SDK's fake `nodescale.cli.run()` on a `Node(secure=True)` refuses the same lines, from a
+  copy of the table's command names and mesh-read lines in
+  `python/sdk/src/nodescale_sdk/_abi.py`: a change to the table regenerates it too
+  (`python3 firmware/python/tools/gen_sdk_abi.py`), and `python/tests/test_sdk_abi.py` fails on
+  a stale copy.
