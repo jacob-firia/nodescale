@@ -1,1 +1,1 @@
-A core on trial that commits another core keeps its own trial when it boots again before the new core runs: after a reset in the commit's reboot delay, or an install the bootloader refuses. It is still replaced if it never confirms, where before it ran on with no trial.
+A core on trial that commits another core keeps its own trial when it boots again before the new core runs: after a reset in the commit's reboot delay, or an install the bootloader refuses. It is still replaced if it never confirms.

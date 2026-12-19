@@ -354,6 +354,10 @@ static int run(const scenario_t *sc, int r0, int r1)
     }
   }
   end_t e = end_of(&n);
+  // A third-core scenario tests the third core only if the commit of it happened.
+  if (sc->third && !n.third_committed) {
+    FAIL("the new core never committed the third");
+  }
   if ((sc->ends & e) == 0) {
     FAIL("ended %s (running v%.1f, record %s)", end_name(e), (double)n.running,
          n.nv_present ? fw_trial_state_name((fw_trial_state_t)n.nv.state) : "none");

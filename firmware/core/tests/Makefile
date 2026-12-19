@@ -331,7 +331,9 @@ $(BUILD)/test_fw_trial: test_fw_trial.c ../ota/fw_trial.c ../ota/fw_trial.h ../o
 
 # The trial port's stand-in on a kit that applies no core defines all of fw_trial_port.h.
 $(BUILD)/test_no_trial: test_no_trial.c ../../../ports/dk_mg24/dk_mg24_app/no_trial.c ../../node/fw_trial_port.h | $(BUILD)
-	@for f in $$(sed -n 's/^[a-z_]* \(fw_trial_port_[a-z_]*\)(.*/\1/p' ../../node/fw_trial_port.h); do \
+	@names=$$(grep -o 'fw_trial_port_[A-Za-z0-9_]*' ../../node/fw_trial_port.h | sort -u); \
+	[ -n "$$names" ] || { echo "fw_trial_port.h names no fw_trial_port_ function"; exit 1; }; \
+	for f in $$names; do \
 	  grep -q "$$f(" test_no_trial.c || { echo "test_no_trial.c does not call $$f"; exit 1; }; \
 	done
 	$(CC) $(CFLAGS) $(SAN) -iquote ../../node -o $@ test_no_trial.c ../../../ports/dk_mg24/dk_mg24_app/no_trial.c
