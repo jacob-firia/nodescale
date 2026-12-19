@@ -121,12 +121,17 @@ void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running)
   }
 }
 
-fw_trial_do_t fw_trial_boot_next(const fw_trial_t *t)
+void fw_trial_boot_steps(fw_trial_t *t, fw_trial_step_fn drop_staged, fw_trial_step_fn save, void *ctx)
 {
   if (t->drop_staged) {
-    return FW_TRIAL_DO_DROP_STAGED;  // before the save: see fw_trial.h
+    if (!drop_staged(ctx)) {
+      return;  // still staged: no save until it is gone (fw_trial_next())
+    }
+    fw_trial_dropped(t);
   }
-  return t->dirty ? FW_TRIAL_DO_SAVE : FW_TRIAL_DO_NOTHING;
+  if (t->dirty) {
+    (void)save(ctx);  // not written: the tick saves it
+  }
 }
 
 void fw_trial_dropped(fw_trial_t *t)
@@ -177,6 +182,9 @@ void fw_trial_confirm(fw_trial_t *t)
 
 fw_trial_do_t fw_trial_next(fw_trial_t *t, uint32_t now_ms, bool can_fetch, bool prev_armed)
 {
+  if (t->drop_staged) {
+    return FW_TRIAL_DO_DROP_STAGED;  // the boot's drop failed: before any save (fw_trial_boot_steps())
+  }
   if (t->dirty) {
     return FW_TRIAL_DO_SAVE;
   }

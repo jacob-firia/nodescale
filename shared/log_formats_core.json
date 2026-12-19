@@ -154,6 +154,7 @@
   "ERROR: the self-recovery tick did not start\n",
   "ERROR: the slot check's next slice could not be scheduled\n",
   "ERROR: the slot check's timer is unavailable\n",
+  "ERROR: the staged commit of a trial taken back did not drop\n",
   "ERROR: the staged record did not write (0x%08lX)\n",
   "ERROR: the transmit power tick did not start\n",
   "ERROR: watchdog NOT armed\n",

@@ -27,7 +27,7 @@
  *
  * Pure: no NVM, no clock, no network. The port keeps the record in NVM, reads
  * the uptime, fetches and installs, each when fw_trial_next() asks (at boot,
- * fw_trial_boot_next()), and says so; a reset may land between any two of
+ * fw_trial_boot_steps()), and says so; a reset may land between any two of
  * those, which the host test injects at every step (core/tests/test_fw_trial.c).
  */
 
@@ -76,7 +76,8 @@ typedef enum {
   FW_TRIAL_DO_SAVE,     /* write the record (erase it in state NONE), then fw_trial_saved() */
   FW_TRIAL_DO_FETCH,    /* fetch prev_version into the slot, then fw_trial_fetched() */
   FW_TRIAL_DO_INSTALL,  /* install the previous core now held in the slot: commit, reboot */
-  FW_TRIAL_DO_DROP_STAGED,  /* at boot only: delete the slot's staged record, then fw_trial_dropped() */
+  FW_TRIAL_DO_DROP_STAGED,  /* a take-back's drop that failed at boot: delete the slot's staged
+                               record, then fw_trial_dropped() once it is gone */
 } fw_trial_do_t;
 
 typedef struct {
@@ -94,19 +95,25 @@ typedef struct {
 /**
  * At boot, before anything that could fail: @p saved is the record NVM holds,
  * or NULL; @p running the core's own version. Counts the boot of a core on
- * trial, and starts the revert once it has had its boots. The port then does
- * fw_trial_boot_next()'s steps.
+ * trial, and starts the revert once it has had its boots. The port then runs
+ * fw_trial_boot_steps().
  */
 void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running);
 
+/** A step the port does for the trial: true once done, false to stop (it failed). */
+typedef bool (*fw_trial_step_fn)(void *ctx);
+
 /**
- * The boot's next step, before the boot's restore can arm a staged image:
- * FW_TRIAL_DO_DROP_STAGED, then FW_TRIAL_DO_SAVE, then FW_TRIAL_DO_NOTHING.
- * The drop comes first: a reset after the save would leave a record that no
- * longer takes the trial back, with the cut-short commit's image still staged.
- * A reset after the drop takes the trial back again and finds nothing staged.
+ * The boot's steps, in their one order, before the boot's restore can arm a
+ * staged image: @p drop_staged deletes the slot's staged record of the commit
+ * a take-back cut short, then @p save writes the record and calls
+ * fw_trial_saved(). Were the save first, a reset after it would leave a record
+ * that no longer takes the trial back, with that image still staged. A reset
+ * after the drop takes the trial back again and finds nothing staged. A drop
+ * that fails stops the steps: the record is not saved, and fw_trial_next() asks
+ * for the drop again before anything else.
  */
-fw_trial_do_t fw_trial_boot_next(const fw_trial_t *t);
+void fw_trial_boot_steps(fw_trial_t *t, fw_trial_step_fn drop_staged, fw_trial_step_fn save, void *ctx);
 
 /** The staged record asked for by FW_TRIAL_DO_DROP_STAGED is deleted. */
 void fw_trial_dropped(fw_trial_t *t);
