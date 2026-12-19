@@ -8,7 +8,8 @@
 # with none, it passes quietly; FLASH_MARGIN_MIN other than decimal digits
 # fails. With --require-margin, a project with no margin, or a FLASH_MARGIN_MIN
 # below its own (0 included), fails before the build, and so does a build whose
-# check never held the margin: main runs here with the build stood in.
+# check never held the margin: main runs here with the build stood in. Its
+# errors then name no way past the check.
 set -uo pipefail
 unset FLASH_MARGIN_MIN   # the caller's would change every case
 here=$(cd "$(dirname "$0")" && pwd)
@@ -92,6 +93,14 @@ check "--require-margin: FLASH_MARGIN_MIN=0 fails" \
   'FLASH_MARGIN_MIN=0 fails "FLASH_MARGIN_MIN=0 is below the project.s margin of 2048" --require-margin "measure wp2_fg25_app"'
 check "--require-margin: FLASH_MARGIN_MIN=1 fails" \
   'FLASH_MARGIN_MIN=1 fails "FLASH_MARGIN_MIN=1 is below" --require-margin "measure wp2_fg25_app"'
+check "without it, a failed check names FLASH_MARGIN_MIN=0 as the way past" \
+  'FLASH_MARGIN_MIN=8193 fails "FLASH_MARGIN_MIN=0 to build anyway" - "measure wp2_fg25_app"'
+check "without it, an image it cannot measure names FLASH_MARGIN_MIN=0 as the way past" \
+  'fails "not measured: .*FLASH_MARGIN_MIN=0 to build anyway" - "measure wp2_fg25_app \$tmp/none.map"'
+check "--require-margin: under the margin, the error names no way past" \
+  '! out=$(FLASH_MARGIN_MIN=8193 run --require-margin "measure wp2_fg25_app" 2>&1) && grep -q "under 8193 bytes" <<<"$out" && ! grep -q "to build anyway" <<<"$out"'
+check "--require-margin: an image it cannot measure names no way past" \
+  '! out=$(run --require-margin "measure wp2_fg25_app \$tmp/none.map" 2>&1) && grep -q "not measured" <<<"$out" && ! grep -q "to build anyway" <<<"$out"'
 check "--require-margin: a project with no margin fails" \
   'fails "holds no flash margin" --require-margin "measure dk_fg25_app"'
 check "--require-margin: a build that never ran the check fails" \

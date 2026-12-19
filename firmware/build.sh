@@ -636,13 +636,16 @@ check_flash_margin() {
             *) unmeasured="awk could not read objdump's section list" ;;
         esac
     fi
+    # The way past the check, except under --require-margin, which refuses it.
+    local anyway="; FLASH_MARGIN_MIN=0 to build anyway"
+    [[ "$require_margin" == "true" ]] && anyway=""
     if [[ -n "$unmeasured" ]]; then
         (( min > 0 )) || return 0
-        err "$name: flash margin not measured: $unmeasured (firmware/AGENTS.md, \"Flash margin\"); FLASH_MARGIN_MIN=0 to build anyway"
+        err "$name: flash margin not measured: $unmeasured (firmware/AGENTS.md, \"Flash margin\")$anyway"
         return 1
     fi
     if (( status != 0 )); then
-        err "$name: under ${min} bytes of flash left (firmware/AGENTS.md, \"Flash margin\"); FLASH_MARGIN_MIN=0 to build anyway"
+        err "$name: under ${min} bytes of flash left (firmware/AGENTS.md, \"Flash margin\")$anyway"
         return 1
     fi
     (( min > 0 )) && margin_held=true
