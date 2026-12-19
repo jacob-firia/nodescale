@@ -106,14 +106,31 @@ _sdk_fetch() {
     [[ -z "${_SDK_FETCHED:-}" ]] || return 0
     command -v "$SDK_FETCH_SLT" >/dev/null 2>&1 || _sdk_get_slt || return 1
     echo "sdk_fetch: installing what pkg.slt pins (slt install in $SDK_FETCH_DIR)" >&2
-    local log rc
+    local log rc lock="$SDK_FETCH_DIR/pkg.lock" before=""
+    [[ ! -f "$lock" ]] || { before=$(cat "$lock"; printf x); before=${before%x}; }
     log=$(cd "$SDK_FETCH_DIR" && "$SDK_FETCH_SLT" install --non-interactive </dev/null 2>&1); rc=$?
+    _sdk_keep_lock "$lock" "$before"
     if [[ $rc -ne 0 ]]; then
         sdk_fetch_err "slt install failed (exit $rc):"
         printf '%s\n' "$log" | tail -20 >&2
         return 1
     fi
     _SDK_FETCHED=1
+}
+
+# _sdk_keep_lock <pkg.lock> <its text before the install>: slt rewrites pkg.lock
+# as it installs, at times with only its lines in another order. That rewrite is
+# undone, so a build leaves the tree as it was: an image built from a tree with
+# changes names itself -dirty (build_id.cmake, MicroPython's os.uname()), and
+# its size, which the flash margin is held to, would vary with slt's order. A
+# rewrite that changes any line is kept.
+_sdk_keep_lock() {
+    local lock="$1" before="$2" after
+    [[ -n "$before" && -f "$lock" ]] || return 0
+    after=$(cat "$lock"; printf x); after=${after%x}
+    [[ "$after" != "$before" ]] || return 0
+    [[ "$(LC_ALL=C sort <<<"$after")" == "$(LC_ALL=C sort <<<"$before")" ]] || return 0
+    printf '%s' "$before" > "$lock"
 }
 
 # The root holds simplicity_sdk.slcs. Not platform/: the SDK slt installs splits

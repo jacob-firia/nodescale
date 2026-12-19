@@ -37,7 +37,8 @@ ninja = "1.12.1"
 slt-cli = "1.2.0-94"
 EOF
 # The stand-in: `where` answers once $tmp/installed exists; `install` creates it
-# unless $tmp/refuse names what it asks for. Every call goes to $tmp/calls.
+# unless $tmp/refuse names what it asks for, first running $tmp/relock (in the
+# folder it installs in) when there is one. Every call goes to $tmp/calls.
 cat > "$tmp/slt" <<EOF
 #!/bin/sh
 echo "\$*" >> "$tmp/calls"
@@ -54,6 +55,7 @@ case "\$1" in
   install)
     if [ -t 0 ]; then echo "stdin is a terminal" >> "$tmp/calls"; fi
     if [ -f "$tmp/refuse" ]; then cat "$tmp/refuse"; exit 3; fi
+    if [ -f "$tmp/relock" ]; then sh "$tmp/relock"; fi
     touch "$tmp/installed"; echo "installed in \$PWD" ;;
 esac
 EOF
@@ -61,7 +63,7 @@ chmod +x "$tmp/slt"
 
 fresh() {   # a new shell's view: nothing set, nothing fetched
     unset SIMPLICITY_SDK_DIR SLC_CLI _SDK_FETCHED _SDK_FROM_FETCH _SDK_TRUSTED
-    rm -f "$tmp/calls" "$tmp/installed" "$tmp/refuse" "$tmp/distrust"; : > "$tmp/calls"
+    rm -f "$tmp/calls" "$tmp/installed" "$tmp/refuse" "$tmp/distrust" "$tmp/relock" "$fw/pkg.lock"; : > "$tmp/calls"
     SDK_FETCH_DIR=$fw SDK_FETCH_SLT=$tmp/slt
     # shellcheck source=sdk_fetch.sh
     . "$here/sdk_fetch.sh"
@@ -92,6 +94,22 @@ check "a missing SDK is fetched" 'sdk_resolve 2>/dev/null && [ "$SIMPLICITY_SDK_
 check "non-interactively" 'grep -q "^install --non-interactive$" "$tmp/calls"'
 check "with no terminal on its input" '! grep -q "stdin is a terminal" "$tmp/calls"'
 check "and then slc-cli needs no second install" 'slc_resolve && [ "$SLC_CLI" = "$tmp/slc/slc" ] && [ "$(grep -c "^install" "$tmp/calls")" -eq 1 ]'
+
+# slt rewrites pkg.lock as it installs. Lines only reordered are put back as
+# they were, so the build leaves the tree unchanged; any other rewrite is kept.
+lock_text='version = "0"\n\n[dependency]\n  cmake = [{version = "3.30.2"}]\n  ninja = [{version = "1.12.1"}]\n  slc-cli = [{version = "6.0.25"}]\n'
+fresh; printf "$lock_text" > "$fw/pkg.lock"; cp "$fw/pkg.lock" "$tmp/lock.before"
+printf '{ head -3 pkg.lock; tail -n +4 pkg.lock | sort -r; } > pkg.lock.new && mv pkg.lock.new pkg.lock\n' > "$tmp/relock"
+sdk_resolve 2>/dev/null
+check "an install that only reorders pkg.lock leaves it as it was" 'cmp -s "$fw/pkg.lock" "$tmp/lock.before"'
+fresh; printf "$lock_text" > "$fw/pkg.lock"
+printf 'sed "s/1.12.1/1.12.2/" pkg.lock > pkg.lock.new && mv pkg.lock.new pkg.lock\n' > "$tmp/relock"
+sdk_resolve 2>/dev/null
+check "an install that changes a line of pkg.lock keeps its change" 'grep -q "1.12.2" "$fw/pkg.lock"'
+fresh
+printf 'printf "version = \\"0\\"\\n" > pkg.lock\n' > "$tmp/relock"
+sdk_resolve 2>/dev/null
+check "an install that writes a pkg.lock where there was none keeps it" '[ "$(cat "$fw/pkg.lock")" = "version = \"0\"" ]'
 
 # slc refuses an SDK it has not been told to trust. The SDK this run fetched
 # itself, at the pinned version, is trusted once; one someone supplied never is.

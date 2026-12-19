@@ -553,12 +553,22 @@ flash_margin_min() {
     esac
 }
 
+# --require-margin (CI's debug build): the build fails unless the check measured
+# the image and held a margin above 0, so a margin of 0 (FLASH_MARGIN_MIN=0, or a
+# project with none) or a build that never reached the check cannot pass.
+require_margin=false
+margin_held=false
+
 # With a margin to hold, a figure that cannot be measured fails the build, so a
 # toolchain or linker script change cannot turn the check off unnoticed.
 check_flash_margin() {
     local name="$1" out_file="$2" map_file="$3"
     local objdump="${ARM_GCC_DIR:-}/bin/arm-none-eabi-objdump"
     local min="${FLASH_MARGIN_MIN:-$(flash_margin_min "$name")}"
+    if [[ "$require_margin" == "true" ]] && ! (( min > 0 )); then
+        err "$name: --require-margin, but no flash margin to hold (FLASH_MARGIN_MIN=${FLASH_MARGIN_MIN-unset}; firmware/AGENTS.md, \"Flash margin\")"
+        return 1
+    fi
     local unmeasured="" region="" headers="" origin="" length=""
     if [[ ! -x "$objdump" ]]; then
         unmeasured="no objdump at $objdump"
@@ -607,6 +617,15 @@ check_flash_margin() {
         err "$name: under ${min} bytes of flash left (firmware/AGENTS.md, \"Flash margin\"); FLASH_MARGIN_MIN=0 to build anyway"
         return 1
     fi
+    (( min > 0 )) && margin_held=true
+    return 0
+}
+
+# With --require-margin, a build whose margin check never held a margin fails.
+margin_required_held() {
+    [[ "$require_margin" != "true" || "$margin_held" == "true" ]] && return 0
+    err "$1: --require-margin, but the flash margin was never measured and held"
+    return 1
 }
 
 # ── GBL generation (release builds of the main SoC and coprocessor applications)
@@ -815,6 +834,7 @@ main() {
             --flash) do_flash=true ;;
             --compile-commands) do_compile_commands=true ;;
             --release) build_preset="release" ;;
+            --require-margin) require_margin=true ;;
             --variant)
                 ((++i))
                 if [[ $i -ge ${#args[@]} ]]; then
@@ -833,6 +853,8 @@ main() {
                 echo "  --clean            Remove build directory before building"
                 echo "  --flash            Flash after building (requires Commander + J-Link)"
                 echo "  --release          Build with -Os, LTO, no debug symbols (default: debug)"
+                echo "  --require-margin   Fail unless the project's flash margin was measured and"
+                echo "                     held (one project, with a margin above 0)"
                 echo "  --variant <name>   Build a non-default variant (e.g. batdrain). Debug only,"
                 echo "                     uses configure preset 'project-<name>' and build preset"
                 echo "                     'debug-<name>'. Output goes to build-<name>/debug/."
@@ -866,6 +888,11 @@ main() {
 
     if [[ "$do_compile_commands" == "true" && "$target" != "all" ]]; then
         err "--compile-commands can only be used with 'all'"
+        exit 1
+    fi
+
+    if [[ "$require_margin" == "true" && "$target" == "all" ]]; then
+        err "--require-margin takes one project, not 'all'"
         exit 1
     fi
 
@@ -912,13 +939,15 @@ main() {
             fi
         done
     else
-        if build_project "$target" "$do_clean" "$build_preset" "$do_compile_commands" "$variant"; then
+        if ! build_project "$target" "$do_clean" "$build_preset" "$do_compile_commands" "$variant"; then
+            ((++failed))
+        elif ! margin_required_held "$target"; then
+            ((++failed))
+        else
             ((++built))
             if [[ "$do_flash" == "true" ]]; then
                 flash_project "$target" "$build_preset" "$variant"
             fi
-        else
-            ((++failed))
         fi
     fi
 
@@ -941,4 +970,7 @@ main() {
     fi
 }
 
-main "$@"
+# Sourced (tools/flash_margin.test.sh), it only defines its functions.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi
