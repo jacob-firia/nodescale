@@ -72,7 +72,7 @@ void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running)
         // flashed by other means in that moment takes this trial over.
         t->rec.new_version = running;
         t->rec.boots = t->rec.from_boots;
-        t->took_back = true;
+        t->drop_staged = true;
       } else if (!on_new) {
         clear(t);  // the new core never ran (its install failed), or another was flashed over it
         return;
@@ -119,6 +119,19 @@ void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running)
       clear(t);
       return;
   }
+}
+
+fw_trial_do_t fw_trial_boot_next(const fw_trial_t *t)
+{
+  if (t->drop_staged) {
+    return FW_TRIAL_DO_DROP_STAGED;  // before the save: see fw_trial.h
+  }
+  return t->dirty ? FW_TRIAL_DO_SAVE : FW_TRIAL_DO_NOTHING;
+}
+
+void fw_trial_dropped(fw_trial_t *t)
+{
+  t->drop_staged = false;
 }
 
 void fw_trial_commit(fw_trial_t *t, float version, float running)

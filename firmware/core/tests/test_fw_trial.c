@@ -18,9 +18,10 @@
 // trial or putting the previous core back, and an operator may arm a good core
 // over USB on a node awaiting the previous one, leaving it for the gateway to
 // commit. The port's loop is the firmware's (firmware/node/fw_trial_port.c): at
-// boot, drop the staged image of a commit the core took its trial back from;
-// each second, confirm if the core can, then do what fw_trial_next() asks. As
-// in the port, whichever core runs confirms
+// boot, the steps fw_trial_boot_next() orders (drop the staged image of a
+// commit the core took its trial back from, then save), a step each, which
+// host/trial_port_order.py holds the port to; each second, confirm if the core
+// can, then do what fw_trial_next() asks. As in the port, whichever core runs confirms
 // once it is registered, the old core included, and a commit's reboot waits a
 // moment (fw_slot.c's COMMIT_DELAY_MS) in which the outgoing core's whole tick
 // still runs, at that core's own uptime: the old core commits long after its
@@ -138,6 +139,7 @@ typedef struct {
   bool installed_old;
   bool third_committed;    // the new core's commit of the third recorded its trial (the gateway sends it till then)
   uint32_t usb_armed_ms;   // node time the USB core was armed (0: not yet); the gateway commits it later
+  float confirmed;         // the core running when a confirm last cleared a record (0: none)
   int steps;
   int reset_after[2];      // inject a reset after these steps (-1: none)
   int injected;
@@ -149,6 +151,9 @@ static void see_state(const node_t *n)
 {
   g_states_seen |= 1u << n->t.rec.state;
 }
+
+static bool step(node_t *n, const scenario_t *sc);
+static void save(node_t *n);
 
 static void boot(node_t *n, const scenario_t *sc)
 {
@@ -170,14 +175,30 @@ static void boot(node_t *n, const scenario_t *sc)
   n->usb_held = false;  // a session a reset cuts short wrote nothing that stays staged
   fw_trial_boot(&n->t, n->nv_present ? &n->nv : NULL, n->running);
   see_state(n);
-  if (n->t.took_back) {
-    // The port drops the cut-short commit's image before the restore, an
-    // operator's core committed over USB included: once the node awaits again,
-    // the operator writes it again.
-    if (n->slot_staged == FIX) {
-      n->usb_armed_ms = 0;
+  // The port's boot steps (fw_trial_port.c's boot_steps()), in the policy's
+  // order, a reset possible after each; the restore comes after them.
+  for (;;) {
+    fw_trial_do_t act = fw_trial_boot_next(&n->t);
+    g_actions_seen |= 1u << act;
+    if (act == FW_TRIAL_DO_NOTHING) {
+      break;
     }
-    n->slot_staged = 0.0f;
+    if (act == FW_TRIAL_DO_DROP_STAGED) {
+      // An operator's core committed over USB is dropped too: once the node
+      // awaits again, the operator writes it again.
+      if (n->slot_staged == FIX) {
+        n->usb_armed_ms = 0;
+      }
+      n->slot_staged = 0.0f;
+      fw_trial_dropped(&n->t);
+    } else if (act == FW_TRIAL_DO_SAVE) {
+      save(n);
+    } else {
+      FAIL("a boot step asked for action %d", (int)act);
+    }
+    if (step(n, sc)) {
+      return;  // a reset after the step: the node has booted again
+    }
   }
   n->slot_checking = n->slot_staged > 0.0f;
 }
@@ -231,8 +252,12 @@ static bool registered(const node_t *n, const scenario_t *sc)
 static void confirm_if_registered(node_t *n, const scenario_t *sc)
 {
   if (registered(n, sc)) {
+    bool had = n->t.rec.state != FW_TRIAL_NONE;
     fw_trial_confirm(&n->t);
     see_state(n);
+    if (had && n->t.rec.state == FW_TRIAL_NONE) {
+      n->confirmed = n->running;
+    }
   }
 }
 
@@ -391,13 +416,17 @@ static bool tick(node_t *n, const scenario_t *sc)
       n->installed_old = true;
       (void)commit(n, sc, n->t.rec.prev_version);
       return true;
+    case FW_TRIAL_DO_DROP_STAGED:
+      FAIL("the tick asked for a boot step");
   }
   FAIL("unknown action %d", (int)act);
 }
 
+// A core running with no record ended its trial only if a confirm cleared it:
+// one whose record was dropped runs with no trial at all.
 static end_t end_of(const node_t *n)
 {
-  if (n->running == NEW && !n->nv_present) {
+  if (n->running == NEW && !n->nv_present && n->confirmed == NEW) {
     return END_CONFIRMED;
   }
   if (n->running == OLD && n->nv_present && n->nv.state == FW_TRIAL_REVERTED) {
@@ -411,7 +440,7 @@ static end_t end_of(const node_t *n)
   if (n->running == OLD && !n->nv_present) {
     return END_UNCHANGED;
   }
-  if (n->running == FIX && !n->nv_present) {
+  if (n->running == FIX && !n->nv_present && n->confirmed == FIX) {
     return END_RESCUED;
   }
   return 0;
@@ -579,7 +608,7 @@ static void test_reset_before_install(void)
   fw_trial_record_t first = {FW_TRIAL_MAGIC, FW_TRIAL_ON_TRIAL, 0, 0, 0, NEW, OLD};
   fw_trial_boot(&t, &first, NEW);   // NEW on trial, its first boot
   fw_trial_saved(&t);
-  fw_trial_commit(&t, 1.3f, NEW);
+  fw_trial_commit(&t, THIRD, NEW);
   fw_trial_saved(&t);
   saved = t.rec;
   fw_trial_boot(&t, &saved, NEW);
@@ -587,8 +616,19 @@ static void test_reset_before_install(void)
       t.rec.boots != 2 || !t.dirty) {
     FAIL("a core on trial lost its own trial to a reset before the third core's install");
   }
+  // The boot drops the third core's staged image before it saves the record.
+  if (fw_trial_boot_next(&t) != FW_TRIAL_DO_DROP_STAGED) {
+    FAIL("a take-back's first boot step is not the drop");
+  }
+  fw_trial_dropped(&t);
+  if (fw_trial_boot_next(&t) != FW_TRIAL_DO_SAVE) {
+    FAIL("a take-back's boot step after the drop is not the save");
+  }
   // Its own trial runs on: past its window it reverts to the last confirmed core.
   fw_trial_saved(&t);
+  if (fw_trial_boot_next(&t) != FW_TRIAL_DO_NOTHING) {
+    FAIL("a take-back's boot has a step after the save");
+  }
   if (fw_trial_next(&t, FW_TRIAL_WINDOW_MS, true, false) != FW_TRIAL_DO_SAVE || t.rec.state != FW_TRIAL_REVERTING ||
       t.rec.prev_version != OLD) {
     FAIL("a core on trial that took its trial back did not revert past its window");
@@ -597,7 +637,7 @@ static void test_reset_before_install(void)
   fw_trial_record_t last = {FW_TRIAL_MAGIC, FW_TRIAL_ON_TRIAL, FW_TRIAL_MAX_BOOTS - 1, 0, 0, NEW, OLD};
   fw_trial_boot(&t, &last, NEW);
   fw_trial_saved(&t);
-  fw_trial_commit(&t, 1.3f, NEW);
+  fw_trial_commit(&t, THIRD, NEW);
   fw_trial_saved(&t);
   saved = t.rec;
   fw_trial_boot(&t, &saved, NEW);
@@ -610,11 +650,12 @@ static void test_reset_before_install(void)
   fw_trial_record_t on = {FW_TRIAL_MAGIC, FW_TRIAL_ON_TRIAL, 2, 0, 0, NEW, OLD};
   fw_trial_boot(&t, &on, NEW);
   fw_trial_saved(&t);
-  fw_trial_commit(&t, 1.3f, NEW);
+  fw_trial_commit(&t, THIRD, NEW);
   fw_trial_saved(&t);
   saved = t.rec;
-  fw_trial_boot(&t, &saved, 1.3f);
-  if (t.rec.state != FW_TRIAL_ON_TRIAL || t.rec.new_version != 1.3f || t.rec.boots != 1) {
+  fw_trial_boot(&t, &saved, THIRD);
+  if (t.rec.state != FW_TRIAL_ON_TRIAL || t.rec.new_version != THIRD || t.rec.boots != 1 ||
+      fw_trial_boot_next(&t) != FW_TRIAL_DO_SAVE) {
     FAIL("the third core did not boot on its own trial");
   }
   fw_trial_saved(&t);
@@ -700,7 +741,7 @@ static void test_commit_while_reverting(void)
     }
     fw_trial_boot(&t, &saved, NEW);
     if (t.rec.state != FW_TRIAL_REVERTING || t.rec.new_version != NEW || t.rec.prev_version != OLD ||
-        !t.took_back) {
+        fw_trial_boot_next(&t) != FW_TRIAL_DO_DROP_STAGED) {
       FAIL("a %s core booting again before its third ran did not take its trial back and revert",
            fw_trial_state_name((fw_trial_state_t)states[i]));
     }
@@ -748,7 +789,7 @@ int main(void)
       FAIL("no run reached state %s", fw_trial_state_name((fw_trial_state_t)st));
     }
   }
-  for (unsigned a = FW_TRIAL_DO_NOTHING; a <= FW_TRIAL_DO_INSTALL; a++) {
+  for (unsigned a = FW_TRIAL_DO_NOTHING; a <= FW_TRIAL_DO_DROP_STAGED; a++) {
     if ((g_actions_seen & (1u << a)) == 0) {
       snprintf(g_run, sizeof g_run, "coverage");
       FAIL("no run asked for action %u", a);

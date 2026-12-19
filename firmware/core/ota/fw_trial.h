@@ -26,9 +26,9 @@
  * cable.
  *
  * Pure: no NVM, no clock, no network. The port keeps the record in NVM, reads
- * the uptime, fetches and installs, each when fw_trial_next() asks, and says
- * so; a reset may land between any two of those, which the host test injects
- * at every step (core/tests/test_fw_trial.c).
+ * the uptime, fetches and installs, each when fw_trial_next() asks (at boot,
+ * fw_trial_boot_next()), and says so; a reset may land between any two of
+ * those, which the host test injects at every step (core/tests/test_fw_trial.c).
  */
 
 #ifndef FW_TRIAL_H
@@ -77,6 +77,7 @@ typedef enum {
   FW_TRIAL_DO_SAVE,     /* write the record (erase it in state NONE), then fw_trial_saved() */
   FW_TRIAL_DO_FETCH,    /* fetch prev_version into the slot, then fw_trial_fetched() */
   FW_TRIAL_DO_INSTALL,  /* install the previous core now held in the slot: commit, reboot */
+  FW_TRIAL_DO_DROP_STAGED,  /* at boot only: delete the slot's staged record, then fw_trial_dropped() */
 } fw_trial_do_t;
 
 typedef struct {
@@ -87,16 +88,29 @@ typedef struct {
   uint32_t next_fetch_ms;  /* uptime before which no fetch starts */
   uint32_t fetches;      /* fetches started this boot */
   bool committed;        /* this boot has committed a core: the trial waits for the reboot */
-  bool took_back;        /* this boot took its own trial back: the commit cut short left its image
-                            staged, which the port drops before the boot arms it again */
+  bool drop_staged;      /* this boot took its own trial back, and the image of the commit cut short
+                            is still staged: the port drops it before the boot saves or arms it */
 } fw_trial_t;
 
 /**
  * At boot, before anything that could fail: @p saved is the record NVM holds,
  * or NULL; @p running the core's own version. Counts the boot of a core on
- * trial, and starts the revert once it has had its boots.
+ * trial, and starts the revert once it has had its boots. The port then does
+ * fw_trial_boot_next()'s steps.
  */
 void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running);
+
+/**
+ * The boot's next step, before the boot's restore can arm a staged image:
+ * FW_TRIAL_DO_DROP_STAGED, then FW_TRIAL_DO_SAVE, then FW_TRIAL_DO_NOTHING.
+ * The drop comes first: a reset after the save would leave a record that no
+ * longer takes the trial back, with the cut-short commit's image still staged.
+ * A reset after the drop takes the trial back again and finds nothing staged.
+ */
+fw_trial_do_t fw_trial_boot_next(const fw_trial_t *t);
+
+/** The staged record asked for by FW_TRIAL_DO_DROP_STAGED is deleted. */
+void fw_trial_dropped(fw_trial_t *t);
 
 /**
  * The node is about to reboot into @p version, replacing @p running. Puts the

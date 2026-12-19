@@ -326,7 +326,10 @@ $(BUILD)/test_identify: test_identify.c ../identify.h | $(BUILD)
 $(BUILD)/test_tx_power: test_tx_power.c $(NODE)/tx_power.h $(GEN)/features.h | $(BUILD)
 	$(CC) -std=c11 -Wall -Wextra -Werror -pedantic -O1 -iquote $(NODE) -iquote $(GEN) -iquote .. -o $@ $<
 
-$(BUILD)/test_fw_trial: test_fw_trial.c ../ota/fw_trial.c ../ota/fw_trial.h ../ota/fw_slot.h | $(BUILD)
+# The port's boot does its steps in the order the simulation runs them (host/trial_port_order.py).
+$(BUILD)/test_fw_trial: test_fw_trial.c ../ota/fw_trial.c ../ota/fw_trial.h ../ota/fw_slot.h ../../node/fw_trial_port.c \
+                        host/trial_port_order.py | $(BUILD)
+	@python3 -I host/trial_port_order.py ../../node/fw_trial_port.c
 	$(CC) $(CFLAGS) $(SAN) -iquote .. -iquote ../ota -o $@ test_fw_trial.c ../ota/fw_trial.c -lm
 
 # The trial port's stand-in on a kit that applies no core defines all of fw_trial_port.h:
