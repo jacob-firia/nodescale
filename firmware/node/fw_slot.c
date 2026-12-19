@@ -233,8 +233,9 @@ bool fw_slot_drop_staged(float version)
   if (!read_record(&rec)) {
     return false;
   }
-  if (!fw_version_eq(rec.version, version)) {
-    return true;  // another core's record, not the commit's: kept
+  bool core = fw_target_is((fw_image_target_t)rec.target, FW_APPLY_SELF) || rec.target == FW_IMAGE_CORE_D;
+  if (!core || !fw_version_eq(rec.version, version)) {
+    return true;  // another image's record, not the commit's: kept
   }
   fw_slot_forget_staged();
   return nvm3_getObjectInfo(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE, &type, &len) == ECODE_NVM3_ERR_KEY_NOT_FOUND;

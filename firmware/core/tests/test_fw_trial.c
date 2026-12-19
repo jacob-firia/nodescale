@@ -61,6 +61,7 @@
 #define USB_WRITE_MS 60000u          // a USB session's write and verify, holding the slot
 #define USB_COMMIT_MS 60000u         // after it, the gateway's commit of the armed USB core
 #define RECOMMIT_MS 240000u          // the gateway's rollout commits again a node it finds armed with its goal
+#define COMMIT_WRITES 3              // ... up to this many commits in all (the gateway's update_rules.py)
 
 #define FAIL(...)                                                                                                  \
   do {                                                                                                             \
@@ -78,7 +79,7 @@ typedef enum {
   END_AWAITING = 4,
   END_UNCHANGED = 8,
   END_RESCUED = 16,
-  END_GOAL_ARMED = 32,  // awaiting behind the third the goal armed again: no scenario allows it
+  END_GOAL_ARMED = 32,  // awaiting behind the third the goal armed again: a known limit, where a scenario names it
 } end_t;
 
 typedef struct {
@@ -106,7 +107,10 @@ static const scenario_t SCENARIOS[] = {
      END_CONFIRMED | END_REINSTALLED, false},
     {"a refused install leaves the old core", true, 0, 0, 0, NEW, 0, END_UNCHANGED, false},
     {"a bad core on trial that commits a bad third is replaced", false, 0, 0, 0, 0.0f, FW_TRIAL_ON_TRIAL, END_REINSTALLED, false},
-    {"a bad core on trial whose third is refused is replaced", false, 0, 0, 0, THIRD, FW_TRIAL_ON_TRIAL, END_REINSTALLED, false},
+    // A known limit (FirmwareUpdate.md §2.3): the goal arms the dropped third
+    // again, and once the node awaits, the gateway no longer commits it.
+    {"a bad core on trial whose third is refused is replaced, or awaits behind the third the goal arms again", false,
+     0, 0, 0, THIRD, FW_TRIAL_ON_TRIAL, END_REINSTALLED | END_GOAL_ARMED, false},
     {"a good core on trial that commits a bad third", true, 0, 0, 0, 0.0f, FW_TRIAL_ON_TRIAL, END_CONFIRMED | END_REINSTALLED, false},
     {"a reverting core that commits a bad third is replaced", false, 0, 2, 0, 0.0f, FW_TRIAL_REVERTING,
      END_REINSTALLED, false},
@@ -152,7 +156,8 @@ typedef struct {
   bool installed_old;
   bool third_committed;    // the new core's commit of the third recorded its trial (the gateway sends it till then)
   uint32_t usb_armed_ms;   // node time the USB core was armed (0: not yet); the gateway commits it later
-  uint32_t third_armed_ms; // node time the third was last armed, by the goal's download or the restore
+  uint32_t gw_commit_ms;   // node time of the gateway's last commit of the third
+  int gw_commits;          // the gateway's commits of the third
   float confirmed;         // the core running when a confirm last cleared a record (0: none)
   bool drop_failed;        // this boot's drop of a staged commit failed once (g_drop_fails)
   int steps;
@@ -161,6 +166,7 @@ typedef struct {
 } node_t;
 
 static unsigned g_states_seen, g_actions_seen;
+static long g_known_limit_runs;  // runs that ended behind the third the goal armed again (run())
 
 static void see_state(const node_t *n)
 {
@@ -384,9 +390,6 @@ static bool tick(node_t *n, const scenario_t *sc)
   if (n->slot_checking && n->uptime_ms >= RESTORE_MS + CHECK_MS) {
     n->slot_checking = false;
     n->slot_armed = n->slot_staged;
-    if (n->slot_armed == THIRD) {
-      n->third_armed_ms = n->now_ms;
-    }
   }
   if (n->fetch_running && n->uptime_ms >= n->fetch_end_ms) {
     n->fetch_running = false;
@@ -411,19 +414,21 @@ static bool tick(node_t *n, const scenario_t *sc)
     n->goal_third = true;
     n->third_from_goal = false;
     arm(n, THIRD);
+    n->gw_commit_ms = n->now_ms;
+    n->gw_commits++;
     (void)commit(n, sc, THIRD);
     return true;
   }
 
   // The goal still names the third once a take-back has dropped it: the update
   // manager (ota_mgr.c) downloads it again whenever the trial does not own the
-  // goal, and the gateway's rollout commits again a node it finds armed with it,
-  // reverting or not.
+  // goal, and the gateway's rollout commits again a node that reports it armed
+  // (on trial or reverting; an awaiting node reports its revert pending) once
+  // its last commit is RECOMMIT_MS old, up to COMMIT_WRITES in all.
   if (n->goal_fetching && n->uptime_ms >= n->goal_end_ms) {
     n->goal_fetching = false;
     arm(n, THIRD);
     n->third_from_goal = true;
-    n->third_armed_ms = n->now_ms;
     if (step(n, sc)) {
       return true;
     }
@@ -435,7 +440,10 @@ static bool tick(node_t *n, const scenario_t *sc)
     n->goal_end_ms = n->uptime_ms + FETCH_MS;
   }
   if (n->goal_third && n->third_committed && n->running == NEW && n->slot_armed == THIRD && gateway_up(n, sc) &&
-      n->now_ms - n->third_armed_ms >= RECOMMIT_MS) {
+      n->t.rec.state != FW_TRIAL_AWAITING && n->now_ms - n->gw_commit_ms >= RECOMMIT_MS &&
+      n->gw_commits < COMMIT_WRITES) {
+    n->gw_commit_ms = n->now_ms;
+    n->gw_commits++;
     (void)commit(n, sc, THIRD);
     return true;
   }
@@ -598,6 +606,8 @@ static int run(const scenario_t *sc, int r0, int r1)
   if (sc->third && !n.third_committed) {
     FAIL("the new core never committed the third");
   }
+  // The known limit a scenario names in its ends (END_GOAL_ARMED): counted.
+  g_known_limit_runs += e == END_GOAL_ARMED;
   if ((sc->ends & e) == 0) {
     FAIL("ended %s (running v%.1f, record %s)", end_name(e), (double)n.running,
          n.nv_present ? fw_trial_state_name((fw_trial_state_t)n.nv.state) : "none");
@@ -828,39 +838,44 @@ static void test_reset_before_install(void)
 }
 
 // The tick's retry of a take-back's drop that failed at boot deletes the staged
-// record only while it is still the take-back's: an image another writer staged
-// since the boot, even of the same core, is kept, and the drop is given up.
+// record only while it is still the take-back's: a record of another core, or
+// an image another writer staged since the boot, even of the same core, is
+// kept, and the drop is given up.
 static void test_drop_retry(void)
 {
   snprintf(g_run, sizeof g_run, "a take-back's drop retried on the tick");
   const scenario_t sc = {0};
-  const float since[] = {0.0f, FIX, THIRD};  // staged since the boot: nothing, another core, the same core again
-  for (size_t i = 0; i < sizeof since / sizeof since[0]; i++) {
+  const struct {
+    float at_boot;  // staged when NEW boots again: the cut-short commit's THIRD, or another core's
+    float since;    // staged since the boot (0: nothing)
+    float kept;     // staged after the retry
+  } cases[] = {{THIRD, 0.0f, 0.0f}, {FIX, 0.0f, FIX}, {THIRD, FIX, FIX}, {THIRD, THIRD, THIRD}};
+  for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
     node_t n = {0};
     n.reset_after[0] = n.reset_after[1] = -1;
     n.running = NEW;
     n.nv_present = true;
     n.nv = (fw_trial_record_t){FW_TRIAL_MAGIC, FW_TRIAL_ON_TRIAL, 0, 0, 1, THIRD, OLD};  // NEW committed THIRD
-    n.slot_staged = THIRD;  // ... whose install was cut short
+    n.slot_staged = cases[i].at_boot;  // ... whose install was cut short
     g_drop_fails = true;
     boot(&n, &sc);  // NEW takes its trial back; the boot's drop fails
     g_drop_fails = false;
-    if (!n.t.drop_staged || n.slot_staged != THIRD || n.nv.new_version != THIRD) {
+    if (!n.t.drop_staged || n.slot_staged != cases[i].at_boot || n.nv.new_version != THIRD) {
       FAIL("the boot's failed drop did not leave the drop owed and the record unsaved");
     }
     n.slot_checking = false;
-    if (since[i] != 0.0f) {
-      arm(&n, since[i]);
+    if (cases[i].since != 0.0f) {
+      arm(&n, cases[i].since);
     }
     if (fw_trial_next(&n.t, TICK_MS, false, false) != FW_TRIAL_DO_DROP_STAGED) {
       FAIL("the tick did not ask for the drop again");
     }
     boot_ctx_t ctx = {&n, &sc, false};
     fw_trial_boot_steps(&n.t, &BOOT_STEPS, &ctx);
-    if (n.t.drop_staged || n.slot_staged != since[i] || n.nv.new_version != NEW || n.t.dirty) {
-      FAIL("with v%.1f staged since the boot, the retry left v%.1f staged (want v%.1f), drop %s, record v%.1f",
-           (double)since[i], (double)n.slot_staged, (double)since[i], n.t.drop_staged ? "owed" : "done",
-           (double)n.nv.new_version);
+    if (n.t.drop_staged || n.slot_staged != cases[i].kept || n.nv.new_version != NEW || n.t.dirty) {
+      FAIL("with v%.1f staged at the boot and v%.1f since, the retry left v%.1f (want v%.1f), drop %s, record v%.1f",
+           (double)cases[i].at_boot, (double)cases[i].since, (double)n.slot_staged, (double)cases[i].kept,
+           n.t.drop_staged ? "owed" : "done", (double)n.nv.new_version);
     }
   }
   printf("  ok: a take-back's drop retried on the tick deletes only its own staged commit\n");
@@ -998,6 +1013,8 @@ int main(void)
       FAIL("no run asked for action %u", a);
     }
   }
-  printf("  ok: %ld runs reached every state and every action\n", runs);
+  printf("  ok: %ld runs reached every state and every action; %ld ended behind the third the goal armed again, "
+         "a known limit\n",
+         runs, g_known_limit_runs);
   return 0;
 }

@@ -184,7 +184,9 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   core is on trial, and the gateway's commit of it installs it on trial against the last confirmed
   core. If the revert starts first (the window passes, or a reset takes the bad core past its
   boots), that image blocks the revert's fetches as any image the gateway armed does, until the
-  gateway commits it.
+  gateway commits it: it does while the node reverts, and a commit that never installs then takes
+  the trial back again, but not once the node awaits the previous core and reports its revert
+  pending. The revert then waits behind that image until the goal changes, a known limit.
 - **At boot**, before the coprocessor link and the network (`app_init.c`), the record counts the
   boot of a core on trial. The fourth boot starts the revert.
 - **The confirm** clears the record. A confirm that comes late, while the revert is still

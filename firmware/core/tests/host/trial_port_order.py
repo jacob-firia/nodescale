@@ -16,7 +16,7 @@ steps by name in one table, s_steps. This reads the port and fails unless:
 - the tick answers FW_TRIAL_DO_DROP_STAGED with fw_trial_boot_steps() and
   nothing else, so the port has one drop and one handling of its result;
 - only drop_staged() drops the staged record: it returns false when
-  fw_slot_drop_staged() does, and it saves nothing.
+  fw_slot_drop_staged() does and true otherwise, and it saves nothing.
 
 It reads names, so it cannot see a step hidden in another helper.
 
@@ -102,6 +102,8 @@ def problems(text):
             not re.search(r"\bif\s*\(\s*!\s*fw_slot_drop_staged\s*\(\s*s_trial\s*\.\s*drop_version\s*\)\s*\)\s*"
                           r"\{[^{}]*\breturn\s+false\s*;\s*\}", drop):
         found.append("drop_staged() does not return false when fw_slot_drop_staged(s_trial.drop_version) does")
+    if len(re.findall(r"\breturn\b", drop)) != 2 or not re.search(r"\breturn\s+true\s*;\s*\}$", drop):
+        found.append("drop_staged() does not end in return true, its only other return the failure's")
     for fn in ("save", "save_step", "nvm3_writeData"):
         if calls(drop, fn):
             found.append("drop_staged() calls %s()" % fn)
