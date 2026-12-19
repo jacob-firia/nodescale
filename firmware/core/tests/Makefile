@@ -114,10 +114,10 @@
 # (tools/check_no_default_creds.py --self-test).
 # The SDK fetch: pkg.slt's pins read, slt asked for exactly them, and an install
 # only when slt has none, never answering a prompt, leaving pkg.lock as it was
-# when the install only reordered it (tools/sdk_fetch.test.sh).
+# when the install only reordered its [dependency] table (tools/sdk_fetch.test.sh).
 # The flash margin: build.sh's check of the bytes left in an image's FLASH
-# region, and --require-margin failing a build that held no margin
-# (tools/flash_margin.test.sh).
+# region, and --require-margin failing a build that did not hold the project's
+# own margin, main included (tools/flash_margin.test.sh).
 # The pins: tools/slc_pins.py's --self-test. Its check (each project's .slcp
 # pin entries are what its generated config headers hold, and a dead or
 # malformed entry fails) runs on every project the build generates, as does

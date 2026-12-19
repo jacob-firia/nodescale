@@ -123,8 +123,8 @@ jobs:
     # against firmware/tools/slt-installers.txt. The fetch (about 8.5 GB uncompressed) is kept in
     # the Actions cache, keyed on those pins; only a push to main saves it, so a pull request, a
     # fork's included, reads main's copy and never writes one. Nothing it fetches is published.
-    # A newer push to main cancels a run still saving it (concurrency, above); the next push to
-    # main, finding no copy under the key, saves one.
+    # A newer push to main can cancel a run still saving it (concurrency, above), which leaves
+    # main without a copy until a later push to main saves one.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     container:

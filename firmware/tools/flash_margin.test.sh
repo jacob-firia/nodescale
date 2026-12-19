@@ -5,10 +5,12 @@
 # Holds build.sh's flash margin check to its rules, with a stand-in objdump and
 # map: it prints the bytes left in the FLASH region and the margin it holds;
 # under the margin it fails; with a margin, an image it cannot measure fails;
-# with none, it passes quietly. With --require-margin, a margin of 0
-# (FLASH_MARGIN_MIN=0, or a project with none) fails, and so does a build whose
-# check never held a margin.
+# with none, it passes quietly; FLASH_MARGIN_MIN other than decimal digits
+# fails. With --require-margin, a project with no margin, or a FLASH_MARGIN_MIN
+# below its own (0 included), fails before the build, and so does a build whose
+# check never held the margin: main runs here with the build stood in.
 set -uo pipefail
+unset FLASH_MARGIN_MIN   # the caller's would change every case
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 fails=0
@@ -79,17 +81,50 @@ check "with no margin (a dev kit's image), an image with no map passes" \
   'run - "measure dk_fg25_app \$tmp/none.map"'
 check "FLASH_MARGIN_MIN=0 measures and passes" \
   'FLASH_MARGIN_MIN=0 passes "8192 left$" - "measure wp2_fg25_app"'
+check "FLASH_MARGIN_MIN in hex fails, as every reader must read one number" \
+  'FLASH_MARGIN_MIN=0x2001 fails "decimal digits, not .0x2001." - "measure wp2_fg25_app"'
 
-check "--require-margin: a margin held passes" \
+check "--require-margin: the project's margin held passes" \
   'passes "8192 left (margin 2048)$" --require-margin "measure wp2_fg25_app && margin_required_held wp2_fg25_app"'
+check "--require-margin: FLASH_MARGIN_MIN above the project's margin passes" \
+  'FLASH_MARGIN_MIN=4096 passes "8192 left (margin 4096)$" --require-margin "measure wp2_fg25_app"'
 check "--require-margin: FLASH_MARGIN_MIN=0 fails" \
-  'FLASH_MARGIN_MIN=0 fails "no flash margin to hold" --require-margin "measure wp2_fg25_app"'
+  'FLASH_MARGIN_MIN=0 fails "FLASH_MARGIN_MIN=0 is below the project.s margin of 2048" --require-margin "measure wp2_fg25_app"'
+check "--require-margin: FLASH_MARGIN_MIN=1 fails" \
+  'FLASH_MARGIN_MIN=1 fails "FLASH_MARGIN_MIN=1 is below" --require-margin "measure wp2_fg25_app"'
 check "--require-margin: a project with no margin fails" \
-  'fails "no flash margin to hold" --require-margin "measure dk_fg25_app"'
+  'fails "holds no flash margin" --require-margin "measure dk_fg25_app"'
 check "--require-margin: a build that never ran the check fails" \
   'fails "never measured and held" --require-margin "margin_required_held wp2_fg25_app"'
 check "without it, a build that never ran the check passes" \
   'run - "margin_required_held wp2_fg25_app"'
+
+# main, with the toolchain check and the build stood in: build_project notes
+# that it ran, then runs $BUILT (measure, or nothing).
+main_with() { # main_with <BUILT> <main's arguments...>
+  local built="${1:-:}"; shift
+  run - "check_prerequisites() { :; }
+    build_project() { echo ran >> \"\$tmp/built\"; $built; }
+    main $*"
+}
+built_never() { [[ ! -s "$tmp/built" ]]; }
+: > "$tmp/built"
+check "main: --require-margin with 'all' is refused" \
+  '! out=$(main_with "" all --require-margin 2>&1) && grep -q "takes one project" <<<"$out" && built_never'
+check "main: --require-margin with a build that measures passes" \
+  'main_with "measure wp2_fg25_app" wp2_fg25_app --require-margin'
+: > "$tmp/built"
+check "main: --require-margin with a build that never measures fails" \
+  '! out=$(main_with "" wp2_fg25_app --require-margin 2>&1) && grep -q "never measured and held" <<<"$out"'
+: > "$tmp/built"
+check "main: --require-margin for a project with no margin fails before the build" \
+  '! out=$(main_with "" dk_fg25_app --require-margin 2>&1) && grep -q "holds no flash margin" <<<"$out" && built_never'
+check "main: FLASH_MARGIN_MIN below the margin fails before the build" \
+  '! out=$(FLASH_MARGIN_MIN=1 main_with "" wp2_fg25_app --require-margin 2>&1) && grep -q "is below" <<<"$out" && built_never'
+check "main: FLASH_MARGIN_MIN in hex fails before the build" \
+  '! out=$(FLASH_MARGIN_MIN=0x800 main_with "" wp2_fg25_app 2>&1) && grep -q "decimal digits" <<<"$out" && built_never'
+check "main: without the flag, a build that never measures passes" \
+  'main_with "" wp2_fg25_app'
 
 if (( fails > 0 )); then
   echo "flash_margin.test.sh: $fails failed"
