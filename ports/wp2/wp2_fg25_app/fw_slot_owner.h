@@ -105,9 +105,12 @@ bool fw_slot_begin_held(fw_image_target_t target, uint32_t image_size);
 void fw_slot_forget_staged(void);
 
 /** fw_slot_forget_staged() for a core that took its trial back from a commit
- *  that never installed, at boot, before fw_slot_restore_staged(): true once
- *  NV no longer holds the staged record. */
-bool fw_slot_drop_staged(void);
+ *  of @p version that never installed: at boot, before fw_slot_restore_staged(),
+ *  or on the trial's tick if that failed. It deletes the staged record only
+ *  while it is still that commit's: of @p version, and nothing staged since the
+ *  boot. True once none of that commit's record is left, deleted or never
+ *  there; false if it is still there (asked again). */
+bool fw_slot_drop_staged(float version);
 
 /** Delete the staged MG24 record once the MG24 runs its version, unless still
  *  enrolled (a negative goal), so a node enrolled for the version it runs does
