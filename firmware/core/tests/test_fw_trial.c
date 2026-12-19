@@ -699,8 +699,9 @@ static void test_commit_while_reverting(void)
       FAIL("the third core committed while reverting did not boot on trial against the last good core");
     }
     fw_trial_boot(&t, &saved, NEW);
-    if (t.rec.state != FW_TRIAL_REVERTING || t.rec.new_version != NEW || t.rec.prev_version != OLD) {
-      FAIL("a %s core booting again before its third ran did not revert",
+    if (t.rec.state != FW_TRIAL_REVERTING || t.rec.new_version != NEW || t.rec.prev_version != OLD ||
+        !t.took_back) {
+      FAIL("a %s core booting again before its third ran did not take its trial back and revert",
            fw_trial_state_name((fw_trial_state_t)states[i]));
     }
     // Committing the running core again changes nothing: the revert goes on.
