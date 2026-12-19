@@ -166,7 +166,12 @@ parts' secure hardware is the Secure Engine. The image targets are `main` for th
   (`FirmwareUpdate.md` 2.3).
 - **Does not cover:** a core that never reaches the network (no IP, no fetch), and on Thread a
   core whose link to the coprocessor is broken, since the coprocessor is then the node's radio:
-  both need a cable. Nor a faulty coprocessor image (3).
+  both need a cable. Nor a faulty coprocessor image (3). Nor, in a dev build, a power loss while
+  the bootloader installs a core: a dev core carries no signature, so the bootloader's boot check
+  takes a half-written one and starts it, and the node needs a cable. A secure build's check
+  refuses it, and the bootloader installs the image again. A node that takes cores over the air
+  runs a secure build; on a lab network, the test-key profile (`secure_build.sh --profile
+  test-key`) does.
 - **Proof:** `firmware/core/tests/test_fw_trial.c::run`,
   `firmware/core/tests/test_fw_trial.c::test_goal_after_revert`,
   `gateway/gateway-server/tests/unit/core/firmware/coordinator/test_self_recovery.py::test_a_reverted_node_fails_the_target_for_good`

@@ -242,6 +242,13 @@ static void on_check_done(fw_slot_check_result_t result)
         report_error(node, s_target, FW_OTA_ERR_VERIFY);   // the slot owner has no words for a bundle
       }
       break;
+    case FW_SLOT_CHECK_NOT_RUN:
+      // As for a check that did not start: SLOT_BUSY, and the next pass begins again.
+      s_stats.slot_busy++;
+      if (node) {
+        report_error(node, s_target, FW_OTA_ERR_SLOT_BUSY);
+      }
+      break;
   }
   forget_image();
 }
@@ -254,8 +261,13 @@ static void on_check_done(fw_slot_check_result_t result)
 static void complete_image(void)
 {
   if (!fw_slot_check_start(s_target, s_version, s_image_size, s_image_id, on_check_done)) {
-    // Unreachable while begins are refused during a check; the next pass begins again.
+    // A check pending, or its first slice unschedulable: SLOT_BUSY, and the
+    // next pass begins again.
+    node_properties_t *node = features_get_node();
     s_stats.slot_busy++;
+    if (node) {
+      report_error(node, s_target, FW_OTA_ERR_SLOT_BUSY);
+    }
     forget_image();
   }
 }

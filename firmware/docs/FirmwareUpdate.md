@@ -435,7 +435,12 @@ secure build never asks for the `.fpk`, which it would refuse: with no `.sfpk` o
 (an upload still being signed) the attempt ends as `NOT_FOUND`, and the next, after the hold-off,
 starts again from the delta; if a delta or transit file was there but served nothing the node
 installs (it did not stage, or what it rebuilt failed its check, as from a gateway that does not
-sign), the next asks for the `.sfpk` alone. Each form rebuilds the same signed bytes, which the node checks as one fetched whole.
+sign), the next asks for the `.sfpk` alone. The slot refusing a form itself (too big, no room
+beneath a transit file for its bundle, a first block it does not take) falls back the same way. A
+transfer that fails without saying anything about the form (no answer, the slot busy or taken by
+another writer, a write that failed, a read-back that does not match what arrived) ends the
+attempt instead, and the next asks for the same form again. Each form rebuilds the same signed
+bytes, which the node checks as one fetched whole.
 `bundle.py build --sign <key>` signs with `sign.py`'s signers, and `show --site-key <pem>` checks a
 signature.
 
@@ -731,9 +736,9 @@ A goal whose `.fpz` the gateway does not have, or whose `.fpz` did not stage (a 
 a CRC that is not the header's, no heap for the dictionary), is fetched as the `.sfpk` at once, in
 the same attempt, and as the `.fpk` when the gateway has no `.sfpk` (a secure build ends the
 attempt there instead), each from then on until the goal changes. On a secure build, a fallback
-reached only because each form before it was missing ends with that attempt (§4.2). A `.sfpk` the gateway has that
-does not stage ends the attempt: the bundle unsigned would not serve either. A transfer that failed is tried again in the form it asked for. Over USB
-(§7) a bundle goes whole.
+reached only because each form before it was missing ends with that attempt (§4.2). A `.sfpk`
+the gateway has that does not stage ends the attempt: the bundle unsigned would not serve either.
+A transfer that failed is tried again in the form it asked for. Over USB (§7) a bundle goes whole.
 
 A bundle expanded or patched that stages but then fails its check (§4.3: a header this core
 cannot read, another application or version, its SHA-256, or its signature on a secure build) is
@@ -909,7 +914,9 @@ image is then written as a download is: in order, each chunk from an event of it
 first write into a page erases it, the last chunk of a bundle padded to whole words, the CRC-32
 kept as it goes. A chunk whose answer the host lost is acknowledged without writing it again.
 `fg_verify` runs the slot's check (§2.1), product ID included, and on success stages the image
-with its record as a download does.
+with its record as a download does. A check that cannot go on (its next slice could not be
+scheduled) is answered as refused, with the image still written, and the host may send
+`fg_verify` again.
 
 **The commit** follows the target:
 
