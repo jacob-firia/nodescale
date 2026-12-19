@@ -5,17 +5,22 @@
 // injected after every step of every path.
 //
 // The simulation is the node around the policy, modelled after a bootloader
-// simulator: NVM holding the trial record, the slot holding an armed image
-// across resets and taking no fetch while it does, a bootloader that installs
-// only at the commit's own reboot (as the node's single-slot bootloader does:
-// setting an image to bootload writes nothing, so any other reset boots the
-// running core again) and may refuse the image, a core that is good (it
-// confirms once the gateway hears it) or bad (it never does, and may crash),
-// and a gateway whose fetches succeed or fail by
-// the scenario's script. A scenario's new core may itself commit a third, bad
-// core while it is on trial or putting the previous core back. The port's loop is the firmware's
-// (firmware/node/fw_trial_port.c): each second, confirm if the core can, then
-// do what fw_trial_next() asks. As in the port, whichever core runs confirms
+// simulator: NVM holding the trial record; the slot as fw_slot.c keeps it, an
+// image armed with a staged record that a reboot arms again only after the
+// boot's restore and its check (RESTORE_MS, CHECK_MS), no fetch while an image
+// is armed, a check is pending or a USB session holds it; a bootloader that
+// installs only at the commit's own reboot (as the node's single-slot
+// bootloader does: setting an image to bootload writes nothing, so any other
+// reset boots the running core again) and may refuse the image; a core that is
+// good (it confirms once the gateway hears it) or bad (it never does, and may
+// crash); and a gateway whose fetches succeed or fail by the scenario's script.
+// A scenario's new core may itself commit a third, bad core while it is on
+// trial or putting the previous core back, and an operator may arm a good core
+// over USB on a node awaiting the previous one, leaving it for the gateway to
+// commit. The port's loop is the firmware's (firmware/node/fw_trial_port.c): at
+// boot, drop the staged image of a commit the core took its trial back from;
+// each second, confirm if the core can, then do what fw_trial_next() asks. As
+// in the port, whichever core runs confirms
 // once it is registered, the old core included, and a commit's reboot waits a
 // moment (fw_slot.c's COMMIT_DELAY_MS) in which the outgoing core's whole tick
 // still runs, at that core's own uptime: the old core commits long after its
@@ -27,7 +32,8 @@
 // the reboot's delay ends. Each scenario runs once to count its steps, then
 // again with a reset after step k for every k, then with resets after every
 // pair of steps. Every run must end with the new core confirmed, the old core
-// reinstalled, or the node awaiting the old core, as the scenario allows; the
+// reinstalled, the node awaiting the old core, or the USB core running, as the
+// scenario allows; an image armed over USB is never dropped before its commit; the
 // policy may never reboot the node more than once per revert plus once per
 // injected reset; fetches are spaced by the backoff and name the previous core.
 // Every state and every action of the policy must be reached by some run, so a
@@ -42,12 +48,17 @@
 #define OLD 1.1f
 #define NEW 1.2f
 #define THIRD 1.3f                   // a bad core the new one commits while on trial
+#define FIX 1.4f                     // a good core an operator arms over USB
 #define TICK_MS 1000u
 #define SIM_MS (4u * 3600u * 1000u)  // four hours of node time in all
 #define PAIR_STEPS 40                // resets after every pair among the first steps
 #define FETCH_MS 20000u              // a fetch's duration
 #define CONFIRM_MS 45000u            // a good core's join and registration
 #define THIRD_MS 30000u              // the new core's uptime when it commits the third
+#define RESTORE_MS 5000u             // the boot's staged-record restore starts (ota_mgr.c)
+#define CHECK_MS 3000u               // ... and its check, in slices, arms the image again
+#define USB_WRITE_MS 60000u          // a USB session's write and verify, holding the slot
+#define USB_COMMIT_MS 60000u         // after it, the gateway's commit of the armed USB core
 
 #define FAIL(...)                                                                                                  \
   do {                                                                                                             \
@@ -59,7 +70,7 @@
 
 static char g_run[160];
 
-typedef enum { END_CONFIRMED = 1, END_REINSTALLED = 2, END_AWAITING = 4, END_UNCHANGED = 8 } end_t;
+typedef enum { END_CONFIRMED = 1, END_REINSTALLED = 2, END_AWAITING = 4, END_UNCHANGED = 8, END_RESCUED = 16 } end_t;
 
 typedef struct {
   const char *name;
@@ -71,29 +82,30 @@ typedef struct {
   int third;               // the new core's trial state in which it commits THIRD, which never registers
                            // (FW_TRIAL_ON_TRIAL, FW_TRIAL_REVERTING, FW_TRIAL_AWAITING; 0: never)
   unsigned ends;           // end_t: the end states this scenario may reach
+  bool usb;                // an operator arms FIX over USB once the node awaits, for the gateway to commit
 } scenario_t;
 
 static const scenario_t SCENARIOS[] = {
-    {"a good core confirms", true, 0, 0, 0, 0.0f, 0, END_CONFIRMED},
-    {"a core that never registers is replaced", false, 0, 0, 0, 0.0f, 0, END_REINSTALLED},
-    {"a crash-looping core is replaced", false, 50000, 0, 0, 0.0f, 0, END_REINSTALLED},
-    {"a fetch that keeps failing awaits", false, 0, -1, 0, 0.0f, 0, END_AWAITING},
-    {"a crash-looping core whose fetch keeps failing awaits", false, 50000, -1, 0, 0.0f, 0, END_AWAITING},
-    {"the old core comes back when the gateway does", false, 0, 5, 0, 0.0f, 0, END_REINSTALLED},
-    {"a TFTP failure is retried", false, 0, 1, 0, 0.0f, 0, END_REINSTALLED},
+    {"a good core confirms", true, 0, 0, 0, 0.0f, 0, END_CONFIRMED, false},
+    {"a core that never registers is replaced", false, 0, 0, 0, 0.0f, 0, END_REINSTALLED, false},
+    {"a crash-looping core is replaced", false, 50000, 0, 0, 0.0f, 0, END_REINSTALLED, false},
+    {"a fetch that keeps failing awaits", false, 0, -1, 0, 0.0f, 0, END_AWAITING, false},
+    {"a crash-looping core whose fetch keeps failing awaits", false, 50000, -1, 0, 0.0f, 0, END_AWAITING, false},
+    {"the old core comes back when the gateway does", false, 0, 5, 0, 0.0f, 0, END_REINSTALLED, false},
+    {"a TFTP failure is retried", false, 0, 1, 0, 0.0f, 0, END_REINSTALLED, false},
     {"a good core behind a gateway outage", true, 0, 0, 20u * 60u * 1000u, 0.0f, 0,
-     END_CONFIRMED | END_REINSTALLED},
-    {"a refused install leaves the old core", true, 0, 0, 0, NEW, 0, END_UNCHANGED},
-    {"a bad core on trial that commits a bad third is replaced", false, 0, 0, 0, 0.0f, FW_TRIAL_ON_TRIAL,
-     END_REINSTALLED},
-    {"a bad core on trial whose third is refused is replaced", false, 0, 0, 0, THIRD, FW_TRIAL_ON_TRIAL,
-     END_REINSTALLED},
-    {"a good core on trial that commits a bad third", true, 0, 0, 0, 0.0f, FW_TRIAL_ON_TRIAL,
-     END_CONFIRMED | END_REINSTALLED},
+     END_CONFIRMED | END_REINSTALLED, false},
+    {"a refused install leaves the old core", true, 0, 0, 0, NEW, 0, END_UNCHANGED, false},
+    {"a bad core on trial that commits a bad third is replaced", false, 0, 0, 0, 0.0f, FW_TRIAL_ON_TRIAL, END_REINSTALLED, false},
+    {"a bad core on trial whose third is refused is replaced", false, 0, 0, 0, THIRD, FW_TRIAL_ON_TRIAL, END_REINSTALLED, false},
+    {"a good core on trial that commits a bad third", true, 0, 0, 0, 0.0f, FW_TRIAL_ON_TRIAL, END_CONFIRMED | END_REINSTALLED, false},
     {"a reverting core that commits a bad third is replaced", false, 0, 2, 0, 0.0f, FW_TRIAL_REVERTING,
-     END_REINSTALLED},
+     END_REINSTALLED, false},
     {"an awaiting core that commits a bad third is replaced", false, 0, 5, 0, 0.0f, FW_TRIAL_AWAITING,
-     END_REINSTALLED},
+     END_REINSTALLED, false},
+    {"a bad third behind a failing gateway awaits", false, 0, -1, 0, 0.0f, FW_TRIAL_ON_TRIAL, END_AWAITING, false},
+    {"an awaiting node keeps a core armed over USB for its commit", false, 0, -1, 0, 0.0f, 0, END_RESCUED,
+     true},
 };
 
 // ------------------------------------------------------------------ the node
@@ -103,10 +115,14 @@ typedef struct {
   bool nv_present;
   fw_trial_record_t nv;
   float running;
-  float slot_armed;        // re-armed after a reset by the staged record
+  float slot_staged;       // the slot's image with its staged record: armed again after a reboot's restore
   float to_bootload;       // installed at the commit's reboot (cleared by any reset)
   // This boot's.
   fw_trial_t t;
+  float slot_armed;        // armed this boot: by a check that passed, or the restore's
+  bool slot_checking;      // the restore's check is pending: no writer, no fetch
+  bool usb_held;           // a USB session holds the slot
+  uint32_t usb_end_ms;     // ... until this uptime, when its write and verify end
   uint32_t uptime_ms;
   bool fetch_running;
   uint32_t fetch_end_ms;
@@ -121,6 +137,7 @@ typedef struct {
   int new_boots;           // boots of the new core before the first revert install
   bool installed_old;
   bool third_committed;    // the new core's commit of the third recorded its trial (the gateway sends it till then)
+  uint32_t usb_armed_ms;   // node time the USB core was armed (0: not yet); the gateway commits it later
   int steps;
   int reset_after[2];      // inject a reset after these steps (-1: none)
   int injected;
@@ -139,7 +156,7 @@ static void boot(node_t *n, const scenario_t *sc)
   if (n->to_bootload > 0.0f) {
     if (n->to_bootload != sc->refused) {
       n->running = n->to_bootload;
-      n->slot_armed = 0.0f;  // the installed image's staged record retires
+      n->slot_staged = 0.0f;  // the installed image's staged record retires
     }
     n->to_bootload = 0.0f;
   }
@@ -149,8 +166,33 @@ static void boot(node_t *n, const scenario_t *sc)
   n->uptime_ms = 0;
   n->fetch_running = false;
   n->started_this_boot = false;
+  n->slot_armed = 0.0f;
+  n->usb_held = false;  // a session a reset cuts short wrote nothing that stays staged
   fw_trial_boot(&n->t, n->nv_present ? &n->nv : NULL, n->running);
   see_state(n);
+  if (n->t.took_back) {
+    // The port drops the cut-short commit's image before the restore, an
+    // operator's core committed over USB included: once the node awaits again,
+    // the operator writes it again.
+    if (n->slot_staged == FIX) {
+      n->usb_armed_ms = 0;
+    }
+    n->slot_staged = 0.0f;
+  }
+  n->slot_checking = n->slot_staged > 0.0f;
+}
+
+// Whether the slot takes a writer: nothing armed, no check pending, no session holding it.
+static bool slot_free(const node_t *n)
+{
+  return n->slot_armed == 0.0f && !n->slot_checking && !n->usb_held && !n->fetch_running;
+}
+
+// Arm @p version with its staged record (a check that passed).
+static void arm(node_t *n, float version)
+{
+  n->slot_armed = version;
+  n->slot_staged = version;
 }
 
 // One step done: inject a reset after it if the run asks. True if it did.
@@ -181,7 +223,7 @@ static bool gateway_up(const node_t *n, const scenario_t *sc)
 // registration: the port's confirm condition, which says nothing of which core runs.
 static bool registered(const node_t *n, const scenario_t *sc)
 {
-  bool good = n->running == OLD || (n->running == NEW && sc->good);
+  bool good = n->running == OLD || n->running == FIX || (n->running == NEW && sc->good);
   return good && gateway_up(n, sc) && (n->running == OLD || n->uptime_ms >= CONFIRM_MS);
 }
 
@@ -200,7 +242,7 @@ static void delay_tick(node_t *n, const scenario_t *sc)
 {
   confirm_if_registered(n, sc);
   for (;;) {
-    fw_trial_do_t act = fw_trial_next(&n->t, n->uptime_ms, !n->fetch_running, 0.0f);
+    fw_trial_do_t act = fw_trial_next(&n->t, n->uptime_ms, !n->fetch_running, false);
     see_state(n);
     if (act == FW_TRIAL_DO_NOTHING) {
       return;
@@ -250,13 +292,18 @@ static bool tick(node_t *n, const scenario_t *sc)
     boot(n, sc);  // the bad core's crash
     return true;
   }
+  // The boot's restore: the staged image armed again once its check passes.
+  if (n->slot_checking && n->uptime_ms >= RESTORE_MS + CHECK_MS) {
+    n->slot_checking = false;
+    n->slot_armed = n->slot_staged;
+  }
   if (n->fetch_running && n->uptime_ms >= n->fetch_end_ms) {
     n->fetch_running = false;
     n->last_fetch_end_ms = n->uptime_ms;
     int attempt = n->fetches;  // 1-based count of the attempt that ended
     bool ok = gateway_up(n, sc) && (sc->fetch_fail_first < 0 ? false : attempt > sc->fetch_fail_first);
     if (ok) {
-      n->slot_armed = n->fetch_version;
+      arm(n, n->fetch_version);
     }
     fw_trial_fetched(&n->t, ok, n->uptime_ms);
     see_state(n);
@@ -267,16 +314,44 @@ static bool tick(node_t *n, const scenario_t *sc)
   confirm_if_registered(n, sc);
 
   // The gateway's next rollout reaches the new core in the scenario's trial
-  // state (sc->third), between fetches, the slot free or already holding the third.
-  if (sc->third != 0 && n->t.rec.state == sc->third && !n->third_committed && n->running == NEW &&
-      n->uptime_ms >= THIRD_MS && !n->fetch_running && (n->slot_armed == 0.0f || n->slot_armed == THIRD)) {
-    n->slot_armed = THIRD;
+  // state (sc->third): it stages the third (or finds it armed still) and commits it.
+  if (sc->third != 0 && !n->third_committed && n->running == NEW && n->uptime_ms >= THIRD_MS &&
+      n->t.rec.state == sc->third && (slot_free(n) || n->slot_armed == THIRD)) {
+    arm(n, THIRD);
     (void)commit(n, sc, THIRD);
     return true;
   }
 
-  // The node knows a gateway's address whether or not it answers; only a running fetch stops another.
-  fw_trial_do_t act = fw_trial_next(&n->t, n->uptime_ms, !n->fetch_running, n->slot_armed);
+  // An operator's USB session on a node awaiting the previous core: it writes
+  // and verifies FIX, holding the slot, and leaves it armed for the gateway to
+  // commit a minute later. Nothing may drop it meanwhile.
+  if (sc->usb && n->usb_armed_ms == 0 && !n->usb_held && n->t.rec.state == FW_TRIAL_AWAITING && slot_free(n)) {
+    n->usb_held = true;
+    n->usb_end_ms = n->uptime_ms + USB_WRITE_MS;
+  }
+  if (n->usb_held && n->uptime_ms >= n->usb_end_ms) {
+    n->usb_held = false;
+    arm(n, FIX);
+    n->usb_armed_ms = n->now_ms;
+    if (step(n, sc)) {
+      return true;
+    }
+  }
+  if (n->usb_armed_ms != 0 && n->running != FIX) {
+    if (n->slot_armed != FIX && !n->slot_checking) {
+      FAIL("the core armed over USB was dropped (v%.1f armed)", (double)n->slot_armed);
+    }
+    if (n->slot_armed == FIX && n->now_ms - n->usb_armed_ms >= USB_COMMIT_MS) {
+      (void)commit(n, sc, FIX);
+      return true;
+    }
+  }
+
+  // The port's can_fetch: a gateway known (whether or not it answers), no
+  // fetch running, no session holding the slot, no check pending.
+  bool can_fetch = !n->fetch_running && !n->usb_held && !n->slot_checking;
+  bool prev_armed = n->slot_armed > 0.0f && n->slot_armed == n->t.rec.prev_version;
+  fw_trial_do_t act = fw_trial_next(&n->t, n->uptime_ms, can_fetch, prev_armed);
   g_actions_seen |= 1u << act;
   see_state(n);
   switch (act) {
@@ -295,9 +370,10 @@ static bool tick(node_t *n, const scenario_t *sc)
       }
       n->started_this_boot = true;
       n->fetches++;
-      if (n->slot_armed > 0.0f) {
-        // The slot takes no writer while an image is armed (fw_slot.c's begin()): the
-        // fetch fails to start, as the port reports it.
+      if (n->slot_armed > 0.0f || n->slot_checking || n->usb_held) {
+        // The slot takes no writer while an image is armed, a check is pending or a
+        // session holds it (fw_slot.c's begin()): the fetch fails to start, as the port
+        // reports it.
         n->last_fetch_end_ms = n->uptime_ms;
         fw_trial_fetched(&n->t, false, n->uptime_ms);
         see_state(n);
@@ -315,12 +391,6 @@ static bool tick(node_t *n, const scenario_t *sc)
       n->installed_old = true;
       (void)commit(n, sc, n->t.rec.prev_version);
       return true;
-    case FW_TRIAL_DO_DISARM:
-      if (n->slot_armed == 0.0f || n->slot_armed == n->t.rec.prev_version) {
-        FAIL("a disarm with v%.1f armed", (double)n->slot_armed);
-      }
-      n->slot_armed = 0.0f;  // the image and its staged record dropped
-      return step(n, sc);
   }
   FAIL("unknown action %d", (int)act);
 }
@@ -333,11 +403,16 @@ static end_t end_of(const node_t *n)
   if (n->running == OLD && n->nv_present && n->nv.state == FW_TRIAL_REVERTED) {
     return END_REINSTALLED;
   }
-  if (n->running == NEW && n->nv_present && n->nv.state == FW_TRIAL_AWAITING) {
+  // Awaiting on the core whose trial failed: the new one, or the third it committed.
+  if (n->nv_present && n->nv.state == FW_TRIAL_AWAITING && n->running == n->nv.new_version &&
+      (n->running == NEW || n->running == THIRD)) {
     return END_AWAITING;
   }
   if (n->running == OLD && !n->nv_present) {
     return END_UNCHANGED;
+  }
+  if (n->running == FIX && !n->nv_present) {
+    return END_RESCUED;
   }
   return 0;
 }
@@ -349,6 +424,7 @@ static const char *end_name(end_t e)
     case END_REINSTALLED: return "reinstalled-old";
     case END_AWAITING: return "awaiting-previous";
     case END_UNCHANGED: return "unchanged";
+    case END_RESCUED: return "rescued-over-usb";
     default: return "none";
   }
 }
@@ -366,7 +442,7 @@ static int run(const scenario_t *sc, int r0, int r1)
   n.resets = 0;
   n.uptime_ms = 2u * FW_TRIAL_WINDOW_MS;  // the old core has run a while before the rollout reaches it
   // The gateway's rollout: the new core staged, armed, committed.
-  n.slot_armed = NEW;
+  arm(&n, NEW);
   while (!commit(&n, sc, NEW)) {
     // a reset before the commit's reboot: the rollout commits again
   }
@@ -376,7 +452,8 @@ static int run(const scenario_t *sc, int r0, int r1)
     (void)tick(&n, sc);
     // A trial that has settled stays settled: stop once the end state holds and nothing runs.
     end_t e = end_of(&n);
-    if ((e == END_CONFIRMED || e == END_REINSTALLED || e == END_UNCHANGED) && !n.fetch_running && !n.t.dirty &&
+    if ((e == END_CONFIRMED || e == END_REINSTALLED || e == END_UNCHANGED || e == END_RESCUED) && !n.fetch_running &&
+        !n.t.dirty &&
         n.now_ms > 2u * FW_TRIAL_WINDOW_MS) {
       break;
     }
@@ -512,7 +589,7 @@ static void test_reset_before_install(void)
   }
   // Its own trial runs on: past its window it reverts to the last confirmed core.
   fw_trial_saved(&t);
-  if (fw_trial_next(&t, FW_TRIAL_WINDOW_MS, true, 0.0f) != FW_TRIAL_DO_SAVE || t.rec.state != FW_TRIAL_REVERTING ||
+  if (fw_trial_next(&t, FW_TRIAL_WINDOW_MS, true, false) != FW_TRIAL_DO_SAVE || t.rec.state != FW_TRIAL_REVERTING ||
       t.rec.prev_version != OLD) {
     FAIL("a core on trial that took its trial back did not revert past its window");
   }
@@ -565,7 +642,7 @@ static void test_outgoing_core(void)
   if (t.rec.state != FW_TRIAL_ON_TRIAL) {
     FAIL("the core being replaced confirmed the new core's trial");
   }
-  if (fw_trial_next(&t, long_up, true, 0.0f) != FW_TRIAL_DO_NOTHING || t.rec.state != FW_TRIAL_ON_TRIAL) {
+  if (fw_trial_next(&t, long_up, true, false) != FW_TRIAL_DO_NOTHING || t.rec.state != FW_TRIAL_ON_TRIAL) {
     FAIL("the core being replaced acted on the new core's trial at its own uptime");
   }
   fw_trial_record_t r = t.rec;
@@ -586,7 +663,7 @@ static void test_outgoing_core(void)
   fw_trial_saved(&t);
   fw_trial_commit(&t, OLD, NEW);
   fw_trial_confirm(&t);
-  if (t.rec.state != FW_TRIAL_REVERTING || fw_trial_next(&t, long_up, true, 0.0f) != FW_TRIAL_DO_NOTHING) {
+  if (t.rec.state != FW_TRIAL_REVERTING || fw_trial_next(&t, long_up, true, false) != FW_TRIAL_DO_NOTHING) {
     FAIL("the reverting core's tick in the revert's reboot delay changed its record");
   }
   r = t.rec;
@@ -670,7 +747,7 @@ int main(void)
       FAIL("no run reached state %s", fw_trial_state_name((fw_trial_state_t)st));
     }
   }
-  for (unsigned a = FW_TRIAL_DO_NOTHING; a <= FW_TRIAL_DO_DISARM; a++) {
+  for (unsigned a = FW_TRIAL_DO_NOTHING; a <= FW_TRIAL_DO_INSTALL; a++) {
     if ((g_actions_seen & (1u << a)) == 0) {
       snprintf(g_run, sizeof g_run, "coverage");
       FAIL("no run asked for action %u", a);

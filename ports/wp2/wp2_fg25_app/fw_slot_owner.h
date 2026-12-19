@@ -68,10 +68,9 @@ void fw_slot_delta_goal_seen(float goal, float cur);
 /** The core's own image held armed for its commit property, or 0. */
 float fw_slot_armed_version(void);
 
-/** If the FG25 goal @p goal (negative: a multicast enrollment for |goal|), or
- *  the core self-recovery puts back, no longer names the armed image, drop it
- *  and its record, so the slot takes writers again; nothing for no goal, nor
- *  while committing.
+/** If the FG25 goal @p goal (negative: a multicast enrollment for |goal|) no
+ *  longer names the armed image, drop it and its record, so the slot takes
+ *  writers again; nothing for no goal, nor while committing.
  *  While an image is armed or committing, fw_slot_begin() refuses every
  *  writer. */
 void fw_slot_disarm_for(float goal);
@@ -100,8 +99,10 @@ bool fw_slot_held(void);
 /** fw_slot_begin() for the session that holds the slot. */
 bool fw_slot_begin_held(fw_image_target_t target, uint32_t image_size);
 
-/** Forget the staged record (the MG24 bootloader rejected the image, or the
- *  slot could not be read): the next campaign stages it again. */
+/** Forget the staged record (the MG24 bootloader rejected the image, the
+ *  slot could not be read, or a core took its trial back from a commit that
+ *  never installed): the next campaign stages it again. Safe at boot, before
+ *  fw_slot_restore_staged(). */
 void fw_slot_forget_staged(void);
 
 /** Delete the staged MG24 record once the MG24 runs its version, unless still
