@@ -76,8 +76,8 @@ typedef enum {
   FW_TRIAL_DO_SAVE,     /* write the record (erase it in state NONE), then fw_trial_saved() */
   FW_TRIAL_DO_FETCH,    /* fetch prev_version into the slot, then fw_trial_fetched() */
   FW_TRIAL_DO_INSTALL,  /* install the previous core now held in the slot: commit, reboot */
-  FW_TRIAL_DO_DROP_STAGED,  /* a take-back's drop that failed at boot: delete the slot's staged
-                               record, then fw_trial_dropped() once it is gone */
+  FW_TRIAL_DO_DROP_STAGED,  /* a take-back's drop that failed at boot: run fw_trial_boot_steps()
+                               again */
 } fw_trial_do_t;
 
 typedef struct {
@@ -90,6 +90,7 @@ typedef struct {
   bool committed;        /* this boot has committed a core: the trial waits for the reboot */
   bool drop_staged;      /* this boot took its own trial back, and the image of the commit cut short
                             is still staged: the port drops it before the boot saves or arms it */
+  float drop_version;    /* that commit's core: the port drops a staged record of it and no other */
 } fw_trial_t;
 
 /**
@@ -103,25 +104,30 @@ void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running)
 /** A step the port does for the trial: true once done, false to stop (it failed). */
 typedef bool (*fw_trial_step_fn)(void *ctx);
 
+/** The port's steps, by name, so that one cannot take the other's place unseen. */
+typedef struct {
+  fw_trial_step_fn drop_staged;  /* delete the slot's staged record of drop_version, if it is still
+                                    the one the take-back found; true once none of it is left */
+  fw_trial_step_fn save;         /* write the record and call fw_trial_saved() */
+} fw_trial_steps_t;
+
 /**
  * The boot's steps, in their one order, before the boot's restore can arm a
- * staged image: @p drop_staged deletes the slot's staged record of the commit
- * a take-back cut short, then @p save writes the record and calls
- * fw_trial_saved(). Were the save first, a reset after it would leave a record
- * that no longer takes the trial back, with that image still staged. A reset
- * after the drop takes the trial back again and finds nothing staged. A drop
- * that fails stops the steps: the record is not saved, and fw_trial_next() asks
- * for the drop again before anything else.
+ * staged image: @p steps->drop_staged deletes the slot's staged record of the
+ * commit a take-back cut short, then @p steps->save writes the record. Were the
+ * save first, a reset after it would leave a record that no longer takes the
+ * trial back, with that image still staged. A reset after the drop takes the
+ * trial back again and finds nothing staged. A drop that fails stops the
+ * steps: the record is not saved, and fw_trial_next() asks for the drop again
+ * (FW_TRIAL_DO_DROP_STAGED), which the port answers with this same function.
  */
-void fw_trial_boot_steps(fw_trial_t *t, fw_trial_step_fn drop_staged, fw_trial_step_fn save, void *ctx);
-
-/** The staged record asked for by FW_TRIAL_DO_DROP_STAGED is deleted. */
-void fw_trial_dropped(fw_trial_t *t);
+void fw_trial_boot_steps(fw_trial_t *t, const fw_trial_steps_t *steps, void *ctx);
 
 /**
  * The node is about to reboot into @p version, replacing @p running. Puts the
  * new core on trial; the port saves the record before the reboot. The revert's
- * own install keeps the revert's record. Until the reboot, the trial does
+ * own install keeps the revert's record. A drop still owed is given up: what
+ * the slot holds now is the image being committed. Until the reboot, the trial does
  * nothing but finish writing its record: the core still running is the one being replaced, so neither its
  * registration nor its uptime says anything about the core the record names.
  */

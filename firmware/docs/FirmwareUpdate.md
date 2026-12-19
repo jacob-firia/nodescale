@@ -129,7 +129,8 @@ names the image, and 5 s after boot the slot is checked again and the image re-a
 trial back (§2.3), whose boot deletes the staged record first.
 
 **Nothing writes the slot while an image is armed or committing**, the next core image included:
-the bootloader installs from it, and finishes from it an install a power cut interrupted.
+the bootloader installs from it, and installs from it again after a power cut mid-install when its
+boot check rejects the half-written application (§2.2).
 `fw_slot_begin()` refuses every writer (`SLOT_BUSY`), and a USB update's `fg_init` is refused
 with `a core image is armed: commit it, or change the goal` (§7). An `fwMainSet` naming another
 version, an install's or a multicast enrollment's, disarms the image (`fw_slot_disarm_for()`, from
@@ -170,13 +171,18 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   Taking it back, the boot deletes the staged record of the commit that never installed, then
   saves the record, both before the boot's restore (§2.1) would arm that image again: the slot
   takes no fetch while it holds an armed image, so the revert could not fetch the previous core.
-  In that order a reset between the two takes the trial back again; a delete that fails holds the
-  save until the tick's next try deletes it. Both steps are the policy's (`fw_trial_boot_steps()`),
-  which the port runs. A goal that still names that core downloads and arms it again while the
-  core is on trial, and the gateway's commit of it while the core is still on trial installs it on
-  trial against the last confirmed core. If the revert starts first (the window passes, or a reset
-  takes the bad core past its boots), that image blocks the revert's fetches as any image the
-  gateway armed does, and a commit of it then makes the core that failed the previous one.
+  In that order a reset between the two takes the trial back again. Both steps are the policy's
+  (`fw_trial_boot_steps()`), which the port runs with its drop and save named in one table. A
+  delete that fails holds the save, and the tick runs the same steps again; the drop deletes the
+  record only while it is still the commit's (that core's, with nothing staged since the boot), and
+  otherwise gives up and keeps it, as does a commit made meanwhile. A drop that lands only after
+  the boot's restore has read the record leaves that image armed, and one that never lands holds
+  the trial before its window: a known limit, which needs NV deletes failing for seconds. A goal
+  that still names that core downloads and arms it again while the core is on trial, and the
+  gateway's commit of it while the core is still on trial installs it on trial against the last
+  confirmed core. If the revert starts first (the window passes, or a reset takes the bad core past
+  its boots), that image blocks the revert's fetches as any image the gateway armed does, and a
+  commit of it then makes the core that failed the previous one.
 - **At boot**, before the coprocessor link and the network (`app_init.c`), the record counts the
   boot of a core on trial. The fourth boot starts the revert.
 - **The confirm** clears the record. A confirm that comes late, while the revert is still

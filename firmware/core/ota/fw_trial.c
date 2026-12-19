@@ -70,6 +70,7 @@ void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running)
         // refused): its own trial goes on, this boot counted after its others.
         // The record does not name the committing core, so a third core
         // flashed by other means in that moment takes this trial over.
+        t->drop_version = t->rec.new_version;
         t->rec.new_version = running;
         t->rec.boots = t->rec.from_boots;
         t->drop_staged = true;
@@ -121,27 +122,23 @@ void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running)
   }
 }
 
-void fw_trial_boot_steps(fw_trial_t *t, fw_trial_step_fn drop_staged, fw_trial_step_fn save, void *ctx)
+void fw_trial_boot_steps(fw_trial_t *t, const fw_trial_steps_t *steps, void *ctx)
 {
   if (t->drop_staged) {
-    if (!drop_staged(ctx)) {
+    if (!steps->drop_staged(ctx)) {
       return;  // still staged: no save until it is gone (fw_trial_next())
     }
-    fw_trial_dropped(t);
+    t->drop_staged = false;
   }
   if (t->dirty) {
-    (void)save(ctx);  // not written: the tick saves it
+    (void)steps->save(ctx);  // not written: the tick saves it
   }
-}
-
-void fw_trial_dropped(fw_trial_t *t)
-{
-  t->drop_staged = false;
 }
 
 void fw_trial_commit(fw_trial_t *t, float version, float running)
 {
   t->committed = true;
+  t->drop_staged = false;  // the slot's image now is the one committed: nothing of the take-back's to drop
   if (reverting(t) && fw_version_eq(version, t->rec.prev_version)) {
     return;  // the revert's own install: its record stands until the previous core runs
   }

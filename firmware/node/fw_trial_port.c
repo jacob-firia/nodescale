@@ -75,15 +75,16 @@ static void report(node_properties_t *w)
 
 // The take-back's drop: the commit this core made never installed, and its
 // image, still staged, goes before the boot's restore arms it again, so a
-// revert can fetch the previous core. True once NV no longer holds it.
+// revert can fetch the previous core. True once none of it is left; a record
+// another writer staged since is kept.
 static bool drop_staged(void *ctx)
 {
   (void)ctx;
-  if (!fw_slot_drop_staged()) {
+  if (!fw_slot_drop_staged(s_trial.drop_version)) {
     core_log(APP_LOG_LEVEL_ERROR, "ERROR: the staged commit of a trial taken back did not drop\n");
     return false;
   }
-  core_log(APP_LOG_LEVEL_WARNING, "Self-recovery: core v%.1f takes its trial back; its staged commit dropped\n",
+  core_log(APP_LOG_LEVEL_WARNING, "Self-recovery: core v%.1f takes its trial back; its staged commit is gone\n",
            (double)FW_MAIN_VERSION);
   return true;
 }
@@ -94,6 +95,13 @@ static bool save_step(void *ctx)
   save();
   return !s_trial.dirty;
 }
+
+// The steps the policy runs in its order (fw_trial_boot_steps()), at boot and
+// when the tick is asked for the drop again.
+static const fw_trial_steps_t s_steps = {
+  .drop_staged = drop_staged,
+  .save = save_step,
+};
 
 static void tick(void *arg)
 {
@@ -124,9 +132,7 @@ static void tick(void *arg)
     case FW_TRIAL_DO_NOTHING:
       break;
     case FW_TRIAL_DO_DROP_STAGED:
-      if (drop_staged(NULL)) {
-        fw_trial_dropped(&s_trial);
-      }
+      fw_trial_boot_steps(&s_trial, &s_steps, NULL);  // the boot's drop failed: the same steps again
       break;
     case FW_TRIAL_DO_SAVE:
       save();
@@ -164,7 +170,7 @@ void fw_trial_port_init(void)
     rec.magic = 0;  // there, but not a record: dropped
   }
   fw_trial_boot(&s_trial, present ? &rec : NULL, FW_MAIN_VERSION);
-  fw_trial_boot_steps(&s_trial, drop_staged, save_step, NULL);  // the policy's order, host-tested
+  fw_trial_boot_steps(&s_trial, &s_steps, NULL);  // the policy's order, host-tested
   switch ((fw_trial_state_t)s_trial.rec.state) {
     case FW_TRIAL_ON_TRIAL:
       app_log_info("Self-recovery: core v%.1f on trial, boot %u of %u\n", (double)FW_MAIN_VERSION,
