@@ -11,7 +11,9 @@
 // bad (it never does, and may crash), and a gateway whose fetches succeed or
 // fail by the scenario's script. The port's loop is the firmware's
 // (firmware/node/fw_trial_port.c): each second, confirm if the core can, then
-// do what fw_trial_next() asks. As in the port, whichever core runs confirms once
+// do what fw_trial_next() asks. Where a scenario's goal still names the new core,
+// the OTA manager's tick disarms an armed image the goal does not name, unless
+// fw_trial_keeps_armed() holds it. As in the port, whichever core runs confirms once
 // it is registered, the old core included, and a commit's reboot waits a moment
 // (fw_slot.c's COMMIT_DELAY_MS) in which the outgoing core's whole tick still runs,
 // at that core's own uptime: the old core commits long after its boot.

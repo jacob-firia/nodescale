@@ -820,7 +820,7 @@ the rule for who may write which pages:
   writer.
 - **An armed or committing core image holds the slot** (§2.1). Every writer is refused
   (`SLOT_BUSY`), the next core image included, until a changed goal disarms it or the commit's
-  reboot installs it.
+  reboot installs it. The previous core a revert holds armed is not disarmed by any goal (§2.3).
 - **Otherwise the newest write wins.** The first write of anything (`fw_slot_begin()`) forgets
   what the slot staged, so a staged coprocessor image or bundle is displaced by the next image or
   bundle to arrive. The goal that wanted the displaced one downloads it again when its turn comes.
