@@ -180,6 +180,7 @@ void fw_trial_confirm(fw_trial_t *t)
   // A late confirm also cancels a revert: a core that reaches the gateway is good.
   if (t->rec.state == FW_TRIAL_ON_TRIAL || reverting(t)) {
     clear(t);
+    t->drop_staged = false;  // a good core needs no take-back: its cleared record is saved first
   }
 }
 

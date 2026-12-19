@@ -2306,6 +2306,13 @@ static void a_take_back_drops_only_its_own_commit(void)
   len = boot_with_record(FW_IMAGE_COPROC, 2.5f);
   CHECK(fw_slot_drop_staged(2.5f) && s_staged_len == len);   // another image of that number: kept
 
+  boot_with_record(FW_IMAGE_CORE_D, 2.5f);
+  CHECK(fw_slot_drop_staged(2.5f) && s_staged_len == 0);   // the commit's core as a delta: deleted
+
+  boot_with_record(FW_IMAGE_MAIN, 2.5f);
+  s_staged_len = STAGED_NV_V1_LEN - 1;   // a length no core writes
+  CHECK(fw_slot_drop_staged(2.5f) && s_staged_len == STAGED_NV_V1_LEN - 1);   // not the commit's: kept, given up
+
   boot_with_record(FW_IMAGE_MAIN, 2.5f);
   fw_slot_stage_record(FW_IMAGE_MAIN, 2.5f, 2, 65 * PAGE);   // a writer staged it again this boot
   CHECK(fw_slot_drop_staged(2.5f) && s_staged_len != 0);    // kept

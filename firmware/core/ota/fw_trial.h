@@ -65,8 +65,8 @@ typedef struct {
   uint8_t boots;        /* boots of the new core on trial */
   uint8_t fetch_fails;  /* fetches started since the last success, counted before each starts */
   uint8_t from_boots;   /* ON_TRIAL, committed by a core itself on trial: that core's boots (all of
-                           them for one that was reverting), until the new core first runs (0
-                           otherwise, and in records that predate it) */
+                           them for one that was reverting or awaiting), until the new core first
+                           runs (0 otherwise, and in records that predate it) */
   float new_version;    /* the core on trial (or reverted) */
   float prev_version;   /* the core it replaced, the one reinstalled */
 } fw_trial_record_t;
@@ -108,7 +108,8 @@ typedef bool (*fw_trial_step_fn)(void *ctx);
 /** The port's steps, by name, so that one cannot take the other's place unseen. */
 typedef struct {
   fw_trial_step_fn drop_staged;  /* delete the slot's staged record of drop_version, if it is still
-                                    the one the take-back found; true once none of it is left */
+                                    the one the take-back found; true once nothing of it is left to
+                                    drop, false while a read or the delete fails */
   fw_trial_step_fn save;         /* write the record and call fw_trial_saved() */
 } fw_trial_steps_t;
 
@@ -127,15 +128,17 @@ void fw_trial_boot_steps(fw_trial_t *t, const fw_trial_steps_t *steps, void *ctx
 /**
  * The node is about to reboot into @p version, replacing @p running. Puts the
  * new core on trial; the port saves the record before the reboot. A core on
- * trial or reverting keeps the last good core as the previous; the revert's
- * own install keeps the revert's record. A drop still owed is given up: what
+ * trial, reverting or awaiting keeps the last good core as the previous; the
+ * revert's own install, or a reverting or awaiting core committing itself,
+ * keeps the revert's record. A drop still owed is given up: what
  * the slot holds now is the image being committed. Until the reboot, the trial does
  * nothing but finish writing its record: the core still running is the one being replaced, so neither its
  * registration nor its uptime says anything about the core the record names.
  */
 void fw_trial_commit(fw_trial_t *t, float version, float running);
 
-/** The coprocessor link answered and the gateway acknowledged registration: the core is good. */
+/** The coprocessor link answered and the gateway acknowledged registration: the core is good.
+ *  A take-back's drop still owed is given up, so the cleared record is saved next. */
 void fw_trial_confirm(fw_trial_t *t);
 
 /**

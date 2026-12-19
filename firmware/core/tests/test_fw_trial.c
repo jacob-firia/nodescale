@@ -60,8 +60,8 @@
 #define CHECK_MS 3000u               // ... and its check, in slices, arms the image again
 #define USB_WRITE_MS 60000u          // a USB session's write and verify, holding the slot
 #define USB_COMMIT_MS 60000u         // after it, the gateway's commit of the armed USB core
-#define RECOMMIT_MS 240000u          // the gateway's rollout commits again a node it finds armed with its goal
-#define COMMIT_WRITES 3              // ... up to this many commits in all (the gateway's update_rules.py)
+#define RECOMMIT_MS 240000u          // the gateway's rollout commits again a node it finds armed with its goal,
+                                     // this long after its last commit (rollout_state_sync.py, _may_re_arm())
 
 #define FAIL(...)                                                                                                  \
   do {                                                                                                             \
@@ -116,6 +116,8 @@ static const scenario_t SCENARIOS[] = {
      END_REINSTALLED, false},
     {"an awaiting core that commits a bad third is replaced", false, 0, 5, 0, 0.0f, FW_TRIAL_AWAITING,
      END_REINSTALLED, false},
+    {"a reverting core whose third is refused is replaced", false, 0, 2, 0, THIRD, FW_TRIAL_REVERTING,
+     END_REINSTALLED, false},
     {"a bad third behind a failing gateway awaits", false, 0, -1, 0, 0.0f, FW_TRIAL_ON_TRIAL, END_AWAITING, false},
     {"an awaiting node keeps a core armed over USB for its commit", false, 0, -1, 0, 0.0f, 0, END_RESCUED,
      true},
@@ -157,7 +159,6 @@ typedef struct {
   bool third_committed;    // the new core's commit of the third recorded its trial (the gateway sends it till then)
   uint32_t usb_armed_ms;   // node time the USB core was armed (0: not yet); the gateway commits it later
   uint32_t gw_commit_ms;   // node time of the gateway's last commit of the third
-  int gw_commits;          // the gateway's commits of the third
   float confirmed;         // the core running when a confirm last cleared a record (0: none)
   bool drop_failed;        // this boot's drop of a staged commit failed once (g_drop_fails)
   int steps;
@@ -415,7 +416,6 @@ static bool tick(node_t *n, const scenario_t *sc)
     n->third_from_goal = false;
     arm(n, THIRD);
     n->gw_commit_ms = n->now_ms;
-    n->gw_commits++;
     (void)commit(n, sc, THIRD);
     return true;
   }
@@ -424,7 +424,7 @@ static bool tick(node_t *n, const scenario_t *sc)
   // manager (ota_mgr.c) downloads it again whenever the trial does not own the
   // goal, and the gateway's rollout commits again a node that reports it armed
   // (on trial or reverting; an awaiting node reports its revert pending) once
-  // its last commit is RECOMMIT_MS old, up to COMMIT_WRITES in all.
+  // its last commit is RECOMMIT_MS old, with no cap.
   if (n->goal_fetching && n->uptime_ms >= n->goal_end_ms) {
     n->goal_fetching = false;
     arm(n, THIRD);
@@ -440,10 +440,8 @@ static bool tick(node_t *n, const scenario_t *sc)
     n->goal_end_ms = n->uptime_ms + FETCH_MS;
   }
   if (n->goal_third && n->third_committed && n->running == NEW && n->slot_armed == THIRD && gateway_up(n, sc) &&
-      n->t.rec.state != FW_TRIAL_AWAITING && n->now_ms - n->gw_commit_ms >= RECOMMIT_MS &&
-      n->gw_commits < COMMIT_WRITES) {
+      n->t.rec.state != FW_TRIAL_AWAITING && n->now_ms - n->gw_commit_ms >= RECOMMIT_MS) {
     n->gw_commit_ms = n->now_ms;
-    n->gw_commits++;
     (void)commit(n, sc, THIRD);
     return true;
   }
@@ -796,6 +794,15 @@ static void test_reset_before_install(void)
   fw_trial_commit(&t, FIX, NEW);
   if (t.drop_staged || fw_trial_next(&t, 0, true, false) != FW_TRIAL_DO_SAVE || t.rec.new_version != FIX) {
     FAIL("a commit while a take-back's drop was owed left the drop owed");
+  }
+  // A confirm while the drop is still owed gives it up too: the core is good,
+  // and its cleared record is saved at once, so a reset takes nothing back.
+  fw_trial_boot(&t, &saved, NEW);
+  steps_log_t k = {&t, "", 0, false};
+  fw_trial_boot_steps(&t, &LOG_STEPS, &k);
+  fw_trial_confirm(&t);
+  if (t.drop_staged || t.rec.state != FW_TRIAL_NONE || fw_trial_next(&t, 0, true, false) != FW_TRIAL_DO_SAVE) {
+    FAIL("a confirm while a take-back's drop was owed left the drop owed ahead of its save");
   }
   // ... and on its last boot, a reset before the install takes it past its boots.
   fw_trial_record_t last = {FW_TRIAL_MAGIC, FW_TRIAL_ON_TRIAL, FW_TRIAL_MAX_BOOTS - 1, 0, 0, NEW, OLD};

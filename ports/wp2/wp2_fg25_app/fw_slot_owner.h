@@ -108,8 +108,10 @@ void fw_slot_forget_staged(void);
  *  of @p version that never installed: at boot, before fw_slot_restore_staged(),
  *  or on the trial's tick if that failed. It deletes the staged record only
  *  while it is still that commit's: a core image of @p version, and nothing
- *  staged since the boot. True once none of that commit's record is left,
- *  deleted or never there; false if it is still there (asked again). */
+ *  staged since the boot. True once there is nothing of that commit's to drop:
+ *  deleted, never there, or a record that is not its (another image, version
+ *  or length, or anything staged since the boot, which is kept); false while
+ *  it may still be there, a read or the delete having failed (asked again). */
 bool fw_slot_drop_staged(float version);
 
 /** Delete the staged MG24 record once the MG24 runs its version, unless still

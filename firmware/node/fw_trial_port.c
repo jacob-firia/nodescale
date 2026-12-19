@@ -75,8 +75,9 @@ static void report(node_properties_t *w)
 
 // The take-back's drop: the commit this core made never installed, and its
 // image, still staged, goes before the boot's restore arms it again, so a
-// revert can fetch the previous core. True once none of it is left; a record
-// another writer staged since is kept.
+// revert can fetch the previous core. True once there is nothing of that
+// commit's to drop (a record that is not its, or one staged since the boot, is
+// kept); false while a read or the delete fails.
 static bool drop_staged(void *ctx)
 {
   (void)ctx;

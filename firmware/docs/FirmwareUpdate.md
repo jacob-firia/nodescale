@@ -175,12 +175,12 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   image again: the slot takes no fetch while it holds an armed image, so the revert could not
   fetch the previous core. In that order a reset between the two takes the trial back again. Both
   steps are the policy's (`fw_trial_boot_steps()`), which the port runs with its drop and save
-  named in one table. A delete that fails holds the save, and the tick runs the same steps again;
-  the drop deletes the record only while it is still the commit's (that core's, with nothing
-  staged since the boot), and otherwise gives up and keeps it, as does a commit made meanwhile. A
-  drop that lands only after the boot's restore has read the record leaves that image armed, and
-  one that never lands holds the trial before its window: a known limit, which needs NV deletes
-  failing for seconds. A goal that still names that core downloads and arms it again while the
+  named in one table. A drop that fails (an NV read or the delete) holds the save, and the tick
+  runs the same steps again; the drop deletes the record only while it is still the commit's (a
+  core image of that version, with nothing staged since the boot), and otherwise gives up and
+  keeps it, as does a commit or a confirm made meanwhile. A drop that lands only after the boot's
+  restore has read the record leaves that image armed, and one that never lands holds the trial
+  before its window: a known limit, which needs NV reads or deletes failing for seconds. A goal that still names that core downloads and arms it again while the
   core is on trial, and the gateway's commit of it installs it on trial against the last confirmed
   core. If the revert starts first (the window passes, or a reset takes the bad core past its
   boots), that image blocks the revert's fetches as any image the gateway armed does, until the
@@ -198,7 +198,8 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   drops no image another writer armed but a take-back's own cut-short commit (above): one armed
   over USB (§7) or by the gateway waits for its commit, unless the goal names another version,
   whose check disarms it (§2.1; while a node awaits, the goal often still names the core that
-  failed). A revert's fetch tried meanwhile fails
+  failed). Once committed, it is that commit's: if a reset in the reboot delay or a refused install
+  cuts it short, the take-back drops it, and it is written again. A revert's fetch tried meanwhile fails
   and counts as one. Each attempt is counted in NV before it starts, so one a reset cuts short
   still counts. A boot's first attempt starts at once, so a core that crashes soon after boot
   still gets a whole fetch in; later attempts in the same boot wait 30 s doubling to an hour.
