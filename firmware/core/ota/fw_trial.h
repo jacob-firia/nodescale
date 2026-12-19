@@ -127,6 +127,14 @@ void fw_trial_fetched(fw_trial_t *t, bool ok, uint32_t now_ms);
  */
 bool fw_trial_owns_goal(fw_trial_t *t, float goal);
 
+/**
+ * True when @p armed, the image the slot holds armed, is the trial's own: the
+ * previous core a revert fetched, held for its install while reverting or
+ * awaiting. The OTA manager's goal does not disarm it, whatever version the
+ * goal names (often still the core that failed).
+ */
+bool fw_trial_keeps_armed(const fw_trial_t *t, float armed);
+
 /** What the node reports: 0, or the fw_ota_err_t value's meaning by state. */
 typedef enum {
   FW_TRIAL_REPORT_NONE,
