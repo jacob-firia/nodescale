@@ -72,6 +72,7 @@ void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running)
         // flashed by other means in that moment takes this trial over.
         t->rec.new_version = running;
         t->rec.boots = t->rec.from_boots;
+        t->took_back = true;
       } else if (!on_new) {
         clear(t);  // the new core never ran (its install failed), or another was flashed over it
         return;
@@ -161,7 +162,7 @@ void fw_trial_confirm(fw_trial_t *t)
   }
 }
 
-fw_trial_do_t fw_trial_next(fw_trial_t *t, uint32_t now_ms, bool can_fetch, float armed)
+fw_trial_do_t fw_trial_next(fw_trial_t *t, uint32_t now_ms, bool can_fetch, bool prev_armed)
 {
   if (t->dirty) {
     return FW_TRIAL_DO_SAVE;
@@ -177,11 +178,8 @@ fw_trial_do_t fw_trial_next(fw_trial_t *t, uint32_t now_ms, bool can_fetch, floa
   if (!reverting(t)) {
     return FW_TRIAL_DO_NOTHING;
   }
-  if (armed > 0.0f && !t->fetching) {
-    // The previous core armed is the install. Any other armed image (a core
-    // committed in a reboot's delay that a reset cut short, re-armed at boot)
-    // is dropped: while the slot holds it, no fetch can write the previous core.
-    return fw_version_eq(armed, t->rec.prev_version) ? FW_TRIAL_DO_INSTALL : FW_TRIAL_DO_DISARM;
+  if (prev_armed && !t->fetching) {
+    return FW_TRIAL_DO_INSTALL;
   }
   if (t->fetch_counted) {
     // The attempt is in NVM before it starts, so one a reset cuts short still counts.

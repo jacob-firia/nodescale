@@ -76,8 +76,6 @@ typedef enum {
   FW_TRIAL_DO_SAVE,     /* write the record (erase it in state NONE), then fw_trial_saved() */
   FW_TRIAL_DO_FETCH,    /* fetch prev_version into the slot, then fw_trial_fetched() */
   FW_TRIAL_DO_INSTALL,  /* install the previous core now held in the slot: commit, reboot */
-  FW_TRIAL_DO_DISARM,   /* drop the image the slot holds armed, which is not the previous core:
-                           the slot takes no fetch while it holds one */
 } fw_trial_do_t;
 
 typedef struct {
@@ -88,6 +86,8 @@ typedef struct {
   uint32_t next_fetch_ms;  /* uptime before which no fetch starts */
   uint32_t fetches;      /* fetches started this boot */
   bool committed;        /* this boot has committed a core: the trial waits for the reboot */
+  bool took_back;        /* this boot took its own trial back: the commit cut short left its image
+                            staged, which the port drops before the boot arms it again */
 } fw_trial_t;
 
 /**
@@ -111,10 +111,10 @@ void fw_trial_confirm(fw_trial_t *t);
 
 /**
  * The next thing to do, at uptime @p now_ms. @p can_fetch: the node knows a
- * gateway to fetch from and no other download holds the slot. @p armed: the
- * version of the core image the slot holds checked and armed, or 0 for none.
+ * gateway to fetch from and no other download holds the slot. @p prev_armed:
+ * the slot holds the previous core, checked and armed.
  */
-fw_trial_do_t fw_trial_next(fw_trial_t *t, uint32_t now_ms, bool can_fetch, float armed);
+fw_trial_do_t fw_trial_next(fw_trial_t *t, uint32_t now_ms, bool can_fetch, bool prev_armed);
 
 /** The record asked for by FW_TRIAL_DO_SAVE is in NVM. */
 void fw_trial_saved(fw_trial_t *t);

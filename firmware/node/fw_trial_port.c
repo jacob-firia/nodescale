@@ -96,8 +96,9 @@ static void tick(void *arg)
   bool have_gateway = net_core_gateway(&gateway);
   bool can_fetch = have_gateway && !fw_fetch_active() && !fw_slot_held() && !fw_slot_check_pending();
   float prev = s_trial.rec.prev_version;
+  bool prev_armed = prev > 0.0f && fw_version_eq(fw_slot_armed_version(), prev);
 
-  switch (fw_trial_next(&s_trial, uptime_ms(), can_fetch, fw_slot_armed_version())) {
+  switch (fw_trial_next(&s_trial, uptime_ms(), can_fetch, prev_armed)) {
     case FW_TRIAL_DO_NOTHING:
       break;
     case FW_TRIAL_DO_SAVE:
@@ -116,11 +117,6 @@ static void tick(void *arg)
     case FW_TRIAL_DO_INSTALL:
       app_log_info("Self-recovery: reinstalling the previous core v%.1f\n", (double)prev);
       (void)fw_slot_commit_if_armed(prev);  // refused now (a check pending), asked again next tick
-      break;
-    case FW_TRIAL_DO_DISARM:
-      app_log_info("Self-recovery: dropping the armed v%.1f to fetch v%.1f\n", (double)fw_slot_armed_version(),
-                   (double)prev);
-      fw_slot_disarm_for(prev);  // refused while a commit runs: asked again next tick
       break;
   }
   if ((fw_trial_state_t)s_trial.rec.state != before) {
@@ -143,6 +139,14 @@ void fw_trial_port_init(void)
   fw_trial_boot(&s_trial, present ? &rec : NULL, FW_MAIN_VERSION);
   if (s_trial.dirty) {
     save();
+  }
+  if (s_trial.took_back) {
+    // The commit this core made never installed: its image, still staged,
+    // goes before the boot's restore arms it again, so a revert can fetch the
+    // previous core. A goal that still names it downloads it again.
+    core_log(APP_LOG_LEVEL_WARNING, "Self-recovery: core v%.1f takes its trial back; its staged commit dropped\n",
+             (double)FW_MAIN_VERSION);
+    fw_slot_forget_staged();
   }
   switch ((fw_trial_state_t)s_trial.rec.state) {
     case FW_TRIAL_ON_TRIAL:
