@@ -163,7 +163,9 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
 - **At commit** (`fw_slot.c`, after the image is set to bootload, before the reboot), the port
   writes a trial record to NV (`NV_KEY_FW_TRIAL`): the new version and the running one, the
   previous core. A core on trial that commits another keeps the last confirmed one as the
-  previous, and its own boot count until the new core first runs. A reset before the commit's
+  previous, and its own boot count until the new core first runs; so does a core putting the
+  previous one back (reverting or awaiting it), its boot count then the full one, so it reverts
+  again at its next boot if the new core never runs. A reset before the commit's
   reboot, or an install the bootloader refuses, boots the running core again (§2.2). Its boot
   drops a record naming a core that never ran or, when that core was on trial itself, takes its
   own trial back and counts this boot after its earlier ones, so it is still replaced if it is bad.

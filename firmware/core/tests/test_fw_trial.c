@@ -13,7 +13,7 @@
 // confirms once the gateway hears it) or bad (it never does, and may crash),
 // and a gateway whose fetches succeed or fail by
 // the scenario's script. A scenario's new core may itself commit a third, bad
-// core while it is on trial. The port's loop is the firmware's
+// core while it is on trial or putting the previous core back. The port's loop is the firmware's
 // (firmware/node/fw_trial_port.c): each second, confirm if the core can, then
 // do what fw_trial_next() asks. As in the port, whichever core runs confirms
 // once it is registered, the old core included, and a commit's reboot waits a
@@ -68,24 +68,32 @@ typedef struct {
   int fetch_fail_first;    // fetches that fail before the gateway serves the file (-1: all)
   uint32_t gateway_down_ms;  // the gateway answers nothing until this node time
   float refused;           // the core whose image the bootloader refuses (0: none)
-  bool third;              // the new core, on trial, commits THIRD, which never registers
+  int third;               // the new core's trial state in which it commits THIRD, which never registers
+                           // (FW_TRIAL_ON_TRIAL, FW_TRIAL_REVERTING, FW_TRIAL_AWAITING; 0: never)
   unsigned ends;           // end_t: the end states this scenario may reach
 } scenario_t;
 
 static const scenario_t SCENARIOS[] = {
-    {"a good core confirms", true, 0, 0, 0, 0.0f, false, END_CONFIRMED},
-    {"a core that never registers is replaced", false, 0, 0, 0, 0.0f, false, END_REINSTALLED},
-    {"a crash-looping core is replaced", false, 50000, 0, 0, 0.0f, false, END_REINSTALLED},
-    {"a fetch that keeps failing awaits", false, 0, -1, 0, 0.0f, false, END_AWAITING},
-    {"a crash-looping core whose fetch keeps failing awaits", false, 50000, -1, 0, 0.0f, false, END_AWAITING},
-    {"the old core comes back when the gateway does", false, 0, 5, 0, 0.0f, false, END_REINSTALLED},
-    {"a TFTP failure is retried", false, 0, 1, 0, 0.0f, false, END_REINSTALLED},
-    {"a good core behind a gateway outage", true, 0, 0, 20u * 60u * 1000u, 0.0f, false,
+    {"a good core confirms", true, 0, 0, 0, 0.0f, 0, END_CONFIRMED},
+    {"a core that never registers is replaced", false, 0, 0, 0, 0.0f, 0, END_REINSTALLED},
+    {"a crash-looping core is replaced", false, 50000, 0, 0, 0.0f, 0, END_REINSTALLED},
+    {"a fetch that keeps failing awaits", false, 0, -1, 0, 0.0f, 0, END_AWAITING},
+    {"a crash-looping core whose fetch keeps failing awaits", false, 50000, -1, 0, 0.0f, 0, END_AWAITING},
+    {"the old core comes back when the gateway does", false, 0, 5, 0, 0.0f, 0, END_REINSTALLED},
+    {"a TFTP failure is retried", false, 0, 1, 0, 0.0f, 0, END_REINSTALLED},
+    {"a good core behind a gateway outage", true, 0, 0, 20u * 60u * 1000u, 0.0f, 0,
      END_CONFIRMED | END_REINSTALLED},
-    {"a refused install leaves the old core", true, 0, 0, 0, NEW, false, END_UNCHANGED},
-    {"a bad core on trial that commits a bad third is replaced", false, 0, 0, 0, 0.0f, true, END_REINSTALLED},
-    {"a bad core on trial whose third is refused is replaced", false, 0, 0, 0, THIRD, true, END_REINSTALLED},
-    {"a good core on trial that commits a bad third", true, 0, 0, 0, 0.0f, true, END_CONFIRMED | END_REINSTALLED},
+    {"a refused install leaves the old core", true, 0, 0, 0, NEW, 0, END_UNCHANGED},
+    {"a bad core on trial that commits a bad third is replaced", false, 0, 0, 0, 0.0f, FW_TRIAL_ON_TRIAL,
+     END_REINSTALLED},
+    {"a bad core on trial whose third is refused is replaced", false, 0, 0, 0, THIRD, FW_TRIAL_ON_TRIAL,
+     END_REINSTALLED},
+    {"a good core on trial that commits a bad third", true, 0, 0, 0, 0.0f, FW_TRIAL_ON_TRIAL,
+     END_CONFIRMED | END_REINSTALLED},
+    {"a reverting core that commits a bad third is replaced", false, 0, 2, 0, 0.0f, FW_TRIAL_REVERTING,
+     END_REINSTALLED},
+    {"an awaiting core that commits a bad third is replaced", false, 0, 5, 0, 0.0f, FW_TRIAL_AWAITING,
+     END_REINSTALLED},
 };
 
 // ------------------------------------------------------------------ the node
@@ -258,9 +266,10 @@ static bool tick(node_t *n, const scenario_t *sc)
   }
   confirm_if_registered(n, sc);
 
-  // The gateway's next rollout reaches the new core while it is on trial.
-  if (sc->third && !n->third_committed && n->running == NEW && n->uptime_ms >= THIRD_MS &&
-      n->t.rec.state == FW_TRIAL_ON_TRIAL && !n->fetch_running) {
+  // The gateway's next rollout reaches the new core in the scenario's trial
+  // state (sc->third), between fetches, the slot free or already holding the third.
+  if (sc->third != 0 && n->t.rec.state == sc->third && !n->third_committed && n->running == NEW &&
+      n->uptime_ms >= THIRD_MS && !n->fetch_running && (n->slot_armed == 0.0f || n->slot_armed == THIRD)) {
     n->slot_armed = THIRD;
     (void)commit(n, sc, THIRD);
     return true;
@@ -588,6 +597,47 @@ static void test_outgoing_core(void)
   printf("  ok: in a commit's reboot delay, the outgoing core's tick leaves the trial as committed\n");
 }
 
+// A core putting the previous core back that commits a third keeps the last
+// good core as the previous: the third goes on trial against it, and the
+// committing core, booting again before the third runs, reverts at once.
+static void test_commit_while_reverting(void)
+{
+  snprintf(g_run, sizeof g_run, "a commit while reverting");
+  const uint8_t states[] = {FW_TRIAL_REVERTING, FW_TRIAL_AWAITING};
+  for (size_t i = 0; i < sizeof states; i++) {
+    fw_trial_t t;
+    fw_trial_record_t rec = {FW_TRIAL_MAGIC, states[i], 1, 2, 0, NEW, OLD};
+    fw_trial_boot(&t, &rec, NEW);
+    fw_trial_saved(&t);
+    fw_trial_commit(&t, THIRD, NEW);
+    if (t.rec.state != FW_TRIAL_ON_TRIAL || t.rec.new_version != THIRD || t.rec.prev_version != OLD ||
+        t.rec.boots != 0 || !t.dirty) {
+      FAIL("a %s core's commit of a third lost the last good core", fw_trial_state_name((fw_trial_state_t)states[i]));
+    }
+    fw_trial_saved(&t);
+    fw_trial_record_t saved = t.rec;
+    fw_trial_boot(&t, &saved, THIRD);
+    if (t.rec.state != FW_TRIAL_ON_TRIAL || t.rec.new_version != THIRD || t.rec.prev_version != OLD ||
+        t.rec.boots != 1) {
+      FAIL("the third core committed while reverting did not boot on trial against the last good core");
+    }
+    fw_trial_boot(&t, &saved, NEW);
+    if (t.rec.state != FW_TRIAL_REVERTING || t.rec.new_version != NEW || t.rec.prev_version != OLD) {
+      FAIL("a %s core booting again before its third ran did not revert",
+           fw_trial_state_name((fw_trial_state_t)states[i]));
+    }
+    // Committing the running core again changes nothing: the revert goes on.
+    fw_trial_boot(&t, &rec, NEW);
+    fw_trial_saved(&t);
+    fw_trial_record_t before = t.rec;
+    fw_trial_commit(&t, NEW, NEW);
+    if (memcmp(&t.rec, &before, sizeof before) != 0 || t.dirty) {
+      FAIL("a %s core's commit of itself changed its record", fw_trial_state_name((fw_trial_state_t)states[i]));
+    }
+  }
+  printf("  ok: a commit while reverting keeps the last good core as the previous\n");
+}
+
 int main(void)
 {
   printf("fw_trial:\n");
@@ -613,6 +663,7 @@ int main(void)
   test_records();
   test_outgoing_core();
   test_reset_before_install();
+  test_commit_while_reverting();
   for (unsigned st = 0; st < FW_TRIAL_STATE_COUNT; st++) {
     if ((g_states_seen & (1u << st)) == 0) {
       snprintf(g_run, sizeof g_run, "coverage");

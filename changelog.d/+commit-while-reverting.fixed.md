@@ -1,0 +1,1 @@
+A core putting the previous core back that commits another core keeps the last confirmed core as the previous one, so the new core, if it never confirms, is replaced by that core and not by the unconfirmed one.

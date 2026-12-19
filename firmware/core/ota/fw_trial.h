@@ -64,8 +64,9 @@ typedef struct {
   uint8_t state;        /* fw_trial_state_t */
   uint8_t boots;        /* boots of the new core on trial */
   uint8_t fetch_fails;  /* fetches started since the last success, counted before each starts */
-  uint8_t from_boots;   /* ON_TRIAL, committed by a core itself on trial: that core's boots, until
-                           the new core first runs (0 otherwise, and in records that predate it) */
+  uint8_t from_boots;   /* ON_TRIAL, committed by a core itself on trial: that core's boots (all of
+                           them for one that was reverting), until the new core first runs (0
+                           otherwise, and in records that predate it) */
   float new_version;    /* the core on trial (or reverted) */
   float prev_version;   /* the core it replaced, the one reinstalled */
 } fw_trial_record_t;
@@ -99,7 +100,8 @@ void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running)
 
 /**
  * The node is about to reboot into @p version, replacing @p running. Puts the
- * new core on trial; the port saves the record before the reboot. The revert's
+ * new core on trial; the port saves the record before the reboot. A core on
+ * trial or reverting keeps the last good core as the previous; the revert's
  * own install keeps the revert's record. Until the reboot, the trial does
  * nothing but finish writing its record: the core still running is the one being replaced, so neither its
  * registration nor its uptime says anything about the core the record names.

@@ -126,11 +126,17 @@ void fw_trial_commit(fw_trial_t *t, float version, float running)
   if (reverting(t) && fw_version_eq(version, t->rec.prev_version)) {
     return;  // the revert's own install: its record stands until the previous core runs
   }
-  if (t->rec.state == FW_TRIAL_ON_TRIAL) {
-    // A core on trial that commits another keeps the last good one as the
-    // previous, and its own boots until the new one runs: booting again
-    // before that, it takes its own trial back (fw_trial_boot()).
-    t->rec.from_boots = t->rec.boots;
+  if (reverting(t) && fw_version_eq(version, running)) {
+    return;  // the same core again: the revert goes on when it boots
+  }
+  if (t->rec.state == FW_TRIAL_ON_TRIAL || reverting(t)) {
+    // A core on trial, or one putting the previous core back, that commits
+    // another keeps the last good one as the previous, and its own boots
+    // until the new one runs: booting again before that, it takes its own
+    // trial back (fw_trial_boot()). A reverting core's are its full count,
+    // so it reverts again at once.
+    t->rec.from_boots = t->rec.state == FW_TRIAL_ON_TRIAL ? t->rec.boots : FW_TRIAL_MAX_BOOTS;
+    set_state(t, FW_TRIAL_ON_TRIAL);
     t->rec.new_version = version;
     t->rec.boots = 0;
     t->rec.fetch_fails = 0;
