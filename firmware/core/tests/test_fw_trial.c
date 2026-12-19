@@ -6,11 +6,12 @@
 //
 // The simulation is the node around the policy, modelled after a bootloader
 // simulator: NVM holding the trial record, the slot holding an armed image
-// across resets, a bootloader that installs only at the commit's own reboot (as
-// the node's single-slot bootloader does: setting an image to bootload writes
-// nothing, so any other reset boots the running core again) and may refuse the
-// image, a core that is good (it confirms once the gateway hears it) or bad (it
-// never does, and may crash), and a gateway whose fetches succeed or fail by
+// across resets and taking no fetch while it does, a bootloader that installs
+// only at the commit's own reboot (as the node's single-slot bootloader does:
+// setting an image to bootload writes nothing, so any other reset boots the
+// running core again) and may refuse the image, a core that is good (it
+// confirms once the gateway hears it) or bad (it never does, and may crash),
+// and a gateway whose fetches succeed or fail by
 // the scenario's script. A scenario's new core may itself commit a third, bad
 // core while it is on trial. The port's loop is the firmware's
 // (firmware/node/fw_trial_port.c): each second, confirm if the core can, then
@@ -111,7 +112,7 @@ typedef struct {
   int resets;              // resets of any kind
   int new_boots;           // boots of the new core before the first revert install
   bool installed_old;
-  bool third_committed;    // the new core's commit of the third was made (the gateway sends it once)
+  bool third_committed;    // the new core's commit of the third recorded its trial (the gateway sends it till then)
   int steps;
   int reset_after[2];      // inject a reset after these steps (-1: none)
   int injected;
@@ -191,7 +192,7 @@ static void delay_tick(node_t *n, const scenario_t *sc)
 {
   confirm_if_registered(n, sc);
   for (;;) {
-    fw_trial_do_t act = fw_trial_next(&n->t, n->uptime_ms, !n->fetch_running, false);
+    fw_trial_do_t act = fw_trial_next(&n->t, n->uptime_ms, !n->fetch_running, 0.0f);
     see_state(n);
     if (act == FW_TRIAL_DO_NOTHING) {
       return;
@@ -217,6 +218,9 @@ static bool commit(node_t *n, const scenario_t *sc, float version)
   see_state(n);
   if (n->t.dirty) {
     save(n);
+  }
+  if (version == THIRD) {
+    n->third_committed = true;
   }
   delay_tick(n, sc);  // the reboot's delay: the outgoing core's tick still runs
   if (step(n, sc)) {
@@ -257,15 +261,13 @@ static bool tick(node_t *n, const scenario_t *sc)
   // The gateway's next rollout reaches the new core while it is on trial.
   if (sc->third && !n->third_committed && n->running == NEW && n->uptime_ms >= THIRD_MS &&
       n->t.rec.state == FW_TRIAL_ON_TRIAL && !n->fetch_running) {
-    n->third_committed = true;
     n->slot_armed = THIRD;
     (void)commit(n, sc, THIRD);
     return true;
   }
 
   // The node knows a gateway's address whether or not it answers; only a running fetch stops another.
-  fw_trial_do_t act = fw_trial_next(&n->t, n->uptime_ms, !n->fetch_running,
-                                    n->slot_armed > 0.0f && n->slot_armed == n->t.rec.prev_version);
+  fw_trial_do_t act = fw_trial_next(&n->t, n->uptime_ms, !n->fetch_running, n->slot_armed);
   g_actions_seen |= 1u << act;
   see_state(n);
   switch (act) {
@@ -284,15 +286,32 @@ static bool tick(node_t *n, const scenario_t *sc)
       }
       n->started_this_boot = true;
       n->fetches++;
+      if (n->slot_armed > 0.0f) {
+        // The slot takes no writer while an image is armed (fw_slot.c's begin()): the
+        // fetch fails to start, as the port reports it.
+        n->last_fetch_end_ms = n->uptime_ms;
+        fw_trial_fetched(&n->t, false, n->uptime_ms);
+        see_state(n);
+        return false;
+      }
       n->fetch_running = true;
       n->fetch_end_ms = n->uptime_ms + FETCH_MS;
       n->fetch_version = n->t.rec.prev_version;
       return step(n, sc);
     case FW_TRIAL_DO_INSTALL:
+      if (n->slot_armed != n->t.rec.prev_version) {
+        FAIL("an install with v%.1f armed, not the previous core", (double)n->slot_armed);
+      }
       n->policy_reboots++;
       n->installed_old = true;
       (void)commit(n, sc, n->t.rec.prev_version);
       return true;
+    case FW_TRIAL_DO_DISARM:
+      if (n->slot_armed == 0.0f || n->slot_armed == n->t.rec.prev_version) {
+        FAIL("a disarm with v%.1f armed", (double)n->slot_armed);
+      }
+      n->slot_armed = 0.0f;  // the image and its staged record dropped
+      return step(n, sc);
   }
   FAIL("unknown action %d", (int)act);
 }
@@ -484,7 +503,7 @@ static void test_reset_before_install(void)
   }
   // Its own trial runs on: past its window it reverts to the last confirmed core.
   fw_trial_saved(&t);
-  if (fw_trial_next(&t, FW_TRIAL_WINDOW_MS, true, false) != FW_TRIAL_DO_SAVE || t.rec.state != FW_TRIAL_REVERTING ||
+  if (fw_trial_next(&t, FW_TRIAL_WINDOW_MS, true, 0.0f) != FW_TRIAL_DO_SAVE || t.rec.state != FW_TRIAL_REVERTING ||
       t.rec.prev_version != OLD) {
     FAIL("a core on trial that took its trial back did not revert past its window");
   }
@@ -537,7 +556,7 @@ static void test_outgoing_core(void)
   if (t.rec.state != FW_TRIAL_ON_TRIAL) {
     FAIL("the core being replaced confirmed the new core's trial");
   }
-  if (fw_trial_next(&t, long_up, true, false) != FW_TRIAL_DO_NOTHING || t.rec.state != FW_TRIAL_ON_TRIAL) {
+  if (fw_trial_next(&t, long_up, true, 0.0f) != FW_TRIAL_DO_NOTHING || t.rec.state != FW_TRIAL_ON_TRIAL) {
     FAIL("the core being replaced acted on the new core's trial at its own uptime");
   }
   fw_trial_record_t r = t.rec;
@@ -558,7 +577,7 @@ static void test_outgoing_core(void)
   fw_trial_saved(&t);
   fw_trial_commit(&t, OLD, NEW);
   fw_trial_confirm(&t);
-  if (t.rec.state != FW_TRIAL_REVERTING || fw_trial_next(&t, long_up, true, false) != FW_TRIAL_DO_NOTHING) {
+  if (t.rec.state != FW_TRIAL_REVERTING || fw_trial_next(&t, long_up, true, 0.0f) != FW_TRIAL_DO_NOTHING) {
     FAIL("the reverting core's tick in the revert's reboot delay changed its record");
   }
   r = t.rec;
@@ -600,7 +619,7 @@ int main(void)
       FAIL("no run reached state %s", fw_trial_state_name((fw_trial_state_t)st));
     }
   }
-  for (unsigned a = FW_TRIAL_DO_NOTHING; a <= FW_TRIAL_DO_INSTALL; a++) {
+  for (unsigned a = FW_TRIAL_DO_NOTHING; a <= FW_TRIAL_DO_DISARM; a++) {
     if ((g_actions_seen & (1u << a)) == 0) {
       snprintf(g_run, sizeof g_run, "coverage");
       FAIL("no run asked for action %u", a);

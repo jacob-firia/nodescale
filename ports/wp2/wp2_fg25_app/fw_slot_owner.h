@@ -68,9 +68,10 @@ void fw_slot_delta_goal_seen(float goal, float cur);
 /** The core's own image held armed for its commit property, or 0. */
 float fw_slot_armed_version(void);
 
-/** If the FG25 goal @p goal (negative: a multicast enrollment for |goal|) no
- *  longer names the armed image, drop it and its record, so the slot takes
- *  writers again; nothing for no goal, nor while committing.
+/** If the FG25 goal @p goal (negative: a multicast enrollment for |goal|), or
+ *  the core self-recovery puts back, no longer names the armed image, drop it
+ *  and its record, so the slot takes writers again; nothing for no goal, nor
+ *  while committing.
  *  While an image is armed or committing, fw_slot_begin() refuses every
  *  writer. */
 void fw_slot_disarm_for(float goal);

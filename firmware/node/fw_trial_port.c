@@ -96,9 +96,8 @@ static void tick(void *arg)
   bool have_gateway = net_core_gateway(&gateway);
   bool can_fetch = have_gateway && !fw_fetch_active() && !fw_slot_held() && !fw_slot_check_pending();
   float prev = s_trial.rec.prev_version;
-  bool prev_armed = prev > 0.0f && fw_version_eq(fw_slot_armed_version(), prev);
 
-  switch (fw_trial_next(&s_trial, uptime_ms(), can_fetch, prev_armed)) {
+  switch (fw_trial_next(&s_trial, uptime_ms(), can_fetch, fw_slot_armed_version())) {
     case FW_TRIAL_DO_NOTHING:
       break;
     case FW_TRIAL_DO_SAVE:
@@ -117,6 +116,11 @@ static void tick(void *arg)
     case FW_TRIAL_DO_INSTALL:
       app_log_info("Self-recovery: reinstalling the previous core v%.1f\n", (double)prev);
       (void)fw_slot_commit_if_armed(prev);  // refused now (a check pending), asked again next tick
+      break;
+    case FW_TRIAL_DO_DISARM:
+      app_log_info("Self-recovery: dropping the armed v%.1f to fetch v%.1f\n", (double)fw_slot_armed_version(),
+                   (double)prev);
+      fw_slot_disarm_for(prev);  // refused while a commit runs: asked again next tick
       break;
   }
   if ((fw_trial_state_t)s_trial.rec.state != before) {

@@ -133,7 +133,8 @@ the bootloader installs from it, and finishes from it an install a power cut int
 with `a core image is armed: commit it, or change the goal` (§7). An `fwMainSet` naming another
 version, an install's or a multicast enrollment's, disarms the image (`fw_slot_disarm_for()`, from
 `ota_mgr.c`, before anything else the goal starts): `fwMainArm` returns to 0, the staged record is
-deleted, and the new goal's download may begin. A committing image is never disarmed.
+deleted, and the new goal's download may begin. A revert disarms any image but the previous core
+the same way (§2.3). A committing image is never disarmed.
 
 ### 2.2 Commit
 
@@ -173,10 +174,12 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   reboot (200 ms) the trial does nothing but finish writing its record: the tick that runs then is the outgoing core's, whose
   registration and uptime say nothing about the new one, so it neither confirms nor starts a revert.
 - **The revert** fetches the previous core by TFTP (`main-v<M>_<m>.gbl`, §2.1) from the gateway
-  the node knows, and once the slot holds it checked and armed, commits it as in §2.2. Each attempt
-  is counted in NV before it starts, so one a reset cuts short still counts. A boot's first attempt
-  starts at once, so a core that crashes soon after boot still gets a whole fetch in; later
-  attempts in the same boot wait 30 s doubling to an hour.
+  the node knows, and once the slot holds it checked and armed, commits it as in §2.2. The slot
+  takes no fetch while it holds another image armed (§2.1), so the revert first drops one that is
+  not the previous core, such as a third core whose commit a reset cut short, which the boot armed
+  again. Each attempt is counted in NV before it starts, so one a reset cuts short still counts. A
+  boot's first attempt starts at once, so a core that crashes soon after boot still gets a whole
+  fetch in; later attempts in the same boot wait 30 s doubling to an hour.
 - **Awaiting the previous core.** After 3 attempts without success the node stays on the new core
   and reports `ERROR`/`REVERT_PENDING` on `fwMainSta`/`fwMainErr`. It counts no more boots toward a
   revert, so it never boot-loops, and it keeps fetching: within a boot on the backoff, and across

@@ -1957,7 +1957,7 @@ void fw_slot_disarm_for(float goal)
   if (goal == 0.0f || s_armed_version <= 0.0f || fw_version_eq(goal, s_armed_version) || s_committing) {
     return;
   }
-  app_log_info("%s image v%.1f disarmed: the goal changed\n", self_name(), (double)s_armed_version);
+  app_log_info("%s image v%.1f disarmed for v%.1f\n", self_name(), (double)s_armed_version, (double)goal);
   s_armed_version = 0.0f;
   set_armed_prop(0.0f);
   fw_slot_forget_staged();
