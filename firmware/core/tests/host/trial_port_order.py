@@ -1,24 +1,35 @@
 # SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Hold the trial port's boot to the order test_fw_trial simulates.
+"""Hold the trial port's boot to the policy's steps.
 
-test_fw_trial runs the boot's steps as fw_trial_boot_next() orders them, with
-a reset after each. The port must do the same: fw_trial_port_init() hands
-every step to boot_steps(), which asks fw_trial_boot_next() for each, and no
-other code in the port drops the staged record or saves at boot.
+The order of the boot's steps is the policy's own code, fw_trial_boot_steps(),
+which test_fw_trial runs with a reset after each step. This reads the port and
+fails unless it hands its boot to that function:
 
-  trial_port_order.py <fw_trial_port.c>   exit 1 naming what breaks the order
+- fw_trial_port_init() calls fw_trial_boot_steps() as the statement right
+  after fw_trial_boot(), and does no step of its own (no save, no drop, no
+  tick, no NV write);
+- only drop_staged(), the drop the port passes in, drops the staged record,
+  and it saves nothing.
+
+It reads names, so it cannot see a step hidden in another helper; the order
+itself is not the port's to change.
+
+  trial_port_order.py <fw_trial_port.c>   exit 1 naming each problem
 """
 import re
 import sys
 
+TOKENS = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//[^\n]*|/\*.*?\*/', re.S)
+
 
 def code_of(text):
-    """The C text with its comments and string literals blanked."""
-    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
-    text = re.sub(r"//[^\n]*", " ", text)
-    return re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
+    """The C text with string and character literals emptied and comments blanked, in one pass."""
+    def blank(m):
+        s = m.group(0)
+        return s[0] * 2 if s[0] in "\"'" else " "
+    return TOKENS.sub(blank, text)
 
 
 def body(code, name):
@@ -40,27 +51,26 @@ def calls(code, fn):
 
 def problems(text):
     code = code_of(text)
-    steps = body(code, "boot_steps")
     init = body(code, "fw_trial_port_init")
-    if steps is None:
-        return ["no boot_steps()"]
+    drop = body(code, "drop_staged")
     if init is None:
         return ["no fw_trial_port_init()"]
+    if drop is None:
+        return ["no drop_staged()"]
     found = []
-    for fn in ("fw_trial_boot_next", "fw_slot_forget_staged", "fw_trial_dropped", "save"):
-        if not calls(steps, fn):
-            found.append("boot_steps() does not call %s()" % fn)
-    boot_at = re.search(r"\bfw_trial_boot\s*\(", init)
-    steps_at = re.search(r"\bboot_steps\s*\(", init)
-    if not boot_at or not steps_at or steps_at.start() < boot_at.start():
-        found.append("fw_trial_port_init() does not call boot_steps() after fw_trial_boot()")
-    for fn in ("save", "fw_slot_forget_staged", "fw_trial_dropped", "nvm3_writeData", "nvm3_deleteObject"):
+    if not re.search(r"\bfw_trial_boot\s*\([^;]*\)\s*;\s*fw_trial_boot_steps\s*\(", init):
+        found.append("fw_trial_port_init() does not call fw_trial_boot_steps() right after fw_trial_boot()")
+    for fn in ("save", "save_step", "drop_staged", "tick", "fw_slot_forget_staged", "fw_slot_drop_staged",
+               "fw_trial_dropped", "fw_trial_next", "nvm3_writeData", "nvm3_deleteObject"):
         if calls(init, fn):
             found.append("fw_trial_port_init() calls %s() itself" % fn)
-    rest = code.replace(steps, "")
-    for fn in ("fw_slot_forget_staged", "fw_trial_dropped", "fw_trial_boot_next"):
+    rest = code.replace(drop, "")
+    for fn in ("fw_slot_forget_staged", "fw_slot_drop_staged"):
         if calls(rest, fn):
-            found.append("%s() is called outside boot_steps()" % fn)
+            found.append("%s() is called outside drop_staged()" % fn)
+    for fn in ("save", "save_step", "nvm3_writeData"):
+        if calls(drop, fn):
+            found.append("drop_staged() calls %s()" % fn)
     return found
 
 

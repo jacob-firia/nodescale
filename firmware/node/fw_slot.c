@@ -212,6 +212,14 @@ void fw_slot_forget_staged(void)
   (void)nvm3_deleteObject(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE);
 }
 
+bool fw_slot_drop_staged(void)
+{
+  fw_slot_forget_staged();
+  uint32_t type;
+  size_t len;
+  return nvm3_getObjectInfo(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE, &type, &len) == ECODE_NVM3_ERR_KEY_NOT_FOUND;
+}
+
 // --------------------------------------------------------------- backend
 //
 // Where the bytes live. On the node (and dk_fg25) the bootloader's

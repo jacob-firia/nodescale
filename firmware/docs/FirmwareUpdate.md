@@ -172,11 +172,14 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   replaced if it is bad. Taking it back, the boot deletes the staged record of the commit that
   never installed, then saves the record, both before the boot's restore (§2.1) would arm that
   image again: the slot takes no fetch while it holds an armed image, so the revert could not
-  fetch the previous core. In that order a reset between the two takes the trial back again. A
-  goal that still names that core downloads and arms it again while the core is on trial; the
-  gateway's next commit then installs it on trial against the last confirmed core, and until that
-  commit the revert's fetches fail, as with any image the gateway armed. A core committed over
-  USB is written again.- **At boot**, before the coprocessor link and the network (`app_init.c`), the record counts the
+  fetch the previous core. In that order a reset between the two takes the trial back again; a
+  delete that fails holds the save until the tick's next try deletes it. Both steps are the
+  policy's (`fw_trial_boot_steps()`), which the port runs. A goal that still names that core
+  downloads and arms it again while the core is on trial, and the gateway's commit of it installs
+  it on trial against the last confirmed core. If the revert starts first (the window passes, or a
+  reset takes the bad core past its boots), that image blocks the revert's fetches as any image
+  the gateway armed does, until the gateway commits it.
+- **At boot**, before the coprocessor link and the network (`app_init.c`), the record counts the
   boot of a core on trial. The fourth boot starts the revert.
 - **The confirm** clears the record. A confirm that comes late, while the revert is still
   fetching, also cancels it: a core that reaches the gateway is good. From a commit to its
@@ -184,9 +187,10 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   registration and uptime say nothing about the new one, so it neither confirms nor starts a revert.
 - **The revert** fetches the previous core by TFTP (`main-v<M>_<m>.gbl`, §2.1) from the gateway
   the node knows, and once the slot holds it checked and armed, commits it as in §2.2. The trial
-  never drops an image another writer armed: one armed over USB (§7) or by the gateway waits for
-  its commit, unless the goal names another version, whose check disarms it (§2.1; while a node
-  awaits, the goal often still names the core that failed). A revert's fetch tried meanwhile fails
+  drops no image another writer armed but a take-back's own cut-short commit (above): one armed
+  over USB (§7) or by the gateway waits for its commit, unless the goal names another version,
+  whose check disarms it (§2.1; while a node awaits, the goal often still names the core that
+  failed). A revert's fetch tried meanwhile fails
   and counts as one. Each attempt is counted in NV before it starts, so one a reset cuts short
   still counts. A boot's first attempt starts at once, so a core that crashes soon after boot
   still gets a whole fetch in; later attempts in the same boot wait 30 s doubling to an hour.

@@ -99,11 +99,15 @@ bool fw_slot_held(void);
 /** fw_slot_begin() for the session that holds the slot. */
 bool fw_slot_begin_held(fw_image_target_t target, uint32_t image_size);
 
-/** Forget the staged record (the MG24 bootloader rejected the image, the
- *  slot could not be read, or a core took its trial back from a commit that
- *  never installed): the next campaign stages it again. Safe at boot, before
- *  fw_slot_restore_staged(). */
+/** Forget the staged record (the MG24 bootloader rejected the image, or the
+ *  slot could not be read): the next campaign stages it again. Safe at boot,
+ *  before fw_slot_restore_staged(). */
 void fw_slot_forget_staged(void);
+
+/** fw_slot_forget_staged() for a core that took its trial back from a commit
+ *  that never installed, at boot, before fw_slot_restore_staged(): true once
+ *  NV no longer holds the staged record. */
+bool fw_slot_drop_staged(void);
 
 /** Delete the staged MG24 record once the MG24 runs its version, unless still
  *  enrolled (a negative goal), so a node enrolled for the version it runs does
