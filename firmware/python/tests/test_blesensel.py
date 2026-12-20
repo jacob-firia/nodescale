@@ -140,26 +140,37 @@ def test_seen_holds_at_most_its_cap_keeping_the_strongest():
 # blesens.py on the fakes, with a stand-in for the listener nodescale.ble gives.
 
 class FakeBle:
-    """The core's listen as the application sees it: ``fail`` is the exception
-    the call raises, and ``accepts`` whether the coprocessor accepts a listen
-    the call made (False: a link that is down, or a coprocessor that never
-    answers or refuses the replay)."""
+    """The core's listen as the application sees it, with the core's rules.
+
+    ``coproc`` is whether the coprocessor runs a listen, and ``core`` what
+    ``listening()`` reports: a call the coprocessor answers OK sets both. A
+    call that fails raises ``fail`` and leaves ``core`` as it was; it sets
+    ``coproc`` only when ``applies`` (a request the coprocessor applied whose
+    answer was lost). ``restart()`` is a coprocessor restart: a new session,
+    in which neither runs.
+    """
 
     def __init__(self):
         self.listens = []
         self.callback = None
         self.fail = None
-        self.accepts = True
-        self.on = False
+        self.applies = False
+        self.coproc = False
+        self.core = False
 
     def listen(self, uuids, window_ms=1000, duty=25):
         self.listens.append(uuids)
         if self.fail is not None:
+            if self.applies:
+                self.coproc = bool(uuids)
             raise self.fail
-        self.on = bool(uuids)
+        self.coproc = self.core = bool(uuids)
 
     def listening(self):
-        return self.on and self.accepts
+        return self.core
+
+    def restart(self):
+        self.coproc = self.core = False
 
     def on_service_data(self, callback):
         self.callback = callback
@@ -232,115 +243,166 @@ def test_clearing_listen_en_stops_and_forgets(blesens):
     assert blesens.seen == {}
 
 
-def test_a_listener_that_refuses_raises_the_fault_and_retries_later(blesens, clock):
+EIO = OSError(5)          # the coprocessor refused it, or the link client's E_STATE or E_NO_SPACE
+ETIMEDOUT = OSError(110)
+
+
+@pytest.mark.parametrize("fail", [EIO, ETIMEDOUT, ValueError("the coprocessor refused the parameters")])
+def test_a_listen_that_fails_is_sent_again_and_is_the_fault_only_once_off_too_long(blesens, clock, fail):
+    """Suspended for the coprocessor's bootloader, its request table full, no
+    answer, or refused: the call raises, and listening() stays false."""
     ble = sys.modules["nodescale"].ble
-    ble.fail = OSError(5)
+    ble.fail = fail
+    blesens.apply_listen()            # the error does not end the task
+    assert ble.listens == [(UUID,)] and not ble.core and alarms() == 0
+    clock.now += blesens._RESEND_MS - 1
     blesens.apply_listen()
-    assert alarms() == fault()        # at once
-    clock.now += blesens._RETRY_MS - 1
-    blesens.apply_listen()
-    assert len(ble.listens) == 1      # not again until the retry time
-    ble.fail = None
+    assert len(ble.listens) == 1 and alarms() == 0   # not again before the resend time
     clock.now += 1
     blesens.apply_listen()
     assert ble.listens == [(UUID,), (UUID,)]
-    assert alarms() == fault()        # sent, not yet accepted
+    assert alarms() == fault()        # off for the fault time
+    ble.fail = None
+    clock.now += blesens._RESEND_MS
     blesens.apply_listen()
-    assert alarms() == 0
+    assert len(ble.listens) == 3 and ble.core
+    assert alarms() == 0              # cleared on the pass it is on
 
 
-def test_a_listen_the_core_refuses_as_bad_arguments_is_the_fault_too(blesens):
+def test_a_listen_that_lands_on_the_resend_is_no_fault(blesens, clock):
     ble = sys.modules["nodescale"].ble
-    ble.fail = ValueError("the coprocessor refused the parameters")
-    blesens.apply_listen()            # does not end the task
-    assert alarms() == fault()
-
-
-def test_a_listen_held_and_never_accepted_is_the_fault_and_is_sent_again(blesens, clock):
-    """Made while the coprocessor link is down, the call succeeds; the core
-    holds it, and a coprocessor too old to know the request refuses its
-    replay."""
-    ble = sys.modules["nodescale"].ble
-    ble.accepts = False
+    ble.fail = ETIMEDOUT
     blesens.apply_listen()
-    assert ble.listens == [(UUID,)] and alarms() == 0
-    clock.now += blesens._ACCEPT_MS - 1
+    ble.fail = None
+    clock.now += blesens._RESEND_MS
+    blesens.apply_listen()
+    assert ble.core and alarms() == 0
+
+
+def test_a_listen_applied_with_its_answer_lost_is_sent_again(blesens, clock):
+    ble = sys.modules["nodescale"].ble
+    ble.fail, ble.applies = ETIMEDOUT, True
+    blesens.apply_listen()
+    assert ble.coproc and not ble.listening()   # it runs; the core cannot know
+    ble.fail = None
+    clock.now += blesens._RESEND_MS
+    blesens.apply_listen()
+    assert ble.listens == [(UUID,), (UUID,)] and ble.listening() and alarms() == 0
+
+
+def test_a_coprocessor_restart_is_listened_again_at_once(blesens, clock):
+    ble = sys.modules["nodescale"].ble
+    blesens.apply_listen()
+    clock.now += 1000
+    blesens.apply_listen()
+    assert len(ble.listens) == 1      # on: nothing to send
+    ble.restart()
+    clock.now += 1000
+    blesens.apply_listen()
+    assert ble.listens == [(UUID,), (UUID,)] and ble.listening() and alarms() == 0
+
+
+def test_a_coprocessor_restart_is_the_fault_only_if_listening_stays_off(blesens, clock):
+    ble = sys.modules["nodescale"].ble
+    blesens.apply_listen()
+    ble.restart()
+    ble.fail = EIO                    # the link is not back yet
+    blesens.apply_listen()
+    clock.now += blesens._FAULT_MS - 1
     blesens.apply_listen()
     assert alarms() == 0
     clock.now += 1
     blesens.apply_listen()
     assert alarms() == fault()
-    clock.now += blesens._RETRY_MS - 1
-    blesens.apply_listen()
-    assert len(ble.listens) == 1
-    clock.now += 1
-    blesens.apply_listen()
-    assert ble.listens == [(UUID,), (UUID,)]   # sent again at the retry
-    ble.accepts = True                        # the link is back, and the replay accepted
+    ble.core = True                   # on, whatever made it so
     blesens.apply_listen()
     assert alarms() == 0
 
 
-def test_a_listen_accepted_in_time_is_no_fault(blesens, clock):
-    ble = sys.modules["nodescale"].ble
-    ble.accepts = False
-    blesens.apply_listen()
-    clock.now += blesens._ACCEPT_MS - 1
-    ble.accepts = True
-    blesens.apply_listen()
-    clock.now += blesens._ACCEPT_MS
-    blesens.apply_listen()
-    assert alarms() == 0 and len(ble.listens) == 1
-
-
-def test_a_short_link_loss_after_acceptance_is_no_fault(blesens, clock):
-    ble = sys.modules["nodescale"].ble
-    blesens.apply_listen()
-    clock.now += 60000
-    blesens.apply_listen()
-    ble.accepts = False               # a new link session, before its replay is answered
-    clock.now += blesens._ACCEPT_MS - 1
-    blesens.apply_listen()
-    assert alarms() == 0
-    clock.now += 1
-    blesens.apply_listen()
-    assert alarms() == fault()        # not back for the accept time
-
-
-def test_listen_off_on_a_listener_that_refuses_is_no_fault(blesens):
+def test_a_stop_that_fails_is_sent_again(blesens, clock):
     nodescale = sys.modules["nodescale"]
     blesns = fakes.feature("blesns")
-    nodescale.ble.fail = OSError(5)
+    ble = nodescale.ble
+    blesens.apply_listen()
+    nodescale.dm.write(blesns, blesns.LISTEN_EN, False)
+    ble.fail = ETIMEDOUT
+    blesens.apply_listen()            # sent at once: listen_en changed
+    assert ble.listens == [(UUID,), None] and ble.listening()
+    clock.now += blesens._RESEND_MS - 1
+    blesens.apply_listen()
+    assert len(ble.listens) == 2
+    ble.fail = None
+    clock.now += 1
+    blesens.apply_listen()
+    assert ble.listens == [(UUID,), None, None] and not ble.listening() and not ble.coproc
+    assert alarms() == 0
+
+
+def test_a_stop_applied_with_its_answer_lost_is_sent_again(blesens, clock):
+    nodescale = sys.modules["nodescale"]
+    blesns = fakes.feature("blesns")
+    ble = nodescale.ble
+    blesens.apply_listen()
+    nodescale.dm.write(blesns, blesns.LISTEN_EN, False)
+    ble.fail, ble.applies = ETIMEDOUT, True
+    blesens.apply_listen()
+    assert not ble.coproc and ble.listening()   # stopped; the core cannot know
+    ble.fail = None
+    clock.now += blesens._RESEND_MS
+    blesens.apply_listen()
+    assert ble.listens == [(UUID,), None, None] and not ble.listening()
+
+
+def test_listen_off_is_never_the_fault(blesens, clock):
+    nodescale = sys.modules["nodescale"]
+    blesns = fakes.feature("blesns")
+    ble = nodescale.ble
+    blesens.apply_listen()
+    nodescale.dm.write(blesns, blesns.LISTEN_EN, False)
+    ble.fail = EIO                    # the stop never lands
+    for _ in range(5):
+        blesens.apply_listen()
+        clock.now += blesens._FAULT_MS
+    assert ble.listening() and alarms() == 0
+
+
+def test_listen_off_on_a_listener_that_refuses_sends_nothing(blesens):
+    nodescale = sys.modules["nodescale"]
+    blesns = fakes.feature("blesns")
+    nodescale.ble.fail = EIO
     nodescale.dm.write(blesns, blesns.LISTEN_EN, False)
     blesens.apply_listen()
     blesens.apply_listen()
-    assert nodescale.ble.listens == []   # nothing was started, so nothing to stop
+    assert nodescale.ble.listens == []   # not listening, as asked
     assert alarms() == 0
 
 
-def test_turning_listen_off_clears_the_fault_and_stops_a_listen_that_timed_out(blesens):
-    """A listen the coprocessor did not answer may be on there: the core keeps
-    it, and the stop reaches the coprocessor."""
+def test_turning_listen_off_clears_the_fault(blesens, clock):
     nodescale = sys.modules["nodescale"]
     blesns = fakes.feature("blesns")
-    nodescale.ble.fail = OSError(110)     # ETIMEDOUT
+    nodescale.ble.fail = EIO
+    blesens.apply_listen()
+    clock.now += blesens._FAULT_MS
     blesens.apply_listen()
     assert alarms() == fault()
     nodescale.dm.write(blesns, blesns.LISTEN_EN, False)
-    blesens.apply_listen()                # the stop raises too, and is ignored
+    blesens.apply_listen()
     assert alarms() == 0
-    assert nodescale.ble.listens == [(UUID,), None]
 
 
-def test_turning_listen_off_stops_a_held_listen(blesens):
+def test_turning_listen_back_on_sends_at_once(blesens, clock):
     nodescale = sys.modules["nodescale"]
     blesns = fakes.feature("blesns")
-    nodescale.ble.accepts = False
+    ble = nodescale.ble
+    ble.fail = EIO
     blesens.apply_listen()
     nodescale.dm.write(blesns, blesns.LISTEN_EN, False)
-    nodescale.ble.fail = ValueError()
     blesens.apply_listen()
-    assert nodescale.ble.listens == [(UUID,), None]
+    nodescale.dm.write(blesns, blesns.LISTEN_EN, True)
+    ble.fail = None
+    clock.now += 1
+    blesens.apply_listen()            # not held back by the resend time
+    assert ble.listens == [(UUID,), (UUID,)] and ble.listening()
 
 
 def test_alarms_left_by_the_last_run_clear_once_their_condition_is_gone(blesens):
@@ -352,11 +414,22 @@ def test_alarms_left_by_the_last_run_clear_once_their_condition_is_gone(blesens)
     restarted = load_blesens()
     assert restarted.fault and restarted.overflow
     restarted.apply_listen()
-    assert nodescale.ble.listens == [(UUID,)]   # sent at once, not after a retry wait
+    assert nodescale.ble.listens == [(UUID,)]   # sent at once
+    assert alarms() == overflow()     # on: the fault clears in the same pass
     restarted.publish()
-    assert alarms() == fault()        # in range: none; accepted: not yet
-    restarted.apply_listen()
-    assert alarms() == 0
+    assert alarms() == 0              # in range: none
+
+
+def test_a_fault_left_by_the_last_run_stays_while_listening_stays_off(blesens, clock):
+    nodescale = sys.modules["nodescale"]
+    blesns = fakes.feature("blesns")
+    nodescale.dm.alarm_set(blesns, blesns.BLESNS_ALM_LISTEN_FAULT, True)
+    nodescale.ble.fail = EIO
+    restarted = load_blesens()
+    for _ in range(3):
+        restarted.apply_listen()
+        assert alarms() == fault()    # not cleared and raised again
+        clock.now += blesens._FAULT_MS // 2
 
 
 def test_a_fault_left_by_the_last_run_clears_when_listening_is_off(blesens):

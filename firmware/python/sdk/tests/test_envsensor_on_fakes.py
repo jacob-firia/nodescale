@@ -124,13 +124,26 @@ def test_a_listen_the_coprocessor_never_accepts_raises_the_fault(node):
     node.ble_accepts = False
     node.start()
     node.run_for(5)
-    assert 0 not in node.alarms("blesns")[0]   # within the accept time
+    assert 0 not in node.alarms("blesns")[0]   # within the fault time
     node.run_for(10)
     assert 0 in node.alarms("blesns")[0]       # BLESNS_ALM_LISTEN_FAULT
     node.ble_accepts = True
-    node.run_for(35)                           # the retry, then its acceptance
+    node.run_for(12)                           # the next resend, accepted
     assert 0 not in node.alarms("blesns")[0]
     assert "listening=True" in node.cli("blesens")
+    assert node.errors == []
+
+
+def test_a_coprocessor_restart_is_listened_again(node):
+    node.attach_i2c(0, 0x44, SHT40())
+    node.start()
+    node.run_for(2)
+    listen = node.ble_listen
+    assert listen is not None
+    node.ble_listen = None                     # the coprocessor restarted and forgot it
+    node.run_for(2)
+    assert node.ble_listen == listen
+    assert 0 not in node.alarms("blesns")[0]
     assert node.errors == []
 
 

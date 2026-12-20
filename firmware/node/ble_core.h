@@ -5,8 +5,11 @@
  *
  * The application (nodescale.ble) asks for a scan (AltBeacons), a listen
  * (service data, by 16-bit service UUID) and an advertisement; the core holds
- * what it asked, sends it over the coprocessor link and replays it whenever a
- * new link session starts (a coprocessor reset). Each scan window's beacons,
+ * what it asked and sends it over the coprocessor link. It replays the scan and
+ * the advertisement whenever a new link session starts (a coprocessor reset);
+ * the listen it does not: ble_core_listening() reports whether the coprocessor
+ * runs one, and an application that wants a listen sends it again while that
+ * is false (blesens.py does). Each scan window's beacons,
  * and each listen window's service data, wait in a one-window mailbox of
  * their own for the VM, which takes them in its event hook; a window the VM
  * has not taken when the next arrives is counted as dropped. The core reads
@@ -87,21 +90,25 @@ typedef struct {
 void ble_core_init(void);
 
 // The application's scan, listen and advertisement. VM task: waits for the
-// coprocessor's answer (or applies at the next session if it is not up). Returns
-// COPROC_LINK_OK or a COPROC_LINK_E_* status.
+// coprocessor's answer. With the link down, a scan or advertisement is applied
+// at the next session and returns COPROC_LINK_OK, a stop returns
+// COPROC_LINK_OK (a new session starts with nothing running), and a listen
+// returns COPROC_LINK_E_STATE. Returns COPROC_LINK_OK or a COPROC_LINK_E_*
+// status.
 int ble_core_set_scan(const ble_scan_cfg_t *cfg);
 int ble_core_set_listen(const ble_listen_cfg_t *cfg);
 int ble_core_set_adv(const ble_adv_cfg_t *cfg);
 
-// The coprocessor has accepted the application's listen in this session. A
-// listen made while the link is down is held and returns COPROC_LINK_OK; this
-// stays false until a session's replay is accepted. A refusal drops the
-// listen; one the coprocessor did not answer is kept, and replayed and stopped
-// like an accepted one. Any task.
+// The coprocessor runs a listen: the link session is up and its last OK
+// answer in this session to a ble_listen was to one with UUIDs. A new session,
+// or the link going down, makes it false; any answer but OK leaves it as it
+// was. Any task.
 bool ble_core_listening(void);
 
 // The VM restarts: stop the application's scan, listen and advertisement. VM task;
-// does not wait.
+// does not wait. A stop of the listen the coprocessor does not answer OK is
+// sent again each second while it may still run one and no application wants
+// it.
 void ble_core_release(void);
 
 // Take the waiting window, if any: up to @p max beacons into @p out. Returns

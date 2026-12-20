@@ -1,18 +1,19 @@
 // SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// The application's listen in firmware/node/ble_core.c (ble_core.h): what the
-// core holds, replays and reports through ble_core_listening(), against the
-// real file with the coprocessor link client, AppMain's queue, the RTOS, the
-// console and the VM stubbed. One thread plays both sides: the test is the VM,
-// and the semaphore's wait runs what the VM posted to AppMain.
+// The application's listen in firmware/node/ble_core.c (ble_core.h), against
+// the real file and the real coprocessor link client, with a fake coprocessor
+// on the far end of the UART and AppMain's queue, the RTOS, the console and the
+// VM stubbed. One thread plays every side: the test is the VM, and the
+// semaphore's wait runs what the VM posted to AppMain and then the coprocessor.
 //
-// It checks that a listen is listening only once the coprocessor accepts it,
-// from the call or from a session's replay; that a refusal, either way, drops
-// it so no later session sends it again; that a listen made while the link is
-// down returns OK and is not listening until a session's replay is accepted;
-// and that one the coprocessor did not answer is kept, so the application's
-// release still sends the stop.
+// ble_core_listening() is what the coprocessor runs: true only while the
+// session is up and the coprocessor's last OK to a ble_listen in it was to one
+// with UUIDs. Every other answer (a refusal, the client's own E_TIMEOUT,
+// E_STATE and E_NO_SPACE, a stale answer from before a new session) changes
+// nothing, a new session clears it, and the core never sends a listen by
+// itself: the application asks again. The release stops a listen that may run,
+// and sends the stop again while it is not answered OK.
 
 #include <stdio.h>
 #include <string.h>
@@ -34,31 +35,36 @@ static int s_failures;
     }                                                                   \
   } while (0)
 
+static void coproc(void);
+
 // ----------------------------------------------------------- AppMain
 
 #define QUEUE_MAX 8
-static struct {
+typedef struct {
   AppEventHandler_t fn;
   void *arg;
-} s_queue[QUEUE_MAX];
+} event_t;
+static event_t s_queue[QUEUE_MAX];
 static int s_queued;
+static event_t s_delayed[QUEUE_MAX];
+static int s_n_delayed;
 
 bool post_event_handler(AppEventHandler_t func, void *arg)
 {
   if (s_queued == QUEUE_MAX) {
     return false;
   }
-  s_queue[s_queued].fn = func;
-  s_queue[s_queued].arg = arg;
-  s_queued++;
+  s_queue[s_queued++] = (event_t){ func, arg };
   return true;
 }
 
 void post_event_handler_delayed(AppEventHandler_t func, void *arg, uint32_t delay_ms)
 {
-  (void)func;
-  (void)arg;
   (void)delay_ms;
+  CHECK(s_n_delayed < QUEUE_MAX);
+  if (s_n_delayed < QUEUE_MAX) {
+    s_delayed[s_n_delayed++] = (event_t){ func, arg };
+  }
 }
 
 static void run_main(void)
@@ -69,8 +75,22 @@ static void run_main(void)
   s_queued = 0;
 }
 
-uint64_t get_system_time_ms(void) { return 1000; }
-uint64_t core_uptime_ms(void) { return 1000; }
+// The delayed events come due: run them, and what they send reaches the coprocessor.
+static void run_delayed(void)
+{
+  int n = s_n_delayed;
+  event_t due[QUEUE_MAX];
+  memcpy(due, s_delayed, sizeof due);
+  s_n_delayed = 0;
+  for (int i = 0; i < n; i++) {
+    due[i].fn(due[i].arg);
+  }
+  coproc();
+}
+
+static uint64_t s_now = 1000;
+uint64_t get_system_time_ms(void) { return s_now; }
+uint64_t core_uptime_ms(void) { return s_now; }
 
 // ----------------------------------------------------------- the RTOS
 
@@ -92,12 +112,14 @@ osSemaphoreId_t osSemaphoreNew(uint32_t max_count, uint32_t initial_count, const
   return &s_sem;
 }
 
-// The VM's wait: AppMain runs meanwhile; no answer by its end is a timeout.
+// The VM's wait: AppMain and the coprocessor run meanwhile; no answer by its
+// end is the VM's timeout.
 osStatus_t osSemaphoreAcquire(osSemaphoreId_t sem, uint32_t timeout)
 {
   (void)sem;
   (void)timeout;
   run_main();
+  coproc();
   if (s_released == 0) {
     return osErrorTimeout;
   }
@@ -112,73 +134,171 @@ osStatus_t osSemaphoreRelease(osSemaphoreId_t sem)
   return osOK;
 }
 
-// ----------------------------------------------- the coprocessor link client
+// ------------------------------------------------- the UART and the coprocessor
 
-static bool s_up;
-static coproc_link_session_cb_t s_on_session;
-// The coprocessor answers each request at once with s_answer, unless s_silent:
-// then the request waits in s_cb for answer().
-static int s_answer;
-static bool s_silent;
-static coproc_link_reply_cb_t s_cb;
-static void *s_ctx;
-static bool s_listen_req;
-static int s_listens;              // ble_listen requests with UUIDs
-static int s_stops;                // ble_listen requests without
-static uint8_t s_buf[128];
-static QCBOREncodeContext s_enc;
+static rpc_handler_t s_rx;
+static uart_rpc_context_t s_rpc;
 
-bool coproc_link_client_up(void) { return s_up; }
-void coproc_link_client_on_event(const char *name, coproc_link_event_cb_t cb) { (void)name; (void)cb; }
-void coproc_link_client_on_session(coproc_link_session_cb_t cb) { s_on_session = cb; }
-
-QCBOREncodeContext *coproc_link_client_request(const char *name, coproc_link_reply_cb_t cb, void *ctx,
-                                               uint32_t timeout_ms)
+uart_rpc_context_t *uart_rpc_init(uart_hal_handle_t uart_handle, rpc_handler_t handler)
 {
-  (void)timeout_ms;
-  s_listen_req = strcmp(name, COPROC_LINK_BLE_LISTEN) == 0;
-  s_cb = cb;
-  s_ctx = ctx;
-  QCBOREncode_Init(&s_enc, (UsefulBuf){ s_buf, sizeof s_buf });
-  return &s_enc;
+  s_rpc.uart_handle = uart_handle;
+  s_rx = handler;
+  return &s_rpc;
 }
 
-static void answer(int status)
-{
-  coproc_link_reply_cb_t cb = s_cb;
-  s_cb = NULL;
-  if (cb != NULL) {
-    cb(status, NULL, s_ctx);
-  }
-}
+void uart_rpc_rx_poll(uart_rpc_context_t *context) { (void)context; }
 
-int coproc_link_client_send(void)
+// How the coprocessor treats a ble_listen.
+enum {
+  ANSWER,    // applies it unless s_status refuses it, and answers s_status
+  LOST,      // applies it, and the answer is lost
+  DEAF,      // never sees it
+  HOLD,      // applies it, and answers when the test calls deliver()
+};
+static int s_mode;
+static int s_status;
+static bool s_cop_listening;       // what the coprocessor runs
+static int s_listens;              // ble_listen requests with UUIDs it was sent
+static int s_stops;                // and without
+
+#define INBOX_MAX 24
+static struct {
+  char name[16];
+  int64_t id;
+  int n_uuids;                     // a ble_listen's; -1 for any other request
+} s_inbox[INBOX_MAX];
+static int s_n_inbox;
+static int64_t s_held_id;
+static bool s_held_on;
+
+// The main SoC's message: [name, [id, ...]].
+void uart_send_packet(uart_hal_handle_t h, uint8_t *payload, size_t length)
 {
-  UsefulBufC out;
-  CHECK(QCBOREncode_Finish(&s_enc, &out) == QCBOR_SUCCESS);
-  if (s_listen_req) {
-    QCBORDecodeContext d;
+  (void)h;
+  QCBORDecodeContext d;
+  QCBORDecode_Init(&d, (UsefulBufC){ payload, length }, QCBOR_DECODE_MODE_NORMAL);
+  QCBORDecode_EnterArray(&d, NULL);
+  UsefulBufC name;
+  QCBORDecode_GetTextString(&d, &name);
+  QCBORDecode_EnterArray(&d, NULL);
+  int64_t id = 0;
+  QCBORDecode_GetInt64(&d, &id);
+  int n_uuids = -1;
+  if (name.len == strlen(COPROC_LINK_BLE_LISTEN) && memcmp(name.ptr, COPROC_LINK_BLE_LISTEN, name.len) == 0) {
     QCBORItem uuids;
-    QCBORDecode_Init(&d, out, QCBOR_DECODE_MODE_NORMAL);
-    QCBORDecode_GetNext(&d, &uuids);
-    CHECK(uuids.uDataType == QCBOR_TYPE_ARRAY);
-    if (uuids.val.uCount != 0) {
+    QCBORDecode_EnterArray(&d, &uuids);
+    n_uuids = uuids.val.uCount;
+    QCBORDecode_ExitArray(&d);
+    if (n_uuids != 0) {
       s_listens++;
     } else {
       s_stops++;
     }
   }
-  if (!s_silent) {
-    answer(s_answer);
+  CHECK(QCBORDecode_GetError(&d) == QCBOR_SUCCESS);
+  CHECK(s_n_inbox < INBOX_MAX && name.len < sizeof s_inbox[0].name);
+  if (s_n_inbox < INBOX_MAX && name.len < sizeof s_inbox[0].name) {
+    memcpy(s_inbox[s_n_inbox].name, name.ptr, name.len);
+    s_inbox[s_n_inbox].name[name.len] = '\0';
+    s_inbox[s_n_inbox].id = id;
+    s_inbox[s_n_inbox].n_uuids = n_uuids;
+    s_n_inbox++;
   }
-  return 0;
 }
 
-void uart_send_packet(uart_hal_handle_t h, uint8_t *payload, size_t length)
+// A message from the coprocessor, as uart_rpc hands it to the client.
+static void to_main(const char *name, int64_t id, int64_t status, bool hello)
 {
-  (void)h;
-  (void)payload;
-  (void)length;
+  uint8_t buf[96];
+  QCBOREncodeContext e;
+  QCBOREncode_Init(&e, (UsefulBuf){ buf, sizeof buf });
+  QCBOREncode_OpenArray(&e);
+  QCBOREncode_AddSZString(&e, name);
+  QCBOREncode_OpenArray(&e);
+  if (id != 0) {
+    QCBOREncode_AddInt64(&e, id);
+    QCBOREncode_AddInt64(&e, status);
+  }
+  if (hello) {
+    static const uint8_t eui[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    QCBOREncode_AddDouble(&e, 1.0);
+    QCBOREncode_AddBytes(&e, (UsefulBufC){ eui, sizeof eui });
+    QCBOREncode_AddUInt64(&e, 5);
+    QCBOREncode_AddUInt64(&e, 0);
+  }
+  QCBOREncode_CloseArray(&e);
+  QCBOREncode_CloseArray(&e);
+  UsefulBufC out;
+  CHECK(QCBOREncode_Finish(&e, &out) == QCBOR_SUCCESS);
+  QCBORDecodeContext d;
+  QCBORDecode_Init(&d, out, QCBOR_DECODE_MODE_NORMAL);
+  QCBORDecode_EnterArray(&d, NULL);
+  UsefulBufC cmd;
+  QCBORDecode_GetTextString(&d, &cmd);
+  s_rx(name, &d);
+}
+
+static void reply(int64_t id, int64_t status)
+{
+  to_main(COPROC_LINK_REPLY, id, status, false);
+}
+
+// The coprocessor handles what it was sent, in order, and what that sends.
+static void coproc(void)
+{
+  for (int i = 0; i < s_n_inbox; i++) {
+    int64_t id = s_inbox[i].id;
+    int n_uuids = s_inbox[i].n_uuids;
+    if (strcmp(s_inbox[i].name, COPROC_LINK_HELLO) == 0) {
+      s_cop_listening = false;   // hello resets its BLE client
+      to_main(COPROC_LINK_REPLY, id, COPROC_LINK_OK, true);
+    } else if (n_uuids < 0) {
+      // a ping's fields are optional to the client; anything else: OK
+      reply(id, COPROC_LINK_OK);
+    } else if (s_mode != DEAF) {
+      if (s_mode != ANSWER || s_status == COPROC_LINK_OK) {
+        s_cop_listening = n_uuids != 0;
+      }
+      if (s_mode == ANSWER) {
+        reply(id, s_status);
+      } else if (s_mode == HOLD) {
+        s_held_id = id;
+        s_held_on = n_uuids != 0;
+      }
+    }
+  }
+  s_n_inbox = 0;
+}
+
+static void deliver(int64_t status)
+{
+  reply(s_held_id, status);
+}
+
+// The coprocessor resets: its boot event ends the session, and the client's
+// next hello starts another.
+static void coproc_boot(void)
+{
+  s_cop_listening = false;
+  to_main(COPROC_LINK_BOOT, 0, 0, false);
+}
+
+// Time passes: the client's tick runs (its timeouts, hello and ping), and the
+// coprocessor answers.
+static void advance(uint32_t ms)
+{
+  s_now += ms;
+  coproc_link_client_poll();
+  coproc();
+  run_main();
+  coproc();
+}
+
+static void session(void)
+{
+  coproc_boot();
+  advance(100);
+  CHECK(coproc_link_client_up());
 }
 
 // ---------------------------------------------------- the console and the VM
@@ -198,142 +318,289 @@ void vm_post_ble(void) {}
 static const ble_listen_cfg_t BTHOME = { .uuids = { 0xFCD2 }, .n_uuids = 1, .duty_pct = 25, .window_ms = 1000 };
 static const ble_listen_cfg_t OFF = { .n_uuids = 0 };
 
-static void session(void)
+// Past the client's request timeout: what still waits gets E_TIMEOUT.
+static void time_out(void)
 {
-  s_on_session(false);
-  s_on_session(true);
+  advance(COPROC_LINK_CLIENT_TIMEOUT_MS + 100);
+  s_released = 0;   // the late answer's wake, which the VM no longer waits for
 }
 
-// Each test starts with the link up, nothing held and the counts at zero.
+// Each test starts with a session up, the coprocessor answering OK, nothing
+// running and the counts at zero.
 static void reset(void)
 {
-  s_up = true;
-  s_answer = COPROC_LINK_OK;
-  s_silent = false;
+  s_mode = ANSWER;
+  s_status = COPROC_LINK_OK;
+  if (coproc_link_client_suspended()) {
+    coproc_link_client_resume();
+  }
   ble_core_release();
   run_main();
+  coproc();
+  time_out();
+  run_delayed();
+  session();
+  s_n_delayed = 0;
   s_listens = 0;
   s_stops = 0;
   s_released = 0;
+  CHECK(!ble_core_listening() && !s_cop_listening);
 }
 
-static void test_accepted(void)
+static void test_ok_to_a_listen_and_to_a_stop(void)
 {
   reset();
   CHECK(!ble_core_listening());
   CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);
-  CHECK(ble_core_listening());
-  s_on_session(false);
-  CHECK(!ble_core_listening());   // a new coprocessor session has not accepted it yet
-  s_on_session(true);
-  CHECK(s_listens == 2 && ble_core_listening());
+  CHECK(ble_core_listening() && s_cop_listening);
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);   // the same again: still on
+  CHECK(ble_core_listening() && s_listens == 2);
   CHECK(ble_core_set_listen(&OFF) == COPROC_LINK_OK);
-  CHECK(s_stops == 1 && !ble_core_listening());
-  session();
-  CHECK(s_listens == 2);
+  CHECK(!ble_core_listening() && !s_cop_listening && s_stops == 1);
 }
 
-static void test_refused_with_the_link_up(void)
+static void test_a_new_session_clears_it_and_nothing_is_replayed(void)
 {
   reset();
-  s_answer = COPROC_LINK_E_UNKNOWN;   // a coprocessor too old to know ble_listen
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);
+  coproc_boot();
+  CHECK(!coproc_link_client_up() && !ble_core_listening());   // session down
+  advance(100);
+  CHECK(coproc_link_client_up() && !ble_core_listening());    // the new session's coprocessor runs none
+  CHECK(s_listens == 1);                                      // and the core sends none
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);      // the application asks again
+  CHECK(ble_core_listening() && s_cop_listening);
+}
+
+static void test_a_refusal_changes_nothing(void)
+{
+  reset();
+  s_status = COPROC_LINK_E_UNKNOWN;   // a coprocessor too old to know ble_listen
   CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_E_UNKNOWN);
   CHECK(!ble_core_listening());
   session();
   session();
-  CHECK(s_listens == 1);   // dropped: never sent again
-  ble_core_release();
-  run_main();
-  CHECK(s_stops == 0);
+  CHECK(s_listens == 1);              // nothing sent by itself
+  s_status = COPROC_LINK_OK;
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);   // not dropped: asked again, accepted
+  CHECK(ble_core_listening());
+  s_status = COPROC_LINK_E_STATE;     // the coprocessor's scanner does not start
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_E_STATE);
+  CHECK(ble_core_listening());        // a refusal changes nothing, even after an OK
 }
 
-static void test_held_then_refused(void)
+static void test_a_listen_with_the_link_down_is_not_held(void)
 {
   reset();
-  s_up = false;
-  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);   // held for the next session
-  CHECK(s_listens == 0 && !ble_core_listening());
-  s_up = true;
-  s_answer = COPROC_LINK_E_UNKNOWN;
-  session();
-  CHECK(s_listens == 1 && !ble_core_listening());
-  session();
-  session();
-  CHECK(s_listens == 1);   // the refused replay is not sent again
+  coproc_boot();
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_E_STATE);
+  CHECK(ble_core_set_listen(&OFF) == COPROC_LINK_OK);   // a new session starts with none
+  CHECK(s_listens == 0 && s_stops == 0);
+  advance(100);
+  CHECK(coproc_link_client_up() && !ble_core_listening() && s_listens == 0);
 }
 
-static void test_held_then_accepted(void)
+static void test_a_timeout_changes_nothing(void)
 {
   reset();
-  s_up = false;
-  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);
-  CHECK(!ble_core_listening());
-  s_up = true;
-  session();
-  CHECK(s_listens == 1 && ble_core_listening());
-}
-
-static void test_unanswered_is_kept_and_stopped(void)
-{
-  reset();
-  s_silent = true;
+  s_mode = DEAF;
   CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_E_TIMEOUT);   // the VM gave up waiting
+  time_out();                                                     // and then the client did
   CHECK(!ble_core_listening());
-  answer(COPROC_LINK_E_TIMEOUT);   // and then the client did
+  s_mode = LOST;                      // applied, and the answer lost
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_E_TIMEOUT);
+  time_out();
+  CHECK(!ble_core_listening() && s_cop_listening);   // it runs; the core cannot know
+  s_mode = ANSWER;
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);   // the application asks again
+  CHECK(ble_core_listening() && s_cop_listening);
+}
+
+// A stop applied with its answer lost: listening() still reads true, so an
+// application that wants no listen sends the stop again, and that one lands.
+static void test_a_stop_whose_answer_is_lost_is_sent_again(void)
+{
+  reset();
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);
+  s_mode = LOST;
+  CHECK(ble_core_set_listen(&OFF) == COPROC_LINK_E_TIMEOUT);
+  time_out();
+  CHECK(ble_core_listening() && !s_cop_listening);
+  s_mode = ANSWER;
+  CHECK(ble_core_set_listen(&OFF) == COPROC_LINK_OK);
+  CHECK(!ble_core_listening() && s_stops == 2);
+}
+
+// The link client's own E_STATE: suspended for the coprocessor's bootloader,
+// it fails what waits. The listen is not dropped: after the session that
+// follows, asked again, it runs.
+static void test_the_clients_e_state(void)
+{
+  reset();
+  s_mode = DEAF;
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_E_TIMEOUT);
+  coproc_link_client_suspend();       // fails the waiting listen with E_STATE
   CHECK(!ble_core_listening());
+  s_released = 0;
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_E_STATE);   // suspended: the link is down
+  coproc_link_client_resume();
+  s_mode = ANSWER;
+  advance(100);
+  CHECK(coproc_link_client_up() && !ble_core_listening());
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);
+  CHECK(ble_core_listening());
+}
+
+// The link client's own E_NO_SPACE: its request table is full. Neither a
+// listen nor a stop it could not send changes what the core reports.
+static void test_the_clients_e_no_space(void)
+{
+  reset();
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);
+  int held = 0;
+  while (coproc_link_client_request("hold", NULL, NULL, 0) != NULL) {
+    (void)coproc_link_client_send();   // the coprocessor does not answer "hold"
+    held++;
+  }
+  CHECK(held > 0);
+  s_n_inbox = 0;
+  CHECK(ble_core_set_listen(&OFF) == COPROC_LINK_E_NO_SPACE);
+  CHECK(ble_core_listening() && s_cop_listening && s_stops == 0);
+  time_out();                         // the table empties
+  CHECK(ble_core_set_listen(&OFF) == COPROC_LINK_OK);
+  CHECK(!ble_core_listening());
+  while (coproc_link_client_request("hold", NULL, NULL, 0) != NULL) {
+    (void)coproc_link_client_send();
+  }
+  s_n_inbox = 0;
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_E_NO_SPACE);
+  CHECK(!ble_core_listening() && s_listens == 1);
+  time_out();
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);
+  CHECK(ble_core_listening());
+}
+
+// A stop from the last session, still waiting when the coprocessor reset,
+// times out after the new session's listen was accepted: that listen stands.
+static void test_a_stale_answer_after_a_new_session(void)
+{
+  reset();
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);
+  s_mode = DEAF;
+  CHECK(ble_core_set_listen(&OFF) == COPROC_LINK_E_TIMEOUT);
   session();
-  CHECK(s_listens == 2);   // still held: replayed
-  answer(COPROC_LINK_E_TIMEOUT);
+  s_mode = ANSWER;
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);
+  CHECK(ble_core_listening());
+  time_out();                         // the old stop's E_TIMEOUT
+  CHECK(ble_core_listening() && s_cop_listening);
+}
+
+// An OK that arrives once the session has ended is not believed: the next
+// session's hello stops whatever it answered.
+static void test_an_ok_with_the_session_down(void)
+{
+  reset();
+  s_mode = HOLD;
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_E_TIMEOUT);
+  coproc_boot();
+  deliver(COPROC_LINK_OK);
+  s_released = 0;
   CHECK(!ble_core_listening());
-  s_silent = false;
+  s_mode = ANSWER;
+  advance(100);
+  CHECK(coproc_link_client_up() && !ble_core_listening() && !s_cop_listening);
+}
+
+static void test_release_stops_and_sends_the_stop_again(void)
+{
+  reset();
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);
   ble_core_release();
   run_main();
-  CHECK(s_stops == 1);   // the coprocessor may be listening: stop it
-  session();
-  CHECK(s_listens == 2);
-}
+  coproc();
+  CHECK(!ble_core_listening() && !s_cop_listening && s_stops == 1);
+  CHECK(s_n_delayed == 0);
 
-static void test_late_answer(void)
-{
-  reset();
-  s_silent = true;
-  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_E_TIMEOUT);
-  answer(COPROC_LINK_OK);   // before the client's own timeout
-  CHECK(ble_core_listening());
-  s_released = 0;           // the answer's wake, which the VM no longer waits for
-}
-
-static void test_an_earlier_listens_answer_is_ignored(void)
-{
-  reset();
-  s_up = false;
   CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);
-  s_up = true;
-  s_silent = true;
-  session();                        // the replay waits for its answer
-  coproc_link_reply_cb_t cb = s_cb;
-  void *ctx = s_ctx;
-  s_silent = false;
-  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);   // a new listen, accepted
-  CHECK(ble_core_listening());
-  cb(COPROC_LINK_E_UNKNOWN, NULL, ctx);   // the replay's refusal arrives late
-  CHECK(ble_core_listening());
-  session();
-  CHECK(s_listens == 3);   // the new listen is still held
+  s_mode = DEAF;
+  ble_core_release();
+  run_main();
+  coproc();
+  time_out();                          // the stop is not answered
+  CHECK(ble_core_listening() && s_cop_listening && s_stops == 2);
+  s_mode = LOST;
+  run_delayed();                       // a second on: again, applied, answer lost
+  time_out();
+  CHECK(ble_core_listening() && !s_cop_listening && s_stops == 3);
+  s_mode = ANSWER;
+  run_delayed();                       // and again: answered
+  CHECK(!ble_core_listening() && s_stops == 4 && s_n_delayed == 0);
+}
+
+// The stop at release goes out even while the listen waits for its answer.
+static void test_release_stops_a_listen_waiting_for_its_answer(void)
+{
+  reset();
+  s_mode = HOLD;
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_E_TIMEOUT);
+  s_released = 0;
+  s_mode = ANSWER;
+  ble_core_release();
+  run_main();
+  deliver(COPROC_LINK_OK);             // the listen's answer, then the stop's
+  coproc();
+  CHECK(!ble_core_listening() && !s_cop_listening && s_stops == 1);
+}
+
+// While the application wants a listen again, the release's stop is not resent.
+static void test_the_stop_is_not_resent_once_the_application_listens(void)
+{
+  reset();
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);
+  s_mode = DEAF;
+  ble_core_release();
+  run_main();
+  coproc();
+  time_out();
+  CHECK(s_n_delayed == 1);
+  s_mode = ANSWER;
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);
+  run_delayed();
+  CHECK(ble_core_listening() && s_cop_listening && s_stops == 1);
+}
+
+static void test_release_with_the_link_down_sends_nothing(void)
+{
+  reset();
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_OK);
+  coproc_boot();
+  ble_core_release();
+  run_main();
+  CHECK(s_stops == 0 && s_n_delayed == 0);
+  advance(100);
+  CHECK(coproc_link_client_up() && !ble_core_listening() && !s_cop_listening);
 }
 
 int main(void)
 {
+  coproc_link_client_init(NULL);
   ble_core_init();
-  CHECK(s_on_session != NULL);
 
-  test_accepted();
-  test_refused_with_the_link_up();
-  test_held_then_refused();
-  test_held_then_accepted();
-  test_unanswered_is_kept_and_stopped();
-  test_late_answer();
-  test_an_earlier_listens_answer_is_ignored();
+  test_ok_to_a_listen_and_to_a_stop();
+  test_a_new_session_clears_it_and_nothing_is_replayed();
+  test_a_refusal_changes_nothing();
+  test_a_listen_with_the_link_down_is_not_held();
+  test_a_timeout_changes_nothing();
+  test_a_stop_whose_answer_is_lost_is_sent_again();
+  test_the_clients_e_state();
+  test_the_clients_e_no_space();
+  test_a_stale_answer_after_a_new_session();
+  test_an_ok_with_the_session_down();
+  test_release_stops_and_sends_the_stop_again();
+  test_release_stops_a_listen_waiting_for_its_answer();
+  test_the_stop_is_not_resent_once_the_application_listens();
+  test_release_with_the_link_down_sends_nothing();
 
   CHECK(s_queued == 0);
   if (s_failures != 0) {

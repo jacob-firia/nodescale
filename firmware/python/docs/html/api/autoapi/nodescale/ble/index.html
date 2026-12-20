@@ -259,8 +259,9 @@
 advertising by itself: all are the application’s, and stop when the VM restarts.</p>
 <p>Each call waits in the VM task, 2 s at most, for the coprocessor that serves
 BLE to answer. If it does not answer, the call raises <code class="docutils literal notranslate"><span class="pre">OSError</span></code>
-(<code class="docutils literal notranslate"><span class="pre">ETIMEDOUT</span></code>; <code class="docutils literal notranslate"><span class="pre">EIO</span></code> for another failure), and the core still applies the
-setting once the coprocessor is back. BLE does not depend on the mesh: the
+(<code class="docutils literal notranslate"><span class="pre">ETIMEDOUT</span></code>; <code class="docutils literal notranslate"><span class="pre">EIO</span></code> for another failure). The core keeps the scan and the
+advertisement, and applies them again once the coprocessor is back; it does not
+keep the listen (see <a class="reference internal" href="#nodescale.ble.listening" title="nodescale.ble.listening"><code class="xref py py-func docutils literal notranslate"><span class="pre">listening()</span></code></a>). BLE does not depend on the mesh: the
 coprocessor serves it over the coprocessor link whichever mesh the node is on.</p>
 <p>Windows wait in a one-window mailbox: a slow application loses windows rather
 than queuing them (<a class="reference internal" href="#nodescale.ble.stats" title="nodescale.ble.stats"><code class="xref py py-func docutils literal notranslate"><span class="pre">stats()</span></code></a> counts them as <code class="docutils literal notranslate"><span class="pre">dropped</span></code>, and
@@ -286,7 +287,7 @@ independent; the radio scans while either is on, at the larger of their duties.<
 <td><p>Hear service data whose 16-bit service UUID is in <code class="docutils literal notranslate"><span class="pre">uuids</span></code>, or stop.</p></td>
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="#nodescale.ble.listening" title="nodescale.ble.listening"><code class="xref py py-obj docutils literal notranslate"><span class="pre">listening</span></code></a>(→ bool)</p></td>
-<td><p>Whether the coprocessor has accepted the application's <a class="reference internal" href="#nodescale.ble.listen" title="nodescale.ble.listen"><code class="xref py py-func docutils literal notranslate"><span class="pre">listen()</span></code></a>.</p></td>
+<td><p>Whether the coprocessor runs a listen.</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.ble.on_service_data" title="nodescale.ble.on_service_data"><code class="xref py py-obj docutils literal notranslate"><span class="pre">on_service_data</span></code></a>(→ None)</p></td>
 <td><p>Call <code class="docutils literal notranslate"><span class="pre">callback(reports)</span></code> after each listen window in which anything was heard.</p></td>
@@ -374,27 +375,30 @@ scans at the larger of the two.</p></li>
 refuses.</p></li>
 <li><p><strong>TypeError</strong> – when <code class="docutils literal notranslate"><span class="pre">uuids</span></code> is not a list, a tuple or <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
 <li><p><strong>OSError</strong> – <code class="docutils literal notranslate"><span class="pre">ETIMEDOUT</span></code> when the coprocessor does not answer, <code class="docutils literal notranslate"><span class="pre">EIO</span></code>
-for another failure, a coprocessor too old to listen among them.</p></li>
+for another failure: a coprocessor too old to listen, one whose
+scanner does not start, the coprocessor link down or busy.</p></li>
 </ul>
 </dd>
 </dl>
-<p>A listen made while the coprocessor link is down returns at once, without
-an error, and the core sends it when the link is back: <a class="reference internal" href="#nodescale.ble.listening" title="nodescale.ble.listening"><code class="xref py py-func docutils literal notranslate"><span class="pre">listening()</span></code></a>
-tells when the coprocessor has accepted it. One the coprocessor refuses is
-dropped; one it does not answer is kept, and sent again at each new link
-session until it is accepted, refused or stopped.</p>
+<p>The call’s outcome is not the listen’s: a call that times out may have
+been applied, and a coprocessor that restarts forgets the listen. Read
+<a class="reference internal" href="#nodescale.ble.listening" title="nodescale.ble.listening"><code class="xref py py-func docutils literal notranslate"><span class="pre">listening()</span></code></a> for what runs. A stop made while the link is down
+returns without an error: a new link session starts with no listen.</p>
 </dd></dl>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="nodescale.ble.listening">
 <span class="sig-prename descclassname"><span class="pre">nodescale.ble.</span></span><span class="sig-name descname"><span class="pre">listening</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">bool</span></span></span><a class="headerlink" href="#nodescale.ble.listening" title="Link to this definition">¶</a></dt>
-<dd><p>Whether the coprocessor has accepted the application’s <a class="reference internal" href="#nodescale.ble.listen" title="nodescale.ble.listen"><code class="xref py py-func docutils literal notranslate"><span class="pre">listen()</span></code></a>.</p>
-<p>True once the coprocessor answers the listen, or a new link session’s
-replay of it, with success. False with no listen on, while the coprocessor
-link is down, after a refusal, and while a listen waits for its answer or
-went unanswered. An application that must know its listen is running
-checks this a few seconds after <a class="reference internal" href="#nodescale.ble.listen" title="nodescale.ble.listen"><code class="xref py py-func docutils literal notranslate"><span class="pre">listen()</span></code></a> rather than relying on the
-call’s return.</p>
+<dd><p>Whether the coprocessor runs a listen.</p>
+<p>True while the coprocessor link is up and the coprocessor’s last answer of
+success in this link session was to a <a class="reference internal" href="#nodescale.ble.listen" title="nodescale.ble.listen"><code class="xref py py-func docutils literal notranslate"><span class="pre">listen()</span></code></a> with UUIDs, not to a
+stop. A new link session (the coprocessor restarted, or the link was lost)
+makes it false; an answer other than success (a refusal, a timeout, the link
+busy or down) leaves it as it was.</p>
+<p>The core does not keep a listen across a coprocessor restart. An
+application that wants one keeps it by comparing this with what it wants
+and calling <a class="reference internal" href="#nodescale.ble.listen" title="nodescale.ble.listen"><code class="xref py py-func docutils literal notranslate"><span class="pre">listen()</span></code></a> again, or <code class="docutils literal notranslate"><span class="pre">listen(None)</span></code>, while they differ,
+a few seconds apart; a repeated call is harmless. <code class="docutils literal notranslate"><span class="pre">blesens.py</span></code> does so.</p>
 </dd></dl>
 
 <dl class="py function">

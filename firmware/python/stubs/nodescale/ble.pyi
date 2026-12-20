@@ -9,8 +9,9 @@ advertising by itself: all are the application's, and stop when the VM restarts.
 
 Each call waits in the VM task, 2 s at most, for the coprocessor that serves
 BLE to answer. If it does not answer, the call raises ``OSError``
-(``ETIMEDOUT``; ``EIO`` for another failure), and the core still applies the
-setting once the coprocessor is back. BLE does not depend on the mesh: the
+(``ETIMEDOUT``; ``EIO`` for another failure). The core keeps the scan and the
+advertisement, and applies them again once the coprocessor is back; it does not
+keep the listen (see :func:`listening`). BLE does not depend on the mesh: the
 coprocessor serves it over the coprocessor link whichever mesh the node is on.
 
 Windows wait in a one-window mailbox: a slow application loses windows rather
@@ -83,24 +84,28 @@ def listen(uuids: list[int] | tuple[int, ...] | None, *, window_ms: int = 1000, 
         refuses.
     :raises TypeError: when ``uuids`` is not a list, a tuple or ``None``.
     :raises OSError: ``ETIMEDOUT`` when the coprocessor does not answer, ``EIO``
-        for another failure, a coprocessor too old to listen among them.
+        for another failure: a coprocessor too old to listen, one whose
+        scanner does not start, the coprocessor link down or busy.
 
-    A listen made while the coprocessor link is down returns at once, without
-    an error, and the core sends it when the link is back: :func:`listening`
-    tells when the coprocessor has accepted it. One the coprocessor refuses is
-    dropped; one it does not answer is kept, and sent again at each new link
-    session until it is accepted, refused or stopped.
+    The call's outcome is not the listen's: a call that times out may have
+    been applied, and a coprocessor that restarts forgets the listen. Read
+    :func:`listening` for what runs. A stop made while the link is down
+    returns without an error: a new link session starts with no listen.
     """
 
 def listening() -> bool:
-    """Whether the coprocessor has accepted the application's :func:`listen`.
+    """Whether the coprocessor runs a listen.
 
-    True once the coprocessor answers the listen, or a new link session's
-    replay of it, with success. False with no listen on, while the coprocessor
-    link is down, after a refusal, and while a listen waits for its answer or
-    went unanswered. An application that must know its listen is running
-    checks this a few seconds after :func:`listen` rather than relying on the
-    call's return.
+    True while the coprocessor link is up and the coprocessor's last answer of
+    success in this link session was to a :func:`listen` with UUIDs, not to a
+    stop. A new link session (the coprocessor restarted, or the link was lost)
+    makes it false; an answer other than success (a refusal, a timeout, the link
+    busy or down) leaves it as it was.
+
+    The core does not keep a listen across a coprocessor restart. An
+    application that wants one keeps it by comparing this with what it wants
+    and calling :func:`listen` again, or ``listen(None)``, while they differ,
+    a few seconds apart; a repeated call is harmless. ``blesens.py`` does so.
     """
 
 def on_service_data(

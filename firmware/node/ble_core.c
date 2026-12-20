@@ -23,6 +23,9 @@
 #define BENCH_DUTY_PCT    50
 #define BENCH_DEFAULT_S   5
 #define BENCH_MAX_S       60
+// How soon a stop the coprocessor did not answer OK is looked at again, with
+// no application to ask for it.
+#define STOP_RETRY_MS     1000
 #define STR_(x)           #x
 #define STR(x)            STR_(x)
 // The command's help, and its usage line.
@@ -32,8 +35,9 @@ static const char s_usage[] = "ble [scan [1 to " STR(BENCH_MAX_S) " s [1 to 100 
 static ble_scan_cfg_t s_scan;
 static ble_listen_cfg_t s_listen;
 static ble_adv_cfg_t s_adv;
-static uint32_t s_listen_seq;      // the request that set s_listen
-static bool s_listen_ok;           // this session's coprocessor accepted that request
+// What the coprocessor runs: its last OK to a ble_listen in this session was
+// to one with UUIDs (ble_core_listening()).
+static bool s_listening;
 static bool s_bench;               // the `ble scan` bench scan replaces the application's
 static uint32_t s_bench_seq;
 
@@ -187,30 +191,12 @@ static const ble_scan_cfg_t *bench_cfg(void)
   return &s_bench_cfg;
 }
 
-// The coprocessor's answer to the listen in s_listen. A refusal drops it, so
-// that a coprocessor too old to know the request does not get it again at
-// every session; a timeout keeps it, since the coprocessor may have applied it
-// and answered late, and the stop must still reach it.
-static void listen_answer(int status, void *ctx)
-{
-  if ((uint32_t)(uintptr_t)ctx == s_listen_seq) {   // else an earlier listen's
-    s_listen_ok = status == COPROC_LINK_OK;
-    if (status != COPROC_LINK_OK && status != COPROC_LINK_E_TIMEOUT) {
-      s_listen.n_uuids = 0;
-    }
-  }
-}
-
-static void replay_reply(int64_t status, QCBORDecodeContext *r, void *ctx)
-{
-  listen_answer((int)status, ctx);
-  log_failure(status, r, "the application's listen");
-}
-
-// A new session: the coprocessor has forgotten; tell it again.
+// A new session: the coprocessor has forgotten; tell it again. Not the
+// listen: the application keeps that by comparing listening() with what it
+// wants (ble_core.h).
 static void on_session(bool up)
 {
-  s_listen_ok = false;
+  s_listening = false;
   if (!up) {
     return;
   }
@@ -218,9 +204,6 @@ static void on_session(bool up)
     send_scan(bench_cfg(), log_failure, "the bench scan");
   } else if (s_scan.enable) {
     send_scan(&s_scan, log_failure, "the application's scan");
-  }
-  if (s_listen.n_uuids != 0) {
-    send_listen(&s_listen, replay_reply, (void *)(uintptr_t)s_listen_seq);
   }
   if (s_adv.enable) {
     send_adv(&s_adv, log_failure, "the application's advertisement");
@@ -242,9 +225,26 @@ static void req_reply(int64_t status, QCBORDecodeContext *r, void *ctx)
   vm_done((int)status, (uint32_t)(uintptr_t)ctx);
 }
 
+// The coprocessor's answer to a ble_listen with UUIDs (@p on) or without. Only
+// an OK in a session changes what it runs: any other answer (a refusal, a
+// timeout, the link client's own E_STATE or E_NO_SPACE) may come from a
+// request it applied or never saw, and the application asks again.
+static void listened(int64_t status, bool on)
+{
+  if (status == COPROC_LINK_OK && coproc_link_client_up()) {
+    s_listening = on;
+  }
+}
+
 static void listen_reply(int64_t status, QCBORDecodeContext *r, void *ctx)
 {
-  listen_answer((int)status, ctx);
+  listened(status, true);
+  req_reply(status, r, ctx);
+}
+
+static void unlisten_reply(int64_t status, QCBORDecodeContext *r, void *ctx)
+{
+  listened(status, false);
   req_reply(status, r, ctx);
 }
 
@@ -262,10 +262,11 @@ static void apply_req(void *arg)
     }
   } else if (s_req.kind == REQ_LISTEN) {
     s_listen = s_req.listen;
-    s_listen_seq = seq;
-    s_listen_ok = false;
     if (up) {
-      send_listen(&s_listen, listen_reply, ctx);
+      send_listen(&s_listen, s_listen.n_uuids != 0 ? listen_reply : unlisten_reply, ctx);
+    } else if (s_listen.n_uuids != 0) {
+      vm_done(COPROC_LINK_E_STATE, seq);   // not held: the application asks again
+      return;
     }
   } else {
     s_adv = s_req.adv;
@@ -274,7 +275,9 @@ static void apply_req(void *arg)
     }
   }
   if (!up) {
-    vm_done(COPROC_LINK_OK, seq);   // held for the next session, or for the bench scan's end
+    // A scan or advertisement is held for the next session, or for the bench
+    // scan's end; a stop is done, as a new session starts with no listen.
+    vm_done(COPROC_LINK_OK, seq);
   }
 }
 
@@ -318,11 +321,36 @@ int ble_core_set_adv(const ble_adv_cfg_t *cfg)
   return vm_request(REQ_ADV);
 }
 
+// No application wants a listen and the coprocessor may run one: stop it,
+// and look again a second after a stop it did not answer OK, until it does or
+// the session ends (which ends the listen) or the application listens again.
+static void stop_unwanted(void *arg);
+
+static void stop_reply(int64_t status, QCBORDecodeContext *r, void *ctx)
+{
+  (void)r;
+  (void)ctx;
+  listened(status, false);
+  if (status != COPROC_LINK_OK) {
+    post_event_handler_delayed(stop_unwanted, NULL, STOP_RETRY_MS);
+  }
+}
+
+static void stop_unwanted(void *arg)
+{
+  (void)arg;
+  if (s_listen.n_uuids == 0 && s_listening && coproc_link_client_up()) {
+    send_listen(&s_listen, stop_reply, NULL);
+  }
+}
+
 static void release(void *arg)
 {
   (void)arg;
   bool scanning = s_scan.enable;
-  bool listening = s_listen.n_uuids != 0;
+  // Asked for (perhaps still waiting for its answer), or still running after
+  // a stop the coprocessor did not answer OK.
+  bool listening = s_listen.n_uuids != 0 || s_listening;
   bool advertising = s_adv.enable;
   s_scan.enable = false;
   s_listen.n_uuids = 0;
@@ -338,7 +366,7 @@ static void release(void *arg)
     send_scan(&s_scan, log_failure, "stopping the scan");
   }
   if (listening) {
-    send_listen(&s_listen, log_failure, "stopping the listen");
+    send_listen(&s_listen, stop_reply, NULL);
   }
   if (advertising) {
     send_adv(&s_adv, log_failure, "stopping the advertisement");
@@ -347,7 +375,7 @@ static void release(void *arg)
 
 bool ble_core_listening(void)
 {
-  return s_listen_ok && s_listen.n_uuids != 0;
+  return s_listening;
 }
 
 void ble_core_release(void)

@@ -131,9 +131,11 @@ class Node:
         self.ble_scan: dict[str, Any] | None = None
         self.ble_advert: dict[str, Any] | None = None
         self.ble_callback: Callable[[Any], Any] | None = None
+        #: The listen the coprocessor runs, which ``ble.listening()`` reports; ``None`` plays a
+        #: coprocessor that restarted and forgot it.
         self.ble_listen: dict[str, Any] | None = None
-        #: Whether the coprocessor accepts a listen: ``ble.listening()`` is true while one is on
-        #: and this is. False plays a coprocessor that refuses it or a link that is down.
+        #: Whether the coprocessor accepts ``ble.listen()``: false plays one that refuses it, or a
+        #: link that is down. The call then raises ``OSError`` and ``ble_listen`` stays as it was.
         self.ble_accepts = True
         self.ble_svc_callback: Callable[[Any], Any] | None = None
         self.ble_stats = {"windows": 0, "dropped": 0, "overflow": 0,
@@ -309,7 +311,7 @@ class Node:
             self.call_soon(self.ble_callback, window)
 
     def service_data(self, reports: tuple[Any, ...]) -> None:
-        """Deliver one listen window to ``ble.on_service_data``'s callback, while listening.
+        """Deliver one listen window to ``ble.on_service_data``'s callback, while ``ble_listen`` runs.
 
         ``reports`` holds ``(addr, uuid, count, rssi_last, rssi_max, data)`` tuples. Those whose UUID
         the application is not listening for are left out, as the coprocessor leaves them out; a

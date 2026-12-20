@@ -4,9 +4,13 @@
 """Fake of ``nodescale.ble``: AltBeacon scanning, service data and advertising.
 
 ``Node.beacons(window)`` delivers a scan window, ``Node.service_data(reports)`` a listen window.
-``Node.ble_accepts`` (default true) is whether the coprocessor accepts a listen, which
-``listening()`` reports.
+``Node.ble_listen`` is the listen the coprocessor runs, which ``listening()`` reports, with the
+core's rules: a call the coprocessor accepts sets it, and one it refuses (``Node.ble_accepts``
+false) raises ``OSError`` and leaves it as it was. Setting it to ``None`` plays a coprocessor
+that restarted, which forgets the listen.
 """
+
+import errno
 
 #: The node this copy belongs to: the loader sets it once the module has run.
 _node = None
@@ -36,6 +40,7 @@ def on_beacon(callback):
 
 def listen(uuids, *, window_ms=1000, duty=25):
     if not uuids:
+        _answer()
         _node.ble_listen = None
         return
     uuids = tuple(uuids)
@@ -47,11 +52,17 @@ def listen(uuids, *, window_ms=1000, duty=25):
         raise ValueError("window_ms is 100 to 60000")
     if not 1 <= duty <= 100:
         raise ValueError("duty is 1 to 100")
+    _answer()
     _node.ble_listen = {"uuids": uuids, "window_ms": window_ms, "duty": duty}
 
 
+def _answer():
+    if not _node.ble_accepts:
+        raise OSError(errno.EIO, "the coprocessor refused the listen")
+
+
 def listening():
-    return _node.ble_listen is not None and _node.ble_accepts
+    return _node.ble_listen is not None
 
 
 def on_service_data(callback):

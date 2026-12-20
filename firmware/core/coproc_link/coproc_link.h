@@ -26,8 +26,9 @@
  *   hello      [id]                     -> [id, 0, version, eui64, uptime_s, reset_cause]
  *              The main SoC starts every session with it, at its own boot
  *              and after a coprocessor boot event. The coprocessor
- *              closes every UDP endpoint and stops BLE scanning and
- *              advertising (the main SoC replays what it wants), and leaves
+ *              closes every UDP endpoint and stops BLE scanning, listening and
+ *              advertising (the main SoC replays the scan and advertisement it
+ *              wants; the application sends a listen again), and leaves
  *              Thread as it is: a main SoC reboot costs no rejoin. version is
  *              the coprocessor's firmware version, a float stepping by 0.1
  *              (node.fwCoprocCur), eui64 its EUI-64 (its link MAC on Thread),
@@ -108,7 +109,10 @@
  *              ble_scan's. Independent of ble_scan: the radio scans while
  *              either is on, at the larger duty, and each keeps its own
  *              window. The coprocessor reads no format: it matches the UUID
- *              and passes the bytes.
+ *              and passes the bytes. OK to a listen means the radio scans for
+ *              it; when the scanner does not start (the BLE stack has not
+ *              booted, or refuses), the reply is COPROC_LINK_E_STATE and no
+ *              listen is kept.
  *   ble_adv    [id, beacon_id, ref_rssi, mfg_rsvd, mfg_id, interval_ms, tx_dbm] -> [id, 0]
  *   ble_adv_stop [id]                   -> [id, 0]
  *   ble_state  [id]                     -> [id, 0, scanning, advertising, windows,

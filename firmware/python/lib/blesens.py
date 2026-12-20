@@ -20,14 +20,20 @@ _WINDOW_MS = const(1000)
 _DUTY = const(25)               # percent of the radio's time; the rest stays the mesh's
 _POLL_MS = const(250)           # how soon a window or a write is acted on
 _PERIOD_MS = const(1000)        # and the pass without one
-_RETRY_MS = const(30000)        # between tries of a listen that failed
-_ACCEPT_MS = const(10000)       # how long a listen may go unaccepted before it has failed
+# How long listening may stay off while listen_en is on before it is the fault.
+_FAULT_MS = const(10000)
+# How long after a listen or a stop it is sent again while listening() still
+# differs from listen_en. A call waits 2 s at most and a coprocessor that
+# restarts is back within a few seconds, so an answer has landed by then; a
+# coprocessor that refuses the listen (one too old to know it) is asked once
+# per fault time, not on every pass.
+_RESEND_MS = const(10000)
 
 dm.register(blesns)
 seen = {}
-held = False            # a listen this task sent may be held by the core: only a stop ends it
-asked_at = None         # when the listen was sent or last seen accepted; None: send it
-retry_at = ticks_ms()
+sent_for = None         # what the last listen or stop sent asked for; None: none since they agreed
+sent_at = 0             # when it was sent
+off_since = None        # since when listening has been off with listen_en on
 # The set outlives a VM restart, and so do its alarms: start from them, so a
 # condition that has gone clears its alarm.
 _active = dm.get(blesns, blesns.ALARMS_ACTIVE)
@@ -57,45 +63,36 @@ def set_fault(on):
 
 
 def apply_listen():
-    # Listen while listen_en is set. The core answers a listen made while the
-    # coprocessor link is down at once and sends it when the link is back, so
-    # success is ble.listening(), not the call's return. A listen that raises,
-    # or that the coprocessor has not accepted for _ACCEPT_MS (a coprocessor
-    # too old to know the request refuses it), is the fault alarm, and is sent
-    # again every _RETRY_MS. Off is never a fault: a stop is sent for any
-    # listen this task sent, and its failure is ignored, since the core stops
-    # the listen with the application anyway.
-    global held, asked_at, retry_at
+    # Make the coprocessor's listen, ble.listening(), what listen_en asks. The
+    # core does not keep a listen across a coprocessor restart, and a call that
+    # fails may or may not have been applied, so each pass reads the state
+    # rather than trusting a call. While the two differ, the listen or the stop
+    # is sent: at once the first time, and again every _RESEND_MS. A call's
+    # error is not acted on: the pass reads what happened. The fault alarm is
+    # listen_en on and listening off for _FAULT_MS; it clears on the pass the
+    # two agree, and listen_en off is never a fault.
+    global sent_for, sent_at, off_since
     now = ticks_ms()
-    if not dm.get(blesns, blesns.LISTEN_EN):
-        if held or ble.listening():
-            try:
-                ble.listen(None)
-            except (OSError, ValueError):
-                pass
-        held = False
-        asked_at = None
-        set_fault(False)
+    want = bool(dm.get(blesns, blesns.LISTEN_EN))
+    if not want:
         seen.clear()
-        return
-    if asked_at is not None:
-        if ble.listening():
-            asked_at = now
-            set_fault(False)
-        elif ticks_diff(now, asked_at) >= _ACCEPT_MS:
-            asked_at = None
-            retry_at = ticks_add(now, _RETRY_MS)
+    if ble.listening() == want:
+        sent_for = None
+    elif want != sent_for or ticks_diff(now, sent_at) >= _RESEND_MS:
+        sent_for = want
+        sent_at = now
+        try:
+            ble.listen((bthome.UUID,) if want else None, window_ms=_WINDOW_MS, duty=_DUTY)
+        except (OSError, ValueError):
+            pass
+    if want and not ble.listening():
+        if off_since is None:
+            off_since = now
+        if ticks_diff(now, off_since) >= _FAULT_MS:
             set_fault(True)
-        return
-    if fault and ticks_diff(retry_at, now) > 0:
-        return
-    held = True
-    try:
-        ble.listen((bthome.UUID,), window_ms=_WINDOW_MS, duty=_DUTY)
-        asked_at = now
-    except (OSError, ValueError):
-        retry_at = ticks_add(now, _RETRY_MS)
-        set_fault(True)
+    else:
+        off_since = None
+        set_fault(False)
 
 
 def publish():

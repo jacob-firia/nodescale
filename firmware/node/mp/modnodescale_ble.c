@@ -147,7 +147,7 @@ static mp_obj_t ble_listen(size_t n_args, const mp_obj_t *pos, mp_map_t *kw)
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(ble_listen_obj, 1, ble_listen);
 
-// listening(): the coprocessor has accepted the application's listen.
+// listening(): the coprocessor runs a listen (ble_core_listening()).
 static mp_obj_t ble_listening(void)
 {
   return mp_obj_new_bool(ble_core_listening());

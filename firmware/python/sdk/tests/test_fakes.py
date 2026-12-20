@@ -315,8 +315,17 @@ def test_ble_service_data(app):
     ble = node.load("__main__").ble
     assert ble.listening()
     node.ble_accepts = False     # a coprocessor that refuses, or a link that is down
+    with pytest.raises(OSError):
+        ble.listen(None)
+    assert ble.listening()       # a refused stop changes nothing
+    node.ble_listen = None       # the coprocessor restarts
     assert not ble.listening()
+    with pytest.raises(OSError):
+        ble.listen([0xFCD2])
+    assert not ble.listening()   # nor does a refused listen
     node.ble_accepts = True
+    ble.listen([0xFCD2])
+    assert ble.listening()
     ble.listen(None)
     assert node.ble_listen is None and not ble.listening()
 

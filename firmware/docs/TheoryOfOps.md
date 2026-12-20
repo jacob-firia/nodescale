@@ -1452,8 +1452,9 @@ time, from AppMain only, since `uart_sender`'s frame buffer is a single static.
 a reboot of the main SoC costs no Thread rejoin. A `ping` every 2 s keeps watch; three unanswered, a
 `boot` event, or an uptime in a ping reply that went backwards (a reset whose `boot` was lost)
 ends the session (`Coprocessor link: session lost`), and the next `hello` starts another. A new session
-replays `ot_start`, every open endpoint and the application's BLE scan, listen and advertisement, and the
-link comes back up with `rejoined`, which makes `node_proto` reopen what it holds. A healthy pair
+replays `ot_start`, every open endpoint and the application's BLE scan and advertisement (not its
+listen, which the application sends again: 7.3), and the link comes back up with `rejoined`, which
+makes `node_proto` reopen what it holds. A healthy pair
 logs one `Coprocessor link: ...` line naming the coprocessor on the main SoC at the session's start and nothing more from the
 link.
 
@@ -1535,19 +1536,25 @@ several).
   own, with its own counters in `stats()` (`svc_windows`, `svc_dropped`, `svc_overflow`).
 - **Advertise.** `nodescale.ble.advertise(beacon_id, ref_rssi=-59, mfg_rsvd=0, mfg=0x005A,
   interval_ms=1000, tx_dbm=0)`; non-connectable, undirected. `advertise_stop()` ends it.
-- The core holds what the application asked for, replays it to a coprocessor that reset, and stops
-  all of it when the VM restarts. The calls wait in the VM task (2 s at most) for the coprocessor's
-  answer and raise `OSError` when it gives none, or when it refuses a request it does not know
-  (a coprocessor older than `ble_listen`). A call made while the link is down returns at once,
-  without an error, and the setting goes out with the next session's replay.
-- **Whether the listen runs.** `nodescale.ble.listening()` is true once the coprocessor has
-  accepted the application's listen, from the call or from a session's replay, and false while
-  the link is down, until a new listen is answered, and after a refusal. A refusal, from either,
-  drops the listen, so a coprocessor that does not know `ble_listen` is not sent it again at
-  every session. A listen the coprocessor did not answer is kept: it may have applied it and
-  answered too late, so the core replays it at each session, and a stop or the VM's restart
-  still sends the stop. An application that must know its listen runs checks `listening()` a
-  few seconds after the call, as `blesens.py` does.
+- The core holds what the application asked for, replays the scan and the advertisement to a
+  coprocessor that reset, and stops all of it when the VM restarts. The calls wait in the VM task
+  (2 s at most) for the coprocessor's answer and raise `OSError` when it gives none, or when it
+  refuses a request it does not know (a coprocessor older than `ble_listen`). A scan or an
+  advertisement asked for while the link is down returns at once, without an error, and goes out
+  with the next session's replay.
+- **Whether the listen runs.** The core does not keep a listen across a coprocessor restart:
+  `nodescale.ble.listening()` is what the coprocessor runs, true while the link session is up and
+  the coprocessor's last OK answer in it to a listen was to one with UUIDs, not to a stop. A new
+  session, or the link going down, makes it false, as the coprocessor's `hello` stops its listen.
+  Any answer but OK leaves it as it was: a refusal, a timeout (the coprocessor may have applied
+  the request and its answer been lost), and the link's own failures, a full request table or a
+  link suspended for the coprocessor's bootloader. A listen while the link is down raises
+  `OSError` (`EIO`) and is not held; a stop then returns without an error. The coprocessor
+  answers a listen OK only when its scanner runs. An application that wants a listen keeps it
+  by comparing `listening()` with what it wants and sending the listen, or the stop, again while
+  they differ; a duplicate is harmless, and `blesens.py` is the example. When the VM restarts,
+  the core sends the stop if a listen may run, and sends it again each second while the
+  coprocessor does not answer it OK and no application listens.
 - `envsensor` (the `envsensor` role: `envsns`, `tagctl` and `blesns`) reports the strongest tags in range
   in `tagctl` while the gateway has `scan_en` set (`tags.py`, `tagsel.py`), and advertises its
   own beacon throughout: prefix `FWP2`, then its main SoC's EUI-64, where asset tags carry
@@ -1560,8 +1567,10 @@ several).
   `data` starts with the sensor's BTHome device information byte; `ble` shows `Listen:` with
   the UUID and the coprocessor's `listening` with a growing matched count; `listen(None)` stops
   the windows and, with no scan on, the radio's scanning; a scan and a listen together each
-  deliver their own windows; a coprocessor reset brings the listen back with no call from Python;
-  and `app restart` stops it.
+  deliver their own windows; a coprocessor reset makes `listening()` false until the application
+  sends the listen again, which `blesens.py` does within 10 seconds; a listen sent before the
+  coprocessor's BLE stack has booted (right after its reset) is answered `E_STATE`, with
+  `listening()` false, rather than OK with no scanner running; and `app restart` stops it.
 
 ### 7.4 The header port: a board on the 40-pin header
 

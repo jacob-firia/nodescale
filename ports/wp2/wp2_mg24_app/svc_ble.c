@@ -99,22 +99,25 @@ static uint32_t s_svc_overflow;    // pairs past COPROC_LINK_MAX_SVC_REPORTS, al
 
 // ---------------------------------------------------------------- the radio
 
-static void apply_scan(void)
+// Run the scanner for the AltBeacon scan and the listen, or stop it. False
+// when one of them is on and the scanner does not run: the stack has not
+// booted (on_boot() starts it then) or refused to start it.
+static bool apply_scan(void)
 {
-  if (!s_booted) {
-    return;
-  }
-  if (s_scanning) {
-    (void)sl_bt_scanner_stop();
-    s_scanning = false;
-  }
   // Either the AltBeacon scan or the listen, at the larger duty.
   uint8_t duty = s_scan.enable ? s_scan.duty_pct : 0;
   if (s_listen.n_uuids != 0 && s_listen.duty_pct > duty) {
     duty = s_listen.duty_pct;
   }
+  if (!s_booted) {
+    return duty == 0;
+  }
+  if (s_scanning) {
+    (void)sl_bt_scanner_stop();
+    s_scanning = false;
+  }
   if (duty == 0) {
-    return;
+    return true;
   }
   uint32_t window_ms = SCAN_INTERVAL_MS * duty / 100U;
   uint16_t window = (uint16_t)BLE_UNITS_PER_MS(window_ms);
@@ -128,11 +131,12 @@ static void apply_scan(void)
   }
   if (sc != SL_STATUS_OK) {
     app_log_level(APP_LOG_LEVEL_ERROR, "BLE: scan did not start (0x%04lx)\n", (unsigned long)sc);
-    return;
+    return false;
   }
   s_scanning = true;
   app_log_info("BLE: scanning, %u%% duty%s%s\n", duty, s_scan.enable ? ", AltBeacons" : "",
                s_listen.n_uuids != 0 ? ", service data" : "");
+  return true;
 }
 
 static void stop_advertising(void)
@@ -185,7 +189,7 @@ static void on_boot(void *arg)
   (void)arg;
   s_booted = true;
   app_log_info("BLE: stack up\n");
-  apply_scan();
+  (void)apply_scan();
   apply_adv();
 }
 
@@ -463,7 +467,7 @@ static void handle_scan(QCBORDecodeContext *args)
   }
   set_filter();
   set_window_timer();
-  apply_scan();
+  (void)apply_scan();
   link_reply(id, COPROC_LINK_OK);
 }
 
@@ -503,8 +507,17 @@ static void handle_listen(QCBORDecodeContext *args)
   }
   set_listen_filter();
   set_listen_timer();
-  apply_scan();
-  link_reply(id, COPROC_LINK_OK);
+  int status = COPROC_LINK_OK;
+  if (!apply_scan() && n != 0) {
+    // OK means the scanner runs. It does not: drop the listen, and put the
+    // AltBeacon scan back as it was if the scanner starts for it.
+    s_listen.n_uuids = 0;
+    set_listen_filter();
+    set_listen_timer();
+    (void)apply_scan();
+    status = COPROC_LINK_E_STATE;
+  }
+  link_reply(id, status);
 }
 
 static void handle_adv(QCBORDecodeContext *args)
@@ -559,7 +572,7 @@ void svc_ble_reset_client(void)
   set_listen_filter();
   set_window_timer();
   set_listen_timer();
-  apply_scan();
+  (void)apply_scan();
   stop_advertising();
 }
 
