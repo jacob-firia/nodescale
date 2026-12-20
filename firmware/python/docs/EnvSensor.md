@@ -148,10 +148,14 @@ service data under the 16-bit UUID 0xFCD2, unencrypted. It runs as a third `asyn
   by address so each keeps its place while the same ones stay in range (`blesensel.select()`).
   A value a sensor does not send is NaN, or `BLESNS_BATT_NONE` (255) for the battery level.
   `sens_age` moves in ten-second steps, so the set does not change on every poll.
-- **Alarms.** `BLESNS_ALM_LISTEN_FAULT` (0) is active while listening is on and the coprocessor
-  refuses the listen request or does not answer it (one too old to know the request refuses it);
-  the request is tried again every 30 seconds, and clearing `listen_en` clears the alarm; `BLESNS_ALM_OVERFLOW` (1) while more sensors are in
-  range than the set reports.
+- **Alarms.** `BLESNS_ALM_LISTEN_FAULT` (0) is active while listening is on and the listen is
+  refused (a coprocessor too old to know the request refuses it) or has not been accepted for 10
+  seconds (`nodescale.ble.listening()`: the coprocessor link is down, or the coprocessor does not
+  answer). The listen is sent again every 30 seconds while the alarm is active, and the alarm
+  clears once the coprocessor accepts it; clearing `listen_en` clears it too.
+  `BLESNS_ALM_OVERFLOW` (1) is active while more sensors are in range than the set reports. Both
+  outlive a restart of the application, which starts from them, so one whose condition has gone
+  clears.
 - **Why six.** The `envsensor` role carries `envsns`, `tagctl` and `blesns` in one poll reply,
   whose worst case must fit 1024 bytes; six sensors keep it under 90 % of that.
 

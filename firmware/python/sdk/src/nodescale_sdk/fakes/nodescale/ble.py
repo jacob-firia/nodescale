@@ -4,6 +4,8 @@
 """Fake of ``nodescale.ble``: AltBeacon scanning, service data and advertising.
 
 ``Node.beacons(window)`` delivers a scan window, ``Node.service_data(reports)`` a listen window.
+``Node.ble_accepts`` (default true) is whether the coprocessor accepts a listen, which
+``listening()`` reports.
 """
 
 #: The node this copy belongs to: the loader sets it once the module has run.
@@ -46,6 +48,10 @@ def listen(uuids, *, window_ms=1000, duty=25):
     if not 1 <= duty <= 100:
         raise ValueError("duty is 1 to 100")
     _node.ble_listen = {"uuids": uuids, "window_ms": window_ms, "duty": duty}
+
+
+def listening():
+    return _node.ble_listen is not None and _node.ble_accepts
 
 
 def on_service_data(callback):

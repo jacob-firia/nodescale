@@ -93,6 +93,13 @@ int ble_core_set_scan(const ble_scan_cfg_t *cfg);
 int ble_core_set_listen(const ble_listen_cfg_t *cfg);
 int ble_core_set_adv(const ble_adv_cfg_t *cfg);
 
+// The coprocessor has accepted the application's listen in this session. A
+// listen made while the link is down is held and returns COPROC_LINK_OK; this
+// stays false until a session's replay is accepted. A refusal drops the
+// listen; one the coprocessor did not answer is kept, and replayed and stopped
+// like an accepted one. Any task.
+bool ble_core_listening(void);
+
 // The VM restarts: stop the application's scan, listen and advertisement. VM task;
 // does not wait.
 void ble_core_release(void);

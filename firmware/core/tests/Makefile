@@ -71,6 +71,11 @@
 # test_ble_ad: the AD structure reader of the coprocessor's BLE scan (ble_ad.h):
 # BTHome service data, an AltBeacon, both in one frame, a truncated structure
 # and a zero-length one.
+# test_ble_core_listen: the application's BLE listen (node/ble_core.c) against
+# the file itself with the link client, AppMain's queue and the RTOS stubbed:
+# listening only once the coprocessor accepts it, from the call or a session's
+# replay; a refusal dropped either way; a listen made with the link down held
+# and answered OK; one never answered kept, so the release still stops it.
 # test_hex_decode: the hex decoder (node/hex_decode.h) of `port call`,
 # `site key` and `thread join`: an odd length, a bad digit, the bound.
 # test_net_mesh: net_core's mesh table (net/net_mesh.h): `net use`'s word
@@ -190,7 +195,7 @@ TESTS := $(BUILD)/test_log_ring $(BUILD)/test_node_contact $(BUILD)/test_data_mo
          $(BUILD)/test_nv_refused $(BUILD)/test_nv_budget $(BUILD)/test_heap_guard $(BUILD)/test_utc_s \
          $(BUILD)/test_app_area $(BUILD)/test_bundle_mgr $(BUILD)/test_bundle_mgr_secure $(BUILD)/test_fw_target \
          $(BUILD)/test_uart_frame $(BUILD)/test_uart_frame_link $(BUILD)/test_uart_frame_boot \
-         $(BUILD)/test_hex_decode $(BUILD)/test_ble_ad \
+         $(BUILD)/test_hex_decode $(BUILD)/test_ble_ad $(BUILD)/test_ble_core_listen \
          $(BUILD)/test_net_mesh $(BUILD)/test_console_busy $(BUILD)/test_lzma_enc
 
 # The SDK's NVM3 itself, configured as the image's (host/nvm3_default_config.h
@@ -294,6 +299,10 @@ $(BUILD)/test_hex_decode: test_hex_decode.c $(NODE)/hex_decode.h | $(BUILD)
 
 $(BUILD)/test_ble_ad: test_ble_ad.c ../ble_ad.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote .. -o $@ $<
+
+BLE_CORE_SRC := $(NODE)/ble_core.c ../coproc_link/coproc_link.c $(LOG_SRC) host/core_log_host.c $(QCBOR_SRC)
+$(BUILD)/test_ble_core_listen: test_ble_core_listen.c $(BLE_CORE_SRC) $(NODE)/ble_core.h host/cmsis_os2.h | $(BUILD)
+	$(CC) $(DM_FLAGS) $(PORT_INC) $(SAN) -o $@ test_ble_core_listen.c $(BLE_CORE_SRC) -lm
 
 $(BUILD)/test_net_mesh: test_net_mesh.c ../../net/net_mesh.h ../../net/net_port_select.h ../net_port.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote ../../net -iquote .. -o $@ $<

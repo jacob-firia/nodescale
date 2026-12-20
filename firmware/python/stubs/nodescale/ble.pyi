@@ -84,6 +84,23 @@ def listen(uuids: list[int] | tuple[int, ...] | None, *, window_ms: int = 1000, 
     :raises TypeError: when ``uuids`` is not a list, a tuple or ``None``.
     :raises OSError: ``ETIMEDOUT`` when the coprocessor does not answer, ``EIO``
         for another failure, a coprocessor too old to listen among them.
+
+    A listen made while the coprocessor link is down returns at once, without
+    an error, and the core sends it when the link is back: :func:`listening`
+    tells when the coprocessor has accepted it. One the coprocessor refuses is
+    dropped; one it does not answer is kept, and sent again at each new link
+    session until it is accepted, refused or stopped.
+    """
+
+def listening() -> bool:
+    """Whether the coprocessor has accepted the application's :func:`listen`.
+
+    True once the coprocessor answers the listen, or a new link session's
+    replay of it, with success. False with no listen on, while the coprocessor
+    link is down, after a refusal, and while a listen waits for its answer or
+    went unanswered. An application that must know its listen is running
+    checks this a few seconds after :func:`listen` rather than relying on the
+    call's return.
     """
 
 def on_service_data(

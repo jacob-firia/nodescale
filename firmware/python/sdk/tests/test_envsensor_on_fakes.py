@@ -119,6 +119,21 @@ def test_it_reports_the_bthome_sensors_it_hears(node):
     assert node.errors == []
 
 
+def test_a_listen_the_coprocessor_never_accepts_raises_the_fault(node):
+    node.attach_i2c(0, 0x44, SHT40())
+    node.ble_accepts = False
+    node.start()
+    node.run_for(5)
+    assert 0 not in node.alarms("blesns")[0]   # within the accept time
+    node.run_for(10)
+    assert 0 in node.alarms("blesns")[0]       # BLESNS_ALM_LISTEN_FAULT
+    node.ble_accepts = True
+    node.run_for(35)                           # the retry, then its acceptance
+    assert 0 not in node.alarms("blesns")[0]
+    assert "listening=True" in node.cli("blesens")
+    assert node.errors == []
+
+
 def test_its_console_command_and_the_network(node):
     node.attach_i2c(0, 0x44, SHT40())
     node.start()

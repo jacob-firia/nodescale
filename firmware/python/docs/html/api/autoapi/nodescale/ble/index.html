@@ -285,16 +285,19 @@ independent; the radio scans while either is on, at the larger of their duties.<
 <tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.ble.listen" title="nodescale.ble.listen"><code class="xref py py-obj docutils literal notranslate"><span class="pre">listen</span></code></a>(→ None)</p></td>
 <td><p>Hear service data whose 16-bit service UUID is in <code class="docutils literal notranslate"><span class="pre">uuids</span></code>, or stop.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#nodescale.ble.on_service_data" title="nodescale.ble.on_service_data"><code class="xref py py-obj docutils literal notranslate"><span class="pre">on_service_data</span></code></a>(→ None)</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale.ble.listening" title="nodescale.ble.listening"><code class="xref py py-obj docutils literal notranslate"><span class="pre">listening</span></code></a>(→ bool)</p></td>
+<td><p>Whether the coprocessor has accepted the application's <a class="reference internal" href="#nodescale.ble.listen" title="nodescale.ble.listen"><code class="xref py py-func docutils literal notranslate"><span class="pre">listen()</span></code></a>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.ble.on_service_data" title="nodescale.ble.on_service_data"><code class="xref py py-obj docutils literal notranslate"><span class="pre">on_service_data</span></code></a>(→ None)</p></td>
 <td><p>Call <code class="docutils literal notranslate"><span class="pre">callback(reports)</span></code> after each listen window in which anything was heard.</p></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.ble.advertise" title="nodescale.ble.advertise"><code class="xref py py-obj docutils literal notranslate"><span class="pre">advertise</span></code></a>(→ None)</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale.ble.advertise" title="nodescale.ble.advertise"><code class="xref py py-obj docutils literal notranslate"><span class="pre">advertise</span></code></a>(→ None)</p></td>
 <td><p>Send one non-connectable AltBeacon, repeatedly, until <a class="reference internal" href="#nodescale.ble.advertise_stop" title="nodescale.ble.advertise_stop"><code class="xref py py-func docutils literal notranslate"><span class="pre">advertise_stop()</span></code></a>.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#nodescale.ble.advertise_stop" title="nodescale.ble.advertise_stop"><code class="xref py py-obj docutils literal notranslate"><span class="pre">advertise_stop</span></code></a>(→ None)</p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.ble.advertise_stop" title="nodescale.ble.advertise_stop"><code class="xref py py-obj docutils literal notranslate"><span class="pre">advertise_stop</span></code></a>(→ None)</p></td>
 <td><p>Stop advertising.</p></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.ble.stats" title="nodescale.ble.stats"><code class="xref py py-obj docutils literal notranslate"><span class="pre">stats</span></code></a>(→ dict[str, int])</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#nodescale.ble.stats" title="nodescale.ble.stats"><code class="xref py py-obj docutils literal notranslate"><span class="pre">stats</span></code></a>(→ dict[str, int])</p></td>
 <td><p>The scan's and the listen's counters.</p></td>
 </tr>
 </tbody>
@@ -375,6 +378,23 @@ for another failure, a coprocessor too old to listen among them.</p></li>
 </ul>
 </dd>
 </dl>
+<p>A listen made while the coprocessor link is down returns at once, without
+an error, and the core sends it when the link is back: <a class="reference internal" href="#nodescale.ble.listening" title="nodescale.ble.listening"><code class="xref py py-func docutils literal notranslate"><span class="pre">listening()</span></code></a>
+tells when the coprocessor has accepted it. One the coprocessor refuses is
+dropped; one it does not answer is kept, and sent again at each new link
+session until it is accepted, refused or stopped.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nodescale.ble.listening">
+<span class="sig-prename descclassname"><span class="pre">nodescale.ble.</span></span><span class="sig-name descname"><span class="pre">listening</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">bool</span></span></span><a class="headerlink" href="#nodescale.ble.listening" title="Link to this definition">¶</a></dt>
+<dd><p>Whether the coprocessor has accepted the application’s <a class="reference internal" href="#nodescale.ble.listen" title="nodescale.ble.listen"><code class="xref py py-func docutils literal notranslate"><span class="pre">listen()</span></code></a>.</p>
+<p>True once the coprocessor answers the listen, or a new link session’s
+replay of it, with success. False with no listen on, while the coprocessor
+link is down, after a refusal, and while a listen waits for its answer or
+went unanswered. An application that must know its listen is running
+checks this a few seconds after <a class="reference internal" href="#nodescale.ble.listen" title="nodescale.ble.listen"><code class="xref py py-func docutils literal notranslate"><span class="pre">listen()</span></code></a> rather than relying on the
+call’s return.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -508,6 +528,7 @@ advertiser and UUID pairs past the 16 a window holds.</p>
 <li><a class="reference internal" href="#nodescale.ble.scan"><code class="docutils literal notranslate"><span class="pre">scan()</span></code></a></li>
 <li><a class="reference internal" href="#nodescale.ble.on_beacon"><code class="docutils literal notranslate"><span class="pre">on_beacon()</span></code></a></li>
 <li><a class="reference internal" href="#nodescale.ble.listen"><code class="docutils literal notranslate"><span class="pre">listen()</span></code></a></li>
+<li><a class="reference internal" href="#nodescale.ble.listening"><code class="docutils literal notranslate"><span class="pre">listening()</span></code></a></li>
 <li><a class="reference internal" href="#nodescale.ble.on_service_data"><code class="docutils literal notranslate"><span class="pre">on_service_data()</span></code></a></li>
 <li><a class="reference internal" href="#nodescale.ble.advertise"><code class="docutils literal notranslate"><span class="pre">advertise()</span></code></a></li>
 <li><a class="reference internal" href="#nodescale.ble.advertise_stop"><code class="docutils literal notranslate"><span class="pre">advertise_stop()</span></code></a></li>

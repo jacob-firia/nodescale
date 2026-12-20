@@ -147,6 +147,13 @@ static mp_obj_t ble_listen(size_t n_args, const mp_obj_t *pos, mp_map_t *kw)
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(ble_listen_obj, 1, ble_listen);
 
+// listening(): the coprocessor has accepted the application's listen.
+static mp_obj_t ble_listening(void)
+{
+  return mp_obj_new_bool(ble_core_listening());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(ble_listening_obj, ble_listening);
+
 // on_service_data(callback): callback(reports) after each listen window with
 // anything heard; None stops the calls.
 static mp_obj_t ble_on_service_data(mp_obj_t cb)
@@ -312,6 +319,7 @@ static const mp_rom_map_elem_t ble_globals_table[] = {
   { MP_ROM_QSTR(MP_QSTR_scan), MP_ROM_PTR(&ble_scan_obj) },
   { MP_ROM_QSTR(MP_QSTR_on_beacon), MP_ROM_PTR(&ble_on_beacon_obj) },
   { MP_ROM_QSTR(MP_QSTR_listen), MP_ROM_PTR(&ble_listen_obj) },
+  { MP_ROM_QSTR(MP_QSTR_listening), MP_ROM_PTR(&ble_listening_obj) },
   { MP_ROM_QSTR(MP_QSTR_on_service_data), MP_ROM_PTR(&ble_on_service_data_obj) },
   { MP_ROM_QSTR(MP_QSTR_advertise), MP_ROM_PTR(&ble_advertise_obj) },
   { MP_ROM_QSTR(MP_QSTR_advertise_stop), MP_ROM_PTR(&ble_advertise_stop_obj) },

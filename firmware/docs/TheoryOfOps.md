@@ -1452,7 +1452,7 @@ time, from AppMain only, since `uart_sender`'s frame buffer is a single static.
 a reboot of the main SoC costs no Thread rejoin. A `ping` every 2 s keeps watch; three unanswered, a
 `boot` event, or an uptime in a ping reply that went backwards (a reset whose `boot` was lost)
 ends the session (`Coprocessor link: session lost`), and the next `hello` starts another. A new session
-replays `ot_start`, every open endpoint and the application's BLE scan and advertisement, and the
+replays `ot_start`, every open endpoint and the application's BLE scan, listen and advertisement, and the
 link comes back up with `rejoined`, which makes `node_proto` reopen what it holds. A healthy pair
 logs one `Coprocessor link: ...` line naming the coprocessor on the main SoC at the session's start and nothing more from the
 link.
@@ -1538,7 +1538,16 @@ several).
 - The core holds what the application asked for, replays it to a coprocessor that reset, and stops
   all of it when the VM restarts. The calls wait in the VM task (2 s at most) for the coprocessor's
   answer and raise `OSError` when it gives none, or when it refuses a request it does not know
-  (a coprocessor older than `ble_listen`).
+  (a coprocessor older than `ble_listen`). A call made while the link is down returns at once,
+  without an error, and the setting goes out with the next session's replay.
+- **Whether the listen runs.** `nodescale.ble.listening()` is true once the coprocessor has
+  accepted the application's listen, from the call or from a session's replay, and false while
+  the link is down, until a new listen is answered, and after a refusal. A refusal, from either,
+  drops the listen, so a coprocessor that does not know `ble_listen` is not sent it again at
+  every session. A listen the coprocessor did not answer is kept: it may have applied it and
+  answered too late, so the core replays it at each session, and a stop or the VM's restart
+  still sends the stop. An application that must know its listen runs checks `listening()` a
+  few seconds after the call, as `blesens.py` does.
 - `envsensor` (the `envsensor` role: `envsns`, `tagctl` and `blesns`) reports the strongest tags in range
   in `tagctl` while the gateway has `scan_en` set (`tags.py`, `tagsel.py`), and advertises its
   own beacon throughout: prefix `FWP2`, then its main SoC's EUI-64, where asset tags carry

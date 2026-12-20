@@ -132,6 +132,9 @@ class Node:
         self.ble_advert: dict[str, Any] | None = None
         self.ble_callback: Callable[[Any], Any] | None = None
         self.ble_listen: dict[str, Any] | None = None
+        #: Whether the coprocessor accepts a listen: ``ble.listening()`` is true while one is on
+        #: and this is. False plays a coprocessor that refuses it or a link that is down.
+        self.ble_accepts = True
         self.ble_svc_callback: Callable[[Any], Any] | None = None
         self.ble_stats = {"windows": 0, "dropped": 0, "overflow": 0,
                           "svc_windows": 0, "svc_dropped": 0, "svc_overflow": 0}

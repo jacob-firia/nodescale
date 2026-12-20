@@ -312,8 +312,13 @@ def test_ble_service_data(app):
     node.run_for(0.01)
     assert node.load("__main__").heard == [(bthome,)]
     assert node.load("__main__").ble.stats()["svc_windows"] == 1
-    node.load("__main__").ble.listen(None)
-    assert node.ble_listen is None
+    ble = node.load("__main__").ble
+    assert ble.listening()
+    node.ble_accepts = False     # a coprocessor that refuses, or a link that is down
+    assert not ble.listening()
+    node.ble_accepts = True
+    ble.listen(None)
+    assert node.ble_listen is None and not ble.listening()
 
 
 def test_a_safe_output_returns_to_safe_when_its_lease_runs_out(app):

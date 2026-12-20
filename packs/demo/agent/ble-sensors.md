@@ -46,5 +46,5 @@ All are persistent: a write rides every poll until the node reports it back.
 
 | Bit | Alarm | Severity | Means |
 |---|---|---|---|
-| 0 | BLE listener not answering | warning | the node's radio for BLE refused or did not answer the listen request while listening is on; it retries every 30 seconds |
+| 0 | BLE listener not answering | warning | while listening is on, the node's radio for BLE refused the listen request or has not accepted it for 10 seconds (it is not answering, or the node cannot reach it); the node sends the request again every 30 seconds, and the alarm clears once it is accepted |
 | 1 | More BLE sensors than reported | info | more than six sensors are in range; only the strongest six are reported |
