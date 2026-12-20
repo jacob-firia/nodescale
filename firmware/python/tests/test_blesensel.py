@@ -150,7 +150,11 @@ class FakeBle:
     ``coproc`` is whether the coprocessor runs a listen, and ``core`` what
     ``listening()`` reports: a call the coprocessor answers OK sets both, and
     ``look()`` (the core's ble_state, every 2 s on a node) sets ``core`` to
-    ``coproc``. A call that fails raises ``fail`` and leaves ``core`` as it
+    ``coproc``. ``wanted`` is the listen the core holds, the last call's, and
+    ``unsure`` is set by a call that fails and cleared by a look: ``look()``
+    runs only under the core's rule (``wanted``, ``core`` or ``unsure``) and
+    says whether it ran, and one that sees a listen run with none wanted sends
+    the stop. A call that fails raises ``fail`` and leaves ``core`` as it
     was; it sets ``coproc`` only when ``applies`` (a request the coprocessor
     applied whose answer was lost). ``fail`` set to ``E_STATE`` is the
     coprocessor's E_STATE to a listen, whose scanner did not start: it drops
@@ -166,12 +170,16 @@ class FakeBle:
         self.applies = False
         self.coproc = False
         self.core = False
+        self.wanted = False
+        self.unsure = False
 
     def listen(self, uuids, window_ms=1000, duty=25):
         self.listens.append(uuids)
+        self.wanted = bool(uuids)
         if self.fail is E_STATE:
             self.coproc = False
         if self.fail is not None:
+            self.unsure = True
             if self.applies:
                 self.coproc = bool(uuids)
             raise self.fail
@@ -181,13 +189,24 @@ class FakeBle:
         return self.core
 
     def look(self):
+        if not (self.wanted or self.core or self.unsure):
+            return False
         self.core = self.coproc
+        self.unsure = False
+        if self.core and not self.wanted:   # the core's stop
+            if self.fail is None or self.applies:
+                self.coproc = False
+            if self.fail is None:
+                self.core = False
+            else:
+                self.unsure = True
+        return True
 
     def scanner_stops(self):
         self.coproc = False
 
     def restart(self):
-        self.coproc = self.core = False
+        self.coproc = self.core = self.unsure = False
 
     def on_service_data(self, callback):
         self.callback = callback
@@ -304,15 +323,15 @@ def test_a_listen_applied_with_its_answer_lost_is_seen_by_the_look(blesens, cloc
     blesens.apply_listen()
     assert ble.coproc and not ble.listening()   # it runs; the answer was lost
     ble.fail = None
-    ble.look()
+    assert ble.look()
     clock.now += blesens._RESEND_MS
     blesens.apply_listen()
     assert ble.listens == [(UUID,)] and ble.listening() and alarms() == 0
 
 
 def test_listen_en_off_after_a_listen_whose_answer_was_lost(blesens, clock):
-    """listen_en goes off before the resend: the two agree until the look shows
-    the listen running, and then the stop goes."""
+    """listen_en goes off before the look: listening() already agrees, but the
+    stop goes at once, as listen_en changed."""
     nodescale = sys.modules["nodescale"]
     blesns = fakes.feature("blesns")
     ble = nodescale.ble
@@ -321,18 +340,17 @@ def test_listen_en_off_after_a_listen_whose_answer_was_lost(blesens, clock):
     nodescale.dm.write(blesns, blesns.LISTEN_EN, False)
     ble.fail, ble.applies = None, False
     blesens.apply_listen()
-    assert ble.listens == [(UUID,)] and ble.coproc   # off and off, as far as it can tell
-    ble.look()
-    clock.now += 250
-    blesens.apply_listen()            # sent at once: they differ for the first time
     assert ble.listens == [(UUID,), None] and not ble.coproc and not ble.listening()
-    assert alarms() == 0
+    assert ble.look() and not ble.look()   # the lost answer's one look, then none
+    clock.now += blesens._RESEND_MS
+    blesens.apply_listen()
+    assert len(ble.listens) == 2 and alarms() == 0
 
 
 def test_listen_en_on_again_after_a_stop_whose_answer_was_lost(blesens, clock):
-    """listen_en goes on again before the resend: the two agree until the look
-    shows no listen, and then the listen goes; off for the fault time is the
-    fault."""
+    """listen_en goes on again while listening() still shows the listen the
+    lost stop ended: the listen goes at once, as listen_en changed. Refused,
+    the look shows none, and off for the fault time is the fault."""
     nodescale = sys.modules["nodescale"]
     blesns = fakes.feature("blesns")
     ble = nodescale.ble
@@ -340,13 +358,13 @@ def test_listen_en_on_again_after_a_stop_whose_answer_was_lost(blesens, clock):
     nodescale.dm.write(blesns, blesns.LISTEN_EN, False)
     ble.fail, ble.applies = ETIMEDOUT, True
     blesens.apply_listen()
-    nodescale.dm.write(blesns, blesns.LISTEN_EN, True)
-    blesens.apply_listen()
-    assert ble.listens == [(UUID,), None] and ble.listening() and not ble.coproc
     ble.fail, ble.applies = EIO, False   # and the coprocessor refuses what comes next
-    ble.look()
-    blesens.apply_listen()            # sent at once
-    assert ble.listens == [(UUID,), None, (UUID,)] and not ble.listening()
+    nodescale.dm.write(blesns, blesns.LISTEN_EN, True)
+    blesens.apply_listen()            # sent at once, though listening() is on
+    assert ble.listens == [(UUID,), None, (UUID,)] and ble.listening() and not ble.coproc
+    assert ble.look() and not ble.listening()
+    blesens.apply_listen()            # they differ for the first time: again at once
+    assert len(ble.listens) == 4
     clock.now += blesens._FAULT_MS - 1
     blesens.apply_listen()
     assert alarms() == 0
@@ -372,7 +390,7 @@ def test_e_state_to_a_listen_while_one_runs_is_listened_again(blesens, clock):
     blesens.apply_listen()
     assert len(ble.listens) == 2 and not ble.coproc and not ble.listening()
     ble.fail = None
-    ble.look()
+    assert ble.look()
     clock.now += blesens._RESEND_MS
     blesens.apply_listen()
     assert len(ble.listens) == 3 and ble.listening() and alarms() == 0
@@ -382,7 +400,7 @@ def test_a_scanner_that_does_not_restart_is_listened_again(blesens, clock):
     ble = sys.modules["nodescale"].ble
     blesens.apply_listen()
     ble.scanner_stops()
-    ble.look()
+    assert ble.look()
     clock.now += 250
     blesens.apply_listen()
     assert ble.listens == [(UUID,), (UUID,)] and ble.listening() and alarms() == 0
@@ -462,7 +480,7 @@ def test_a_stop_applied_with_its_answer_lost_is_seen_by_the_look(blesens, clock)
     blesens.apply_listen()
     assert not ble.coproc and ble.listening()   # stopped; the answer was lost
     ble.fail = None
-    ble.look()
+    assert ble.look()
     clock.now += blesens._RESEND_MS
     blesens.apply_listen()
     assert ble.listens == [(UUID,), None] and not ble.listening()
@@ -517,7 +535,44 @@ def test_turning_listen_back_on_sends_at_once(blesens, clock):
     ble.fail = None
     clock.now += 1
     blesens.apply_listen()            # not held back by the resend time
-    assert ble.listens == [(UUID,), (UUID,)] and ble.listening()
+    assert ble.listens == [(UUID,), None, (UUID,)] and ble.listening()
+
+
+def test_listen_en_off_while_a_listen_is_refused_sends_the_stop_once(blesens, clock):
+    """listening() already agrees, but the core still holds the refused listen
+    as wanted, and would look at the coprocessor every 2 s for good: the stop,
+    sent once, ends that."""
+    nodescale = sys.modules["nodescale"]
+    blesns = fakes.feature("blesns")
+    ble = nodescale.ble
+    ble.fail = EIO                    # a coprocessor too old to know the listen
+    blesens.apply_listen()
+    nodescale.dm.write(blesns, blesns.LISTEN_EN, False)
+    blesens.apply_listen()
+    assert ble.listens == [(UUID,), None] and not ble.wanted
+    assert ble.look() and not ble.look()   # the refused stop's one look, then none
+    for _ in range(3):
+        clock.now += blesens._RESEND_MS
+        blesens.apply_listen()
+    assert len(ble.listens) == 2 and alarms() == 0
+
+
+def test_listen_en_on_again_after_a_stop_that_never_landed(blesens, clock):
+    """listening() still shows the listen the stop did not end: the listen goes
+    once all the same, so the core holds it as wanted and its look keeps it."""
+    nodescale = sys.modules["nodescale"]
+    blesns = fakes.feature("blesns")
+    ble = nodescale.ble
+    blesens.apply_listen()
+    nodescale.dm.write(blesns, blesns.LISTEN_EN, False)
+    ble.fail = ETIMEDOUT              # never reaches the coprocessor
+    blesens.apply_listen()
+    assert ble.coproc and ble.listening()
+    ble.fail = None
+    nodescale.dm.write(blesns, blesns.LISTEN_EN, True)
+    blesens.apply_listen()
+    assert ble.listens == [(UUID,), None, (UUID,)] and ble.wanted
+    assert ble.look() and ble.coproc and ble.listening() and alarms() == 0
 
 
 def test_alarms_left_by_the_last_run_clear_once_their_condition_is_gone(blesens):
