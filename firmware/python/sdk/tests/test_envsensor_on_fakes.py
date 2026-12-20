@@ -128,7 +128,7 @@ def test_a_listen_the_coprocessor_never_accepts_raises_the_fault(node):
     node.run_for(10)
     assert 0 in node.alarms("blesns")[0]       # BLESNS_ALM_LISTEN_FAULT
     node.ble_accepts = True
-    node.run_for(12)                           # the next resend, accepted
+    node.run_for(3)                            # the next resend, accepted
     assert 0 not in node.alarms("blesns")[0]
     assert "listening=True" in node.cli("blesens")
     assert node.errors == []
@@ -142,6 +142,25 @@ def test_a_coprocessor_restart_is_listened_again(node):
     assert listen is not None
     node.ble_listen = None                     # the coprocessor restarted and forgot it
     node.run_for(2)
+    assert node.ble_listen == listen
+    assert 0 not in node.alarms("blesns")[0]
+    assert node.errors == []
+
+
+def test_a_listen_the_scanner_drops_is_listened_again(node):
+    """A scan whose scanner does not start again drops the listen; once it starts, the
+    application listens again, well within the fault time."""
+    node.attach_i2c(0, 0x44, SHT40())
+    node.start()
+    node.run_for(2)
+    listen = node.ble_listen
+    node.ble_scanner = False
+    node.load("blesens").ble.scan(False)       # the scanner does not start again
+    assert node.ble_listen is None
+    node.run_for(3)
+    assert node.ble_listen is None             # refused: E_STATE
+    node.ble_scanner = True
+    node.run_for(3)                            # the next resend
     assert node.ble_listen == listen
     assert 0 not in node.alarms("blesns")[0]
     assert node.errors == []

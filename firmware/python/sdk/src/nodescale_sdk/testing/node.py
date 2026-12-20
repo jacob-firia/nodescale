@@ -131,12 +131,17 @@ class Node:
         self.ble_scan: dict[str, Any] | None = None
         self.ble_advert: dict[str, Any] | None = None
         self.ble_callback: Callable[[Any], Any] | None = None
-        #: The listen the coprocessor runs, which ``ble.listening()`` reports; ``None`` plays a
-        #: coprocessor that restarted and forgot it.
+        #: The listen the coprocessor runs, which ``ble.listening()`` reports (a node's core sees
+        #: it within 2 s; the fake at once); ``None`` plays a coprocessor that restarted and
+        #: forgot it.
         self.ble_listen: dict[str, Any] | None = None
         #: Whether the coprocessor accepts ``ble.listen()``: false plays one that refuses it, or a
         #: link that is down. The call then raises ``OSError`` and ``ble_listen`` stays as it was.
         self.ble_accepts = True
+        #: Whether the coprocessor's BLE scanner starts: false plays a BLE stack that has not
+        #: booted or refuses. A listen then raises ``OSError``, and a listen or a scan drops the
+        #: listen that ran, as the coprocessor does.
+        self.ble_scanner = True
         self.ble_svc_callback: Callable[[Any], Any] | None = None
         self.ble_stats = {"windows": 0, "dropped": 0, "overflow": 0,
                           "svc_windows": 0, "svc_dropped": 0, "svc_overflow": 0}

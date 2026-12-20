@@ -149,10 +149,12 @@ service data under the 16-bit UUID 0xFCD2, unencrypted. It runs as a third `asyn
   A value a sensor does not send is NaN, or `BLESNS_BATT_NONE` (255) for the battery level.
   `sens_age` moves in ten-second steps, so the set does not change on every poll.
 - **Keeping the listen.** Each pass compares `listen_en` with `nodescale.ble.listening()`, what
-  the coprocessor runs. While they differ it sends the listen, or the stop: at once the first
-  time, then every 10 seconds. A call that fails is not acted on, since the next pass reads what
-  happened; so a coprocessor that restarted, a request whose answer was lost and a link that was
-  down for a while all end with the listen running again.
+  the coprocessor runs as the core last saw it (the core asks every 2 seconds while a listen is
+  wanted or runs). While they differ it sends the listen, or the stop: at once the first time,
+  then every 2 seconds. A call that fails is not acted on, since the next pass reads what
+  happened; so a coprocessor that restarted, a request whose answer was lost, a listen the
+  coprocessor dropped when its scanner stopped and a link that was down for a while all end with
+  the listen running again, or stopped, as `listen_en` asks.
 - **Alarms.** `BLESNS_ALM_LISTEN_FAULT` (0) is active while `listen_en` is on and listening has
   been off for 10 seconds (the coprocessor refuses the listen, as one too old to know the request
   does, or does not answer, or the link to it is down). It clears on the pass listening is on,

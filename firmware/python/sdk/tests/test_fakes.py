@@ -328,6 +328,16 @@ def test_ble_service_data(app):
     assert ble.listening()
     ble.listen(None)
     assert node.ble_listen is None and not ble.listening()
+    ble.listen([0xFCD2])
+    node.ble_scanner = False     # the coprocessor's scanner does not start
+    with pytest.raises(OSError):
+        ble.listen([0xFCD2])
+    assert not ble.listening()   # its E_STATE dropped the listen that ran
+    node.ble_scanner = True
+    ble.listen([0xFCD2])
+    node.ble_scanner = False
+    ble.scan(True)               # the scanner does not start again for a scan
+    assert not ble.listening() and node.ble_scan is not None
 
 
 def test_a_safe_output_returns_to_safe_when_its_lease_runs_out(app):

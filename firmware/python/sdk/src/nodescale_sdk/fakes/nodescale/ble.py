@@ -4,10 +4,14 @@
 """Fake of ``nodescale.ble``: AltBeacon scanning, service data and advertising.
 
 ``Node.beacons(window)`` delivers a scan window, ``Node.service_data(reports)`` a listen window.
-``Node.ble_listen`` is the listen the coprocessor runs, which ``listening()`` reports, with the
-core's rules: a call the coprocessor accepts sets it, and one it refuses (``Node.ble_accepts``
-false) raises ``OSError`` and leaves it as it was. Setting it to ``None`` plays a coprocessor
-that restarted, which forgets the listen.
+``Node.ble_listen`` is the listen the coprocessor runs, which ``listening()`` reports (on a node,
+as the core's next look at the coprocessor shows it, within 2 s; here at once), with the core's
+and the coprocessor's rules: a call the coprocessor accepts sets it, and one it refuses
+(``Node.ble_accepts`` false) raises ``OSError`` and leaves it as it was. While
+``Node.ble_scanner`` is false the coprocessor's scanner does not start: a listen raises
+``OSError`` (its E_STATE) and the coprocessor drops the listen it ran, and so does a scan, which
+restarts the scanner. Setting ``Node.ble_listen`` to ``None`` plays a coprocessor that
+restarted, which forgets the listen.
 """
 
 import errno
@@ -17,6 +21,8 @@ _node = None
 
 
 def scan(enable, *, mfg=None, prefix=None, window_ms=1000, duty=25):
+    if not _node.ble_scanner:
+        _node.ble_listen = None   # the scanner did not start again: the listen is dropped
     if not enable:
         _node.ble_scan = None
         return
@@ -53,6 +59,9 @@ def listen(uuids, *, window_ms=1000, duty=25):
     if not 1 <= duty <= 100:
         raise ValueError("duty is 1 to 100")
     _answer()
+    if not _node.ble_scanner:
+        _node.ble_listen = None
+        raise OSError(errno.EIO, "the coprocessor's scanner did not start")
     _node.ble_listen = {"uuids": uuids, "window_ms": window_ms, "duty": duty}
 
 

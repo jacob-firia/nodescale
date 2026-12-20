@@ -287,7 +287,7 @@ independent; the radio scans while either is on, at the larger of their duties.<
 <td><p>Hear service data whose 16-bit service UUID is in <code class="docutils literal notranslate"><span class="pre">uuids</span></code>, or stop.</p></td>
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="#nodescale.ble.listening" title="nodescale.ble.listening"><code class="xref py py-obj docutils literal notranslate"><span class="pre">listening</span></code></a>(→ bool)</p></td>
-<td><p>Whether the coprocessor runs a listen.</p></td>
+<td><p>Whether the coprocessor runs a listen, as the core last saw it.</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#nodescale.ble.on_service_data" title="nodescale.ble.on_service_data"><code class="xref py py-obj docutils literal notranslate"><span class="pre">on_service_data</span></code></a>(→ None)</p></td>
 <td><p>Call <code class="docutils literal notranslate"><span class="pre">callback(reports)</span></code> after each listen window in which anything was heard.</p></td>
@@ -389,12 +389,16 @@ returns without an error: a new link session starts with no listen.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="nodescale.ble.listening">
 <span class="sig-prename descclassname"><span class="pre">nodescale.ble.</span></span><span class="sig-name descname"><span class="pre">listening</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">bool</span></span></span><a class="headerlink" href="#nodescale.ble.listening" title="Link to this definition">¶</a></dt>
-<dd><p>Whether the coprocessor runs a listen.</p>
-<p>True while the coprocessor link is up and the coprocessor’s last answer of
-success in this link session was to a <a class="reference internal" href="#nodescale.ble.listen" title="nodescale.ble.listen"><code class="xref py py-func docutils literal notranslate"><span class="pre">listen()</span></code></a> with UUIDs, not to a
-stop. A new link session (the coprocessor restarted, or the link was lost)
-makes it false; an answer other than success (a refusal, a timeout, the link
-busy or down) leaves it as it was.</p>
+<dd><p>Whether the coprocessor runs a listen, as the core last saw it.</p>
+<p>While a listen is wanted or runs and the coprocessor link is up, the core
+asks the coprocessor every 2 seconds whether its scanner runs one, and
+this is its answer; a <a class="reference internal" href="#nodescale.ble.listen" title="nodescale.ble.listen"><code class="xref py py-func docutils literal notranslate"><span class="pre">listen()</span></code></a> the coprocessor answers with success
+counts too, until the next look. A coprocessor that drops its listen (its
+scanner did not start again) reads false at the next look. A new link
+session (the coprocessor restarted, or the link was lost) makes it false;
+a look or a call that fails (a refusal, a timeout, the link busy or down)
+leaves it as it was until a look succeeds. A coprocessor too old to know
+<a class="reference internal" href="#nodescale.ble.listen" title="nodescale.ble.listen"><code class="xref py py-func docutils literal notranslate"><span class="pre">listen()</span></code></a> reads false.</p>
 <p>The core does not keep a listen across a coprocessor restart. An
 application that wants one keeps it by comparing this with what it wants
 and calling <a class="reference internal" href="#nodescale.ble.listen" title="nodescale.ble.listen"><code class="xref py py-func docutils literal notranslate"><span class="pre">listen()</span></code></a> again, or <code class="docutils literal notranslate"><span class="pre">listen(None)</span></code>, while they differ,

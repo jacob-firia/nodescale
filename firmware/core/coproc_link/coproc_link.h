@@ -101,6 +101,9 @@
  *              manufacturer; id_prefix up to 20 bytes the beacon ID must start
  *              with (empty: any); duty_pct the share of the radio's time spent
  *              scanning (1 to 100), which a Thread router gives up.
+ *              When the scanner does not start again for it, a listen is
+ *              dropped (as ble_listen's E_STATE drops it) and the reply is
+ *              still OK.
  *   ble_listen [id, [uuid, ...], window_ms, duty_pct] -> [id, 0]
  *              Report service data (AD type 0x16: a 16-bit service UUID,
  *              then the service's bytes) whose UUID is one of up to
@@ -119,10 +122,15 @@
  *                                           reports, matched, overflow,
  *                                           listening, svc_windows, svc_matched,
  *                                           svc_overflow]
- *              scanning is the radio's, for either; the svc_ fields count
+ *              scanning is the radio's, for either; listening is true while
+ *              the scanner runs a listen, so a listen a failed scanner start
+ *              dropped reads false. The main SoC asks every two seconds while
+ *              a listen is wanted or runs, and reports listening to the
+ *              application (ble_core.h). The svc_ fields count
  *              listen's windows, matches and overflow as the three before
  *              them count the scan's. A coprocessor that predates ble_listen
- *              sends only the first six: a reader takes the rest as absent.
+ *              sends only the first six: a reader takes the rest as absent,
+ *              and listening as false.
  *   beacons    event [overflow, [[beacon_id, count, rssi_last, rssi_max,
  *                                 ref_rssi, mfg_rsvd, mfg_id, addr], ...]]
  *              One per scan window with anything heard, coalesced per beacon

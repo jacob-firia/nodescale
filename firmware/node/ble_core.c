@@ -23,9 +23,11 @@
 #define BENCH_DUTY_PCT    50
 #define BENCH_DEFAULT_S   5
 #define BENCH_MAX_S       60
-// How soon a stop the coprocessor did not answer OK is looked at again, with
-// no application to ask for it.
-#define STOP_RETRY_MS     1000
+// How often the core asks the coprocessor whether it runs the listen, while
+// one is wanted or runs: as often as the link's keepalive, and longer than a
+// request's timeout, so one look at most is waiting.
+#define WATCH_MS          2000
+_Static_assert(WATCH_MS > COPROC_LINK_CLIENT_TIMEOUT_MS, "one look at a time");
 #define STR_(x)           #x
 #define STR(x)            STR_(x)
 // The command's help, and its usage line.
@@ -35,8 +37,8 @@ static const char s_usage[] = "ble [scan [1 to " STR(BENCH_MAX_S) " s [1 to 100 
 static ble_scan_cfg_t s_scan;
 static ble_listen_cfg_t s_listen;
 static ble_adv_cfg_t s_adv;
-// What the coprocessor runs: its last OK to a ble_listen in this session was
-// to one with UUIDs (ble_core_listening()).
+// What the coprocessor runs, as its last ble_state in this session said, or
+// its OK to a ble_listen since (ble_core_listening()).
 static bool s_listening;
 static bool s_bench;               // the `ble scan` bench scan replaces the application's
 static uint32_t s_bench_seq;
@@ -225,27 +227,55 @@ static void req_reply(int64_t status, QCBORDecodeContext *r, void *ctx)
   vm_done((int)status, (uint32_t)(uintptr_t)ctx);
 }
 
-// The coprocessor's answer to a ble_listen with UUIDs (@p on) or without. Only
-// an OK in a session changes what it runs: any other answer (a refusal, a
-// timeout, the link client's own E_STATE or E_NO_SPACE) may come from a
-// request it applied or never saw, and the application asks again.
-static void listened(int64_t status, bool on)
+// A ble_listen's context: the VM's call it answers (0: the core's own stop),
+// twice, plus 1 when it has UUIDs.
+#define LISTEN_CTX(seq, on)   ((void *)(uintptr_t)((seq) * 2U + ((on) ? 1U : 0U)))
+
+// The coprocessor's answer to a ble_listen. An OK in a session is what it runs
+// now; any other answer (a refusal, a timeout, the link client's own E_STATE
+// or E_NO_SPACE) may come from a request it applied or never saw, and the
+// next look tells.
+static void listened(int64_t status, QCBORDecodeContext *r, void *ctx)
 {
+  (void)r;
+  uintptr_t c = (uintptr_t)ctx;
   if (status == COPROC_LINK_OK && coproc_link_client_up()) {
-    s_listening = on;
+    s_listening = (c & 1U) != 0;
+  }
+  if (c > 1U) {
+    vm_done((int)status, (uint32_t)(c / 2U));
   }
 }
 
-static void listen_reply(int64_t status, QCBORDecodeContext *r, void *ctx)
+// The coprocessor's ble_state: whether it runs the listen, after six fields.
+// One that predates ble_listen sends no such field, and runs none. A look that
+// fails changes nothing: the next one tells. A listen that runs with no
+// application wanting it is stopped.
+static void state_seen(int64_t status, QCBORDecodeContext *r, void *ctx)
 {
-  listened(status, true);
-  req_reply(status, r, ctx);
+  (void)ctx;
+  if (status != COPROC_LINK_OK || !coproc_link_client_up()) {
+    return;
+  }
+  QCBORItem skip;
+  for (int i = 0; i < 6; i++) {
+    QCBORDecode_VGetNextConsume(r, &skip);
+  }
+  s_listening = coproc_link_get_bool(r);
+  if (s_listening && s_listen.n_uuids == 0) {
+    send_listen(&s_listen, listened, NULL);
+  }
 }
 
-static void unlisten_reply(int64_t status, QCBORDecodeContext *r, void *ctx)
+// Every WATCH_MS: while a listen is wanted or runs and the link is up, ask the
+// coprocessor whether it runs it.
+static void watch(void *arg)
 {
-  listened(status, false);
-  req_reply(status, r, ctx);
+  (void)arg;
+  if ((s_listen.n_uuids != 0 || s_listening) && coproc_link_client_up() &&
+      request(COPROC_LINK_BLE_STATE, state_seen, NULL) != NULL) {
+    (void)coproc_link_client_send();
+  }
 }
 
 static void apply_req(void *arg)
@@ -263,7 +293,7 @@ static void apply_req(void *arg)
   } else if (s_req.kind == REQ_LISTEN) {
     s_listen = s_req.listen;
     if (up) {
-      send_listen(&s_listen, s_listen.n_uuids != 0 ? listen_reply : unlisten_reply, ctx);
+      send_listen(&s_listen, listened, LISTEN_CTX(seq, s_listen.n_uuids != 0));
     } else if (s_listen.n_uuids != 0) {
       vm_done(COPROC_LINK_E_STATE, seq);   // not held: the application asks again
       return;
@@ -321,35 +351,12 @@ int ble_core_set_adv(const ble_adv_cfg_t *cfg)
   return vm_request(REQ_ADV);
 }
 
-// No application wants a listen and the coprocessor may run one: stop it,
-// and look again a second after a stop it did not answer OK, until it does or
-// the session ends (which ends the listen) or the application listens again.
-static void stop_unwanted(void *arg);
-
-static void stop_reply(int64_t status, QCBORDecodeContext *r, void *ctx)
-{
-  (void)r;
-  (void)ctx;
-  listened(status, false);
-  if (status != COPROC_LINK_OK) {
-    post_event_handler_delayed(stop_unwanted, NULL, STOP_RETRY_MS);
-  }
-}
-
-static void stop_unwanted(void *arg)
-{
-  (void)arg;
-  if (s_listen.n_uuids == 0 && s_listening && coproc_link_client_up()) {
-    send_listen(&s_listen, stop_reply, NULL);
-  }
-}
-
 static void release(void *arg)
 {
   (void)arg;
   bool scanning = s_scan.enable;
-  // Asked for (perhaps still waiting for its answer), or still running after
-  // a stop the coprocessor did not answer OK.
+  // Asked for (perhaps still waiting for its answer), or seen running. A stop
+  // that does not land is sent again when a look sees the listen run.
   bool listening = s_listen.n_uuids != 0 || s_listening;
   bool advertising = s_adv.enable;
   s_scan.enable = false;
@@ -366,7 +373,7 @@ static void release(void *arg)
     send_scan(&s_scan, log_failure, "stopping the scan");
   }
   if (listening) {
-    send_listen(&s_listen, stop_reply, NULL);
+    send_listen(&s_listen, listened, NULL);
   }
   if (advertising) {
     send_adv(&s_adv, log_failure, "stopping the advertisement");
@@ -637,5 +644,6 @@ void ble_core_init(void)
   coproc_link_client_on_event(COPROC_LINK_BEACONS, on_beacons);
   coproc_link_client_on_event(COPROC_LINK_SVCDATA, on_svcdata);
   coproc_link_client_on_session(on_session);
+  (void)register_periodic_event(watch, WATCH_MS);
   cli_register("ble", cmd_ble, s_usage);
 }

@@ -8,8 +8,9 @@
  * what it asked and sends it over the coprocessor link. It replays the scan and
  * the advertisement whenever a new link session starts (a coprocessor reset);
  * the listen it does not: ble_core_listening() reports whether the coprocessor
- * runs one, and an application that wants a listen sends it again while that
- * is false (blesens.py does). Each scan window's beacons,
+ * runs one, as the core sees by asking it every two seconds while a listen is
+ * wanted or runs, and an application that wants a listen sends it again while
+ * that is false (blesens.py does). Each scan window's beacons,
  * and each listen window's service data, wait in a one-window mailbox of
  * their own for the VM, which takes them in its event hook; a window the VM
  * has not taken when the next arrives is counted as dropped. The core reads
@@ -99,16 +100,17 @@ int ble_core_set_scan(const ble_scan_cfg_t *cfg);
 int ble_core_set_listen(const ble_listen_cfg_t *cfg);
 int ble_core_set_adv(const ble_adv_cfg_t *cfg);
 
-// The coprocessor runs a listen: the link session is up and its last OK
-// answer in this session to a ble_listen was to one with UUIDs. A new session,
-// or the link going down, makes it false; any answer but OK leaves it as it
-// was. Any task.
+// The coprocessor runs a listen, as it last said in this session. While a
+// listen is wanted or runs and the link is up, the core asks it (ble_state)
+// every two seconds; its OK to a ble_listen counts too, until the next answer.
+// A new session, or the link going down, makes it false; a look or a listen
+// that fails (no answer, a refusal, the link client's own E_STATE or
+// E_NO_SPACE) leaves it as it was. Any task.
 bool ble_core_listening(void);
 
 // The VM restarts: stop the application's scan, listen and advertisement. VM task;
-// does not wait. A stop of the listen the coprocessor does not answer OK is
-// sent again each second while it may still run one and no application wants
-// it.
+// does not wait. While a look sees a listen run that no application wants, the
+// core sends the stop again.
 void ble_core_release(void);
 
 // Take the waiting window, if any: up to @p max beacons into @p out. Returns

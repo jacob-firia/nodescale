@@ -1543,18 +1543,24 @@ several).
   advertisement asked for while the link is down returns at once, without an error, and goes out
   with the next session's replay.
 - **Whether the listen runs.** The core does not keep a listen across a coprocessor restart:
-  `nodescale.ble.listening()` is what the coprocessor runs, true while the link session is up and
-  the coprocessor's last OK answer in it to a listen was to one with UUIDs, not to a stop. A new
-  session, or the link going down, makes it false, as the coprocessor's `hello` stops its listen.
-  Any answer but OK leaves it as it was: a refusal, a timeout (the coprocessor may have applied
-  the request and its answer been lost), and the link's own failures, a full request table or a
-  link suspended for the coprocessor's bootloader. A listen while the link is down raises
-  `OSError` (`EIO`) and is not held; a stop then returns without an error. The coprocessor
-  answers a listen OK only when its scanner runs. An application that wants a listen keeps it
-  by comparing `listening()` with what it wants and sending the listen, or the stop, again while
-  they differ; a duplicate is harmless, and `blesens.py` is the example. When the VM restarts,
-  the core sends the stop if a listen may run, and sends it again each second while the
-  coprocessor does not answer it OK and no application listens.
+  `nodescale.ble.listening()` is what the coprocessor runs, as the core last saw it. While a
+  listen is wanted or runs and the link is up, the core asks the coprocessor (`ble_state`) every
+  2 seconds, as often as the link's keepalive and longer than a request's timeout, so one look
+  at most is waiting; its `listening` field is the answer, and a coprocessor too old to send it
+  runs none. An OK to a listen or a stop counts too, until the next look. The coprocessor reports
+  `listening` only while its scanner runs the listen: it answers a listen `E_STATE`, and drops
+  the listen it ran, when the scanner does not start (its BLE stack has not booted, or refuses),
+  and a scan whose scanner does not start again drops the listen too. A new session, or the link
+  going down, makes `listening()` false, as the coprocessor's `hello` stops its listen; the looks
+  stop while the link is down and start again with the next session while a listen is wanted.
+  A look or a call that fails changes nothing until a look succeeds: a refusal, a timeout (the
+  coprocessor may have applied the request and its answer been lost), and the link's own
+  failures, a full request table or a link suspended for the coprocessor's bootloader. A listen
+  while the link is down raises `OSError` (`EIO`) and is not held; a stop then returns without
+  an error. An application that wants a listen keeps it by comparing `listening()` with what it
+  wants and sending the listen, or the stop, again while they differ; a duplicate is harmless,
+  and `blesens.py` is the example. When the VM restarts, the core sends the stop if a listen may
+  run, and while a look sees a listen run that no application wants, it sends the stop again.
 - `envsensor` (the `envsensor` role: `envsns`, `tagctl` and `blesns`) reports the strongest tags in range
   in `tagctl` while the gateway has `scan_en` set (`tags.py`, `tagsel.py`), and advertises its
   own beacon throughout: prefix `FWP2`, then its main SoC's EUI-64, where asset tags carry
@@ -1568,9 +1574,10 @@ several).
   the UUID and the coprocessor's `listening` with a growing matched count; `listen(None)` stops
   the windows and, with no scan on, the radio's scanning; a scan and a listen together each
   deliver their own windows; a coprocessor reset makes `listening()` false until the application
-  sends the listen again, which `blesens.py` does within 10 seconds; a listen sent before the
-  coprocessor's BLE stack has booted (right after its reset) is answered `E_STATE`, with
-  `listening()` false, rather than OK with no scanner running; and `app restart` stops it.
+  sends the listen again, which `blesens.py` does within a few seconds of the link's return; a
+  listen sent before the coprocessor's BLE stack has booted (right after its reset) is answered
+  `E_STATE`, with `listening()` false, rather than OK with no scanner running; and `app restart`
+  stops it.
 
 ### 7.4 The header port: a board on the 40-pin header
 

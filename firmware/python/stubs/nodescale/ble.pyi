@@ -94,13 +94,17 @@ def listen(uuids: list[int] | tuple[int, ...] | None, *, window_ms: int = 1000, 
     """
 
 def listening() -> bool:
-    """Whether the coprocessor runs a listen.
+    """Whether the coprocessor runs a listen, as the core last saw it.
 
-    True while the coprocessor link is up and the coprocessor's last answer of
-    success in this link session was to a :func:`listen` with UUIDs, not to a
-    stop. A new link session (the coprocessor restarted, or the link was lost)
-    makes it false; an answer other than success (a refusal, a timeout, the link
-    busy or down) leaves it as it was.
+    While a listen is wanted or runs and the coprocessor link is up, the core
+    asks the coprocessor every 2 seconds whether its scanner runs one, and
+    this is its answer; a :func:`listen` the coprocessor answers with success
+    counts too, until the next look. A coprocessor that drops its listen (its
+    scanner did not start again) reads false at the next look. A new link
+    session (the coprocessor restarted, or the link was lost) makes it false;
+    a look or a call that fails (a refusal, a timeout, the link busy or down)
+    leaves it as it was until a look succeeds. A coprocessor too old to know
+    :func:`listen` reads false.
 
     The core does not keep a listen across a coprocessor restart. An
     application that wants one keeps it by comparing this with what it wants

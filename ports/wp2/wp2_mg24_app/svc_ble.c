@@ -440,6 +440,17 @@ void sl_bt_on_event(sl_bt_msg_t *evt)
 
 // ----------------------------------------------------------------- requests
 
+// The scanner does not run: drop the listen, which runs only while it does
+// (ble_state's listening is false from now on), and put the AltBeacon scan back
+// as it was if the scanner starts for it.
+static void drop_listen(void)
+{
+  s_listen.n_uuids = 0;
+  set_listen_filter();
+  set_listen_timer();
+  (void)apply_scan();
+}
+
 static void handle_scan(QCBORDecodeContext *args)
 {
   coproc_link_args_enter(args);
@@ -467,7 +478,9 @@ static void handle_scan(QCBORDecodeContext *args)
   }
   set_filter();
   set_window_timer();
-  (void)apply_scan();
+  if (!apply_scan() && s_listen.n_uuids != 0) {
+    drop_listen();
+  }
   link_reply(id, COPROC_LINK_OK);
 }
 
@@ -509,12 +522,7 @@ static void handle_listen(QCBORDecodeContext *args)
   set_listen_timer();
   int status = COPROC_LINK_OK;
   if (!apply_scan() && n != 0) {
-    // OK means the scanner runs. It does not: drop the listen, and put the
-    // AltBeacon scan back as it was if the scanner starts for it.
-    s_listen.n_uuids = 0;
-    set_listen_filter();
-    set_listen_timer();
-    (void)apply_scan();
+    drop_listen();   // OK means the scanner runs
     status = COPROC_LINK_E_STATE;
   }
   link_reply(id, status);
@@ -604,7 +612,7 @@ bool svc_ble_handle(const char *cmd, QCBORDecodeContext *args)
     QCBOREncode_AddUInt64(e, s_reports);
     QCBOREncode_AddUInt64(e, s_matched);
     QCBOREncode_AddUInt64(e, s_overflow);
-    QCBOREncode_AddBool(e, s_listen.n_uuids != 0);
+    QCBOREncode_AddBool(e, s_listen.n_uuids != 0 && s_scanning);   // the scanner runs it
     QCBOREncode_AddUInt64(e, s_svc_windows);
     QCBOREncode_AddUInt64(e, s_svc_matched);
     QCBOREncode_AddUInt64(e, s_svc_overflow);
