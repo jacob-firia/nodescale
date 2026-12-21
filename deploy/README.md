@@ -362,11 +362,9 @@ A WP2 HAT on the gateway has two radios, each with its own UART to the Raspberry
 line and a boot line, and each runs a radio co-processor (RCP) behind an XMODEM bootloader:
 `subghz`, the FG25 (Wi-SUN), and `2p4ghz`, the MG24 (Thread or Zigbee). `nodescale-gateway
 radio` flashes them from the gateway with no debug probe. It stops the services that hold the
-radio's UART (wisun-br for `subghz`; openthread and zigbee2mqtt for `2p4ghz`), runs
+radio's UART (wisun-br for `subghz`; openthread and zigbee2mqtt for `2p4ghz`) and runs
 `nodescale-radio` (installed beside it by `install.sh`; it needs python3 and libgpiod v2's
-`gpioset` and `gpioget`, the `gpiod` package on Debian 13 and Raspberry Pi OS), and starts again
-those that were running, whether or not the flash worked, and after Ctrl-C or a dropped SSH
-session too.
+`gpioset` and `gpioget`, the `gpiod` package on Debian 13 and Raspberry Pi OS).
 
 ```bash
 nodescale-gateway radio probe 2p4ghz                      # the bootloader's version, then the RCP again
@@ -401,21 +399,33 @@ nodescale-gateway radio convert --relay wp2_fg25_hat_relay.gbl \
 It flashes the FG25 with a relay between the Pi's UART and the MG24's, asks the MG24's
 application through it to enter its bootloader, sends that bootloader `wp2_mg24_boot_rcp` as an
 upgrade (made with `commander gbl create --bootloader`, of a higher version than the node
-bootloader's; `convert` checks the file first), flashes the RCP through the new bootloader, and flashes
-the FG25 back with `--subghz`, whatever happened before. It takes a few minutes and stops the
-Wi-SUN network meanwhile. Neither Ctrl-C nor a dropped SSH session stops it; to keep its output,
-run it detached (`setsid nohup ... > convert.log 2>&1 &`). A power cut part-way leaves either
-the FG25 on the relay (`flash subghz` puts its image back), the MG24's new bootloader with no
-RCP (`flash 2p4ghz`), or the node bootloader with the RCP bootloader staged (`convert` again). An MG24 that is blank, or whose application does not answer the FG25, cannot
+bootloader's; `convert` checks the file first), flashes the RCP through the new bootloader,
+and flashes the FG25 back with `--subghz`, after a failure too. It takes a few minutes and stops the
+Wi-SUN network meanwhile. An MG24 that is blank, or whose application does not answer the FG25, cannot
 be reached from the Pi, since the HAT takes neither chip's SWD to the header: it needs
 `wp2_mg24_boot_rcp` flashed once with a debug probe on its Tag-Connect (J9), and `flash` after
 that.
 
-Every line the command drives (each radio's reset and boot line) it leaves an input again, to
-the HAT's pull resistors. A line that libgpiod's `gpioset` set and then released stays an
-output at its last level, and a boot line left high sends its radio to its bootloader at every
-reset (wsbrd: "RCP is not responding"). After driving one by hand, make it an input again with
-`gpioget <line>`.
+**Putting things back.** After every radio command, however it ended, one restore step puts the
+HAT and the gateway back: every reset and boot line an input again (to the HAT's pull
+resistors), each radio reset to run its image, and the services the command stopped started
+again. The command names those services in `radio-stopped` beside `.env` before it stops any,
+and runs the work and the restore in a supervisor of its own, so a dropped SSH session ends
+neither (the output is lost; to keep it, run the command detached with its output in a file).
+Ctrl-C stops `probe` and `flash`, then the restore runs; `convert` runs on to its end, since one
+stopped part-way could leave an MG24 that needs a probe. A KILL or a power cut runs no restore
+and leaves `radio-stopped` behind: the next radio command restores first, or run
+`nodescale-gateway radio restore`. Only one radio command runs at a time.
+
+The restore puts back the lines and the services, not an image. A flash cut short leaves the
+radio in its bootloader with part of an image, and flashing it again recovers it. A `convert`
+cut short is recovered by the step it stopped at: `flash subghz` if the FG25 was left on the
+relay, `flash 2p4ghz` if the MG24 has its new bootloader but no RCP, and `convert` again if the
+node bootloader still answers.
+
+A line that libgpiod's `gpioset` set and then released stays an output at its last level, and a
+boot line left high sends its radio to its bootloader at every reset (wsbrd: "RCP is not
+responding"). After driving one by hand, make it an input again with `gpioget <line>`.
 
 ## The site key, and what to back up
 

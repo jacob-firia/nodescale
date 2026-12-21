@@ -428,6 +428,30 @@ class NodeCalls(Base):
             lines.hold_high("GPIO25")
         self.assertEqual(self.gpio_calls(), ["input GPIO25"])
 
+    def test_restore_makes_every_line_an_input_and_resets_each_radio(self) -> None:
+        self.lines.hold_high("GPIO12")   # as a flash cut short leaves it
+        nr.restore(self.lines)
+        nr.restore(self.lines)           # and again: nothing changes
+        calls = self.gpio_calls()
+        for line in ("GPIO12", "GPIO25", "GPIO24", "GPIO23"):
+            self.assertIn(f"input {line}", calls)
+        resets = [c for c in calls if c.startswith("--toggle")]
+        self.assertEqual(resets, ["--toggle 100ms,0 GPIO24=0", "--toggle 100ms,0 GPIO23=0"] * 2)
+        # Each reset with the boot lines inputs: the radios run their images.
+        self.assertLess(calls.index("input GPIO12"), calls.index("--toggle 100ms,0 GPIO24=0"))
+        self.assertLess(calls.index("input GPIO25"), calls.index("--toggle 100ms,0 GPIO23=0"))
+
+    def test_a_terminal_gone_does_not_fail_the_restore(self) -> None:
+        # stderr a pipe no one reads, as a dropped SSH session leaves it: exit 0, not 120.
+        env = {**os.environ, "NODESCALE_RADIO_GPIOSET": self.gpioset, "NODESCALE_RADIO_GPIOGET": self.gpioget}
+        r, w = os.pipe()
+        os.close(r)
+        try:
+            proc = subprocess.run([sys.executable, str(TOOL), "restore"], env=env, stderr=w, stdout=w)
+        finally:
+            os.close(w)
+        self.assertEqual(proc.returncode, 0)
+
     def test_a_signal_while_a_line_is_taken_still_lets_it_go(self) -> None:
         def interrupted(_: float) -> None:
             raise nr.Interrupted("interrupted (SIGHUP)")

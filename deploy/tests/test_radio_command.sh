@@ -2,9 +2,11 @@
 # SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# `nodescale-gateway radio` against a stand-in docker and nodescale-radio: it stops only the
-# running services that hold the radio's UART, runs the tool with its arguments, and starts those
-# services again whether the tool succeeded or not.
+# `nodescale-gateway radio` against a stand-in docker and nodescale-radio: it names the running
+# services that hold the radio's UART in radio-stopped, stops them, runs the tool under its
+# supervisor, then one restore step (nodescale-radio restore, the services started again,
+# radio-stopped removed), however the tool ended: a failure, Ctrl-C, a hangup. A KILL leaves
+# radio-stopped, and the next radio command restores first.
 #
 #     bash deploy/tests/test_radio_command.sh
 # Each check's condition is a string expect() evaluates, so its $ expands there.
@@ -17,10 +19,11 @@ trap 'rm -rf "$TMP"' EXIT
 fails=0
 ok() { echo "  ok: $*"; }
 bad() { echo "FAIL: $*"; fails=$((fails + 1)); }
-expect() { if eval "$2"; then ok "$1"; else bad "$1"; sed 's/^/      | /' "$TMP/log"; fi; }
+expect() { if eval "$2"; then ok "$1"; else bad "$1"; sed 's/^/      | /' "$TMP/log" "$TMP/err" 2> /dev/null; fi; }
 
-mkdir -p "$TMP/gw" "$TMP/bin"
-touch "$TMP/gw/.env"
+G="$TMP/gw"
+mkdir -p "$G" "$TMP/bin"
+touch "$G/.env"
 cat > "$TMP/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 # docker compose --ansi never --project-directory D <verb> ...
@@ -31,68 +34,112 @@ case "$1" in
        [ "$*" != "stop openthread" ] || [ ! -e "$RADIO_TEST/slow" ] || sleep 1 ;;
 esac
 STUB
+# The tool: logs its command; with $RADIO_TEST/hold, waits (up to 5 s) for a TERM, which it
+# handles as nodescale-radio does. Python, as the real one is: a bash script cannot handle a
+# signal ignored when it started.
 cat > "$TMP/bin/nodescale-radio" <<'STUB'
-#!/usr/bin/env bash
-echo "radio $*" >> "$RADIO_TEST/log"
-# A signal to the command, as Ctrl-C or a dropped SSH session sends it.
-# Ctrl-C goes to the tool as well, which it ends.
-if [ -s "$RADIO_TEST/signal" ]; then
-    sig="$(cat "$RADIO_TEST/signal")"
-    kill -"$sig" "$PPID"
-    [ "$sig" != INT ] || { trap - INT; kill -INT $$; }
-    sleep 0.2
-fi
-exit "$(cat "$RADIO_TEST/rc")"
+#!/usr/bin/env python3
+import os, signal, sys, time
+t = os.environ["RADIO_TEST"]
+def log(line):
+    with open(f"{t}/log", "a") as f:
+        f.write(line + "\n")
+log("radio " + " ".join(sys.argv[1:]))
+def term(*_):
+    log("radio got TERM")
+    sys.exit(1)
+signal.signal(signal.SIGTERM, term)
+if sys.argv[1] != "restore" and os.path.exists(f"{t}/hold"):
+    open(f"{t}/started", "w").close()
+    for _ in range(50):
+        time.sleep(0.1)
+sys.exit(int(open(f"{t}/rc").read()) if sys.argv[1] != "restore" else 0)
 STUB
 chmod +x "$TMP/bin/docker" "$TMP/bin/nodescale-radio"
-export RADIO_TEST="$TMP" NODESCALE_DIR="$TMP/gw" NODESCALE_RADIO="$TMP/bin/nodescale-radio"
+export RADIO_TEST="$TMP" NODESCALE_DIR="$G" NODESCALE_RADIO="$TMP/bin/nodescale-radio"
 PATH="$TMP/bin:$PATH"
 
-run() { # run <running services, one per line> <tool rc> <args...>
-    printf '%s\n' "$1" > "$TMP/running"; echo "$2" > "$TMP/rc"; shift 2
-    : > "$TMP/log"
+setup() { # setup <running services, one per line> <tool rc>
+    printf '%s\n' "$1" > "$TMP/running"; echo "$2" > "$TMP/rc"
+    : > "$TMP/log"; rm -f "$TMP/hold" "$TMP/started" "$TMP/slow"
+}
+run() { # run <running services> <tool rc> <args...>
+    setup "$1" "$2"; shift 2
     "$CMD" radio "$@" 2> "$TMP/err"; RC=$?
     LOG="$(cat "$TMP/log")"
 }
+# Starts the command in the background, as its own job (job control on: else it starts with
+# SIGINT ignored), once the tool has started. PID is the command's.
+start_held() {
+    touch "$TMP/hold"
+    set -m
+    "$CMD" radio "$@" 2> "$TMP/err" &
+    PID=$!
+    set +m
+    for _ in $(seq 50); do [ -e "$TMP/started" ] && break; sleep 0.1; done
+}
+settled() { for _ in $(seq 100); do [ -e "$G/radio-stopped" ] || return 0; sleep 0.1; done; return 1; }
 
 run $'wisun-br\nopenthread\ncaddy' 0 flash subghz /x.gbl
-expect "subghz stops wisun-br only, runs the tool, starts it again" \
-    '[ $RC = 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\ndocker start wisun-br'"'"' ]'
+expect "subghz: wisun-br stopped, the tool, the restore, wisun-br started again" \
+    '[ $RC = 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\nradio restore\ndocker start wisun-br'"'"' ] && [ ! -e "$G/radio-stopped" ]'
 
 run $'openthread\nzigbee2mqtt' 1 probe 2p4ghz
-expect "2p4ghz stops openthread and zigbee2mqtt, and starts them again after a failure" \
-    '[ $RC = 1 ] && [ "$LOG" = $'"'"'docker stop openthread\ndocker stop zigbee2mqtt\nradio probe 2p4ghz\ndocker start openthread\ndocker start zigbee2mqtt'"'"' ]'
+expect "2p4ghz: openthread and zigbee2mqtt, restored after a failure too" \
+    '[ $RC = 1 ] && [ "$LOG" = $'"'"'docker stop openthread\ndocker stop zigbee2mqtt\nradio probe 2p4ghz\nradio restore\ndocker start openthread\ndocker start zigbee2mqtt'"'"' ]'
 
 run $'openthread\nwisun-br' 0 convert --relay r.gbl
 expect "convert stops every radio service that runs, and only those" \
-    '[ $RC = 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\ndocker stop openthread\nradio convert --relay r.gbl\ndocker start wisun-br\ndocker start openthread'"'"' ]'
+    '[ $RC = 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\ndocker stop openthread\nradio convert --relay r.gbl\nradio restore\ndocker start wisun-br\ndocker start openthread'"'"' ]'
 
-for sig in INT HUP TERM; do
-    echo "$sig" > "$TMP/signal"
-    run 'wisun-br' 1 flash subghz /x.gbl
-    expect "$sig during the flash: wisun-br still starts again" \
-        '[ $RC != 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\ndocker start wisun-br'"'"' ]'
-done
-: > "$TMP/signal"
+setup 'wisun-br' 0
+start_held flash subghz /x.gbl
+kill -INT "$PID"; wait "$PID"; RC=$?; settled
+LOG="$(cat "$TMP/log")"
+expect "Ctrl-C: the tool gets a TERM, then the restore runs" \
+    '[ $RC != 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\nradio got TERM\nradio restore\ndocker start wisun-br'"'"' ]'
 
-# Ctrl-C while the second service stops: the first is started again, and the tool not run.
-printf 'wisun-br\nopenthread\n' > "$TMP/running"; echo 0 > "$TMP/rc"; : > "$TMP/log"; touch "$TMP/slow"
-set -m   # else a background job starts with SIGINT ignored
+setup 'wisun-br' 0
+start_held flash subghz /x.gbl
+kill -HUP "$PID"; wait "$PID"; settled
+LOG="$(cat "$TMP/log")"
+expect "a hangup ends only the wait: the tool finishes, then the restore runs" \
+    '[ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\nradio restore\ndocker start wisun-br'"'"' ]'
+
+setup 'wisun-br' 0
+start_held flash subghz /x.gbl
+kill -KILL -- "-$(ps -o pid= --ppid "$PID" | tr -d ' ')"   # the supervisor's session, the tool with it
+wait "$PID"
+expect "a KILL leaves radio-stopped behind" '[ -e "$G/radio-stopped" ]'
+run 'caddy' 0 probe subghz
+expect "and the next radio command restores first" \
+    '[ $RC = 0 ] && [ "$LOG" = $'"'"'radio restore\ndocker start wisun-br\nradio probe subghz\nradio restore'"'"' ] && [ ! -e "$G/radio-stopped" ]'
+
+setup $'wisun-br\nopenthread' 0
+touch "$TMP/slow"
+set -m
 "$CMD" radio convert --relay r.gbl 2> /dev/null &
-pid=$!
+PID=$!
 set +m
-sleep 0.4; kill -INT "$pid"; wait "$pid"; RC=$?
-rm -f "$TMP/slow"; LOG="$(cat "$TMP/log")"
-expect "Ctrl-C while stopping: no tool, and both services start again" \
-    '[ $RC != 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\ndocker stop openthread\ndocker start wisun-br\ndocker start openthread'"'"' ]'
+sleep 0.4; kill -INT "$PID"; wait "$PID"; RC=$?
+LOG="$(cat "$TMP/log")"
+expect "Ctrl-C while stopping: no tool, the restore, both started again" \
+    '[ $RC != 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\ndocker stop openthread\nradio restore\ndocker start wisun-br\ndocker start openthread'"'"' ]'
 
-# A dropped SSH session with no terminal: stderr is a pipe no one reads.
-printf 'wisun-br\n' > "$TMP/running"; : > "$TMP/log"
+setup 'wisun-br' 0
 { "$CMD" radio flash subghz /x.gbl 2>&1 > /dev/null; echo $? > "$TMP/piperc"; } | true
 LOG="$(cat "$TMP/log")"
-expect "a closed stderr pipe: wisun-br still starts again" \
-    '[ "$(cat "$TMP/piperc")" = 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\ndocker start wisun-br'"'"' ]'
+expect "a closed stderr pipe: the restore still runs" \
+    '[ "$(cat "$TMP/piperc")" = 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\nradio restore\ndocker start wisun-br'"'"' ]'
 
+setup 'wisun-br' 0
+start_held flash subghz /x.gbl
+"$CMD" radio probe subghz 2> "$TMP/err2"; RC2=$?
+kill -INT "$PID"; wait "$PID"; settled
+expect "one radio command at a time" '[ $RC2 = 1 ] && grep -q "another radio command is running" "$TMP/err2"'
+
+run '' 0 restore
+expect "restore with nothing to restore does nothing" '[ $RC = 0 ] && [ -z "$LOG" ] && grep -q "nothing to restore" "$TMP/err"'
 run '' 0 flash
 expect "a missing radio is usage, and nothing is stopped" '[ $RC = 2 ] && [ -z "$LOG" ]'
 run '' 0 flash lora /x.gbl

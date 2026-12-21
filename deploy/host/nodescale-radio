@@ -8,6 +8,7 @@
     nodescale-radio flash   subghz|2p4ghz <image.gbl>
     nodescale-radio convert --relay <relay.gbl> --bootloader <boot.gbl> --rcp <rcp.gbl>
                             --subghz <subghz.gbl>
+    nodescale-radio restore
 
 Each HAT radio has its own UART to the Raspberry Pi, a reset line and a boot
 line, and runs an RCP behind an XMODEM bootloader (wp2_fg25_boot_rcp,
@@ -29,10 +30,18 @@ convert puts an RCP bootloader and RCP on an MG24 that runs the standalone node
         MG24's application through it to enter its bootloader, sends that
         bootloader the RCP bootloader as an upgrade, holds the MG24's boot line
         while it installs it, flashes the RCP through the new bootloader, and
-        puts the FG25 back on --subghz. The FG25 goes back on --subghz whatever
-        happened. --bootloader is wp2_mg24_boot_rcp as a bootloader GBL
+        puts the FG25 back on --subghz, after a failure too. --bootloader is wp2_mg24_boot_rcp as a bootloader GBL
         (`commander gbl create --bootloader`), of a higher version than the
         node bootloader's, or it is not installed.
+restore makes every line an input again and resets each radio to run its
+        image. Safe at any time and more than once; nodescale-gateway radio
+        runs it after every command, however the command ended.
+
+A radio whose flash was cut short (a kill, a power cut) is left in its
+bootloader with part of an image; flashing it again recovers it. A convert cut
+short is recovered by the step it stopped at: `flash subghz` if the FG25 was
+left on the relay, `flash 2p4ghz` if the MG24 has its RCP bootloader but no
+RCP, and convert again if the node bootloader still answers.
 
 An MG24 with no bootloader at all, or whose application does not answer the
 FG25 link, cannot be reached from the Pi: the HAT routes neither chip's SWD to
@@ -40,7 +49,8 @@ the header. It needs its RCP bootloader flashed once over its Tag-Connect (J9).
 
 The radio's services must be stopped first, since they hold its UART:
 `nodescale-gateway radio` does that and runs this. Needs python3 and libgpiod
-v2's gpioset (the gpiod package); NODESCALE_RADIO_GPIOSET names another gpioset.
+v2's gpioset and gpioget (the gpiod package); NODESCALE_RADIO_GPIOSET and
+NODESCALE_RADIO_GPIOGET name others.
 
 Exit codes: 0 done, 1 failed, 2 usage.
 """
@@ -105,8 +115,19 @@ def interrupted(signum: int, _frame: object) -> None:
 def say(msg: str) -> None:
     # A terminal lost mid-run (a dropped SSH session) makes every write to it fail;
     # what the command is doing must go on, since stopping part-way strands a radio.
-    with contextlib.suppress(OSError):
+    try:
         print(f"{PROG}: {msg}", file=sys.stderr, flush=True)
+    except OSError:
+        lost_terminal("stderr")
+
+
+def lost_terminal(name: str) -> None:
+    """Writes to sys.<name>, whose terminal is gone, go nowhere from now on. What is left
+    unwritten would otherwise fail again as Python exits, and make the exit code 120."""
+    devnull = open(os.devnull, "w")
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        os.dup2(devnull.fileno(), getattr(sys, name).fileno())
+    setattr(sys, name, devnull)
 
 
 # ------------------------------------------------------------------ the lines
@@ -125,6 +146,9 @@ class Lines:
         self.gpioset = gpioset or os.environ.get("NODESCALE_RADIO_GPIOSET", "gpioset")
         self.gpioget = gpioget or os.environ.get("NODESCALE_RADIO_GPIOGET", "gpioget")
         self._held: dict[str, subprocess.Popen[bytes]] = {}
+
+    def make_input(self, line: str) -> None:
+        self._input(line)
 
     def _input(self, line: str) -> None:
         subprocess.run([self.gpioget, line], check=True, stdout=subprocess.DEVNULL)
@@ -561,9 +585,22 @@ def read_gbl(path: str, application: bool = False) -> bytes:
     return data
 
 
+def restore(lines: Lines) -> None:
+    """Every line an input again, and each radio reset to run its image: the state the
+    HAT is in when nothing drives it. Safe to run at any time, and more than once."""
+    for radio in RADIOS.values():
+        lines.release(radio.boot)
+        lines.release(radio.reset)
+        lines.make_input(radio.boot)
+    for radio in RADIOS.values():
+        lines.pulse_low(radio.reset)
+    say("the lines are inputs again, and each radio was reset to run its image")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("restore")
     p = sub.add_parser("probe")
     p.add_argument("radio", choices=RADIOS)
     p.add_argument("--port", help=argparse.SUPPRESS)
@@ -583,10 +620,14 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, interrupted)
     lines = Lines()
     try:
-        if args.cmd == "probe":
+        if args.cmd == "restore":
+            restore(lines)
+        elif args.cmd == "probe":
             found = probe(RADIOS[args.radio], lines, args.port)
-            with contextlib.suppress(OSError):
+            try:
                 print(found or "bootloader", flush=True)
+            except OSError:
+                lost_terminal("stdout")
         elif args.cmd == "flash":
             flash(RADIOS[args.radio], read_gbl(args.image), lines, args.port)
         else:

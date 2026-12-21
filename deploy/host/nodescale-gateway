@@ -19,6 +19,7 @@
 #   nodescale-gateway radio probe   subghz|2p4ghz
 #   nodescale-gateway radio flash   subghz|2p4ghz <image.gbl>
 #   nodescale-gateway radio convert --relay R.gbl --bootloader B.gbl --rcp RCP.gbl --subghz S.gbl
+#   nodescale-gateway radio restore
 #
 # status    the gateway at a glance: each service the compose files run, with its container's
 #           state and health; whether the console answers /api/health through caddy; the
@@ -54,12 +55,20 @@
 #           install.sh ran; after ZIGBEE_SERIAL_PORT changes, run install.sh --radio zigbee again,
 #           which this and status warn of until it is.
 # radio    flashes the WP2 HAT's radios from the gateway, with no probe: nodescale-radio (installed
-#           beside this command) does the work, and this stops first the services that hold the
-#           radio's UART (wisun-br for subghz; openthread and zigbee2mqtt for 2p4ghz; all of them
-#           for convert) and starts again the ones that were running, whatever the outcome. probe
-#           says whether the radio's bootloader answers; flash writes a GBL image through it;
-#           convert puts an RCP bootloader and RCP on an MG24 that runs the standalone node image
-#           (nodescale-radio --help). Exit 0 done, 1 failed, 2 usage. NODESCALE_RADIO names
+#           beside this command) does the work. probe says whether a radio's bootloader answers;
+#           flash writes a GBL image through it; convert puts an RCP bootloader and RCP on an MG24
+#           that runs the standalone node image (nodescale-radio --help). This stops first the
+#           services that hold the radio's UART (wisun-br for subghz; openthread and zigbee2mqtt
+#           for 2p4ghz; all of them for convert), naming them in radio-stopped beside .env before
+#           it stops any. Then one restore step puts the HAT and the gateway back: every line an
+#           input, each radio reset to run its image, and the services named started again.
+#           A supervisor in a session of its own runs the command and then the restore, so a
+#           dropped SSH session ends neither; Ctrl-C stops probe and flash (convert finishes,
+#           since stopped part-way it could leave the MG24 needing a probe), and the restore still
+#           runs. What runs no restore (a KILL, a power cut) leaves radio-stopped behind, and the
+#           next radio command, or `radio restore` on its own, restores first. A radio whose
+#           flash was cut short is in its bootloader with part of an image: flash it again.
+#           One radio command at a time. Exit 0 done, 1 failed, 2 usage. NODESCALE_RADIO names
 #           another nodescale-radio.
 #
 # update moves the gateway's services to a release, one service at a time, with no hosted
@@ -1677,44 +1686,89 @@ radio_services() {
     esac
 }
 
+radio_tool() { echo "${NODESCALE_RADIO:-$(dirname "$0")/nodescale-radio}"; }
+
+# The one restore step, after every radio command however it ended, and before the next one
+# when a previous one ran none. Safe at any time and more than once. Nothing to do without
+# radio-stopped, which the services were named in before any was stopped.
+radio_restore() {
+    local state="$DIR/radio-stopped" svc rc=0
+    [ -f "$state" ] || return 0
+    "$(radio_tool)" restore || rc=1
+    while read -r svc; do
+        [ -n "$svc" ] || continue
+        say "starting $svc again"
+        compose start "$svc" < /dev/null > /dev/null 2>&1 || { say "could not start $svc again"; rc=1; }
+    done < "$state"
+    [ "$rc" = 0 ] && rm -f "$state"
+    return $rc
+}
+
+# The supervisor: runs the command, then the restore, in a session of its own (cmd_radio), so
+# no hangup or terminal signal reaches it. The tool is stopped only by the TERM cmd_radio sends
+# on Ctrl-C, which it handles; convert ignores it.
+radio_supervise() {
+    local rc
+    trap '' INT HUP TERM PIPE
+    "$(radio_tool)" "$@" < /dev/null
+    rc=$?
+    radio_restore || rc=1
+    return $rc
+}
+
 cmd_radio() {
-    local which tool running svc stopped=() rc
+    local which tool running svc stop=() rc pid interrupted=0
     case "${1:-}" in
+        _supervise) shift; radio_supervise "$@"; return $? ;;
+        restore) which=none ;;
         probe | flash) [ $# -ge 2 ] || usage; which="$2" ;;
         convert) which=both ;;
         *) usage ;;
     esac
-    [ -n "$(radio_services "$which")" ] || usage
-    tool="${NODESCALE_RADIO:-$(dirname "$0")/nodescale-radio}"
+    [ "$which" = none ] || [ -n "$(radio_services "$which")" ] || usage
+    tool="$(radio_tool)"
     [ -x "$tool" ] || { say "no $tool (install.sh puts it beside $PROG)"; exit 2; }
-    # From the first stop on, nothing but a power cut keeps this from starting again what it
-    # stopped: Ctrl-C, a dropped SSH session (a hangup, or with no terminal a closed pipe that
-    # fails each say) and a TERM end at most the tool, never this.
-    local interrupted=0 failed=0
-    trap 'interrupted=1' INT HUP TERM
+    # A terminal gone with no tty (ssh with no pty) is a closed pipe: a say must not end this.
     trap '' PIPE
-    rc=1
+    # One radio command at a time: the supervisor keeps this lock until its restore is done.
+    exec 9> "$DIR/radio.lock" || { say "could not open $DIR/radio.lock"; exit 1; }
+    flock -n 9 || { say "another radio command is running"; exit 1; }
+    if [ -f "$DIR/radio-stopped" ]; then
+        say "a radio command was cut short before it could restore: restoring first"
+        radio_restore || { say "the restore failed; see above, then run $PROG radio restore"; exit 1; }
+        [ "$which" != none ] || return 0
+    fi
+    if [ "$which" = none ]; then
+        say "nothing to restore: the last radio command restored when it ended"
+        return 0
+    fi
     running="$(compose ps --services --status running 2> /dev/null)"
     for svc in $(radio_services "$which"); do
+        grep -qx "$svc" <<< "$running" && stop+=("$svc")
+    done
+    printf '%s\n' "${stop[@]}" > "$DIR/radio-stopped" || { say "could not write $DIR/radio-stopped"; exit 1; }
+    trap 'interrupted=1' INT HUP TERM
+    for svc in "${stop[@]}"; do
         [ "$interrupted" = 0 ] || break
-        if grep -qx "$svc" <<< "$running"; then
-            say "stopping $svc, which holds the radio"
-            stopped+=("$svc")
-            compose stop "$svc" > /dev/null 2>&1 || { say "could not stop $svc"; failed=1; break; }
-        fi
+        say "stopping $svc, which holds the radio"
+        compose stop "$svc" > /dev/null 2>&1 || { say "could not stop $svc"; interrupted=1; }
     done
-    if [ "$interrupted" = 0 ] && [ "$failed" = 0 ]; then
-        "$tool" "$@"
-        rc=$?
+    if [ "$interrupted" = 1 ]; then
+        trap '' INT HUP TERM
+        radio_restore
+        exit 1
     fi
-    [ "$interrupted" = 0 ] || say "interrupted"
-    # Starting them again is not interrupted either: a second Ctrl-C must not end a start halfway.
-    trap '' INT HUP TERM
-    for svc in "${stopped[@]}"; do
-        say "starting $svc again"
-        compose start "$svc" > /dev/null 2>&1 || { say "could not start $svc again"; rc=1; }
+    setsid "$0" radio _supervise "$@" &
+    pid=$!
+    # Ctrl-C: a TERM to the supervisor's session, which ends probe or flash; the supervisor
+    # restores either way. A hangup ends only this wait.
+    trap 'kill -TERM -- "-$pid" 2> /dev/null' INT TERM
+    while :; do
+        wait "$pid"
+        rc=$?
+        kill -0 "$pid" 2> /dev/null || break
     done
-    trap - INT HUP TERM PIPE
+    trap - INT HUP TERM
     return $rc
 }
 
