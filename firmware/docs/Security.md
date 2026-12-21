@@ -300,8 +300,10 @@ the board it names. None is marked done anywhere until then.
 - `board:thread-join-string`: a Thread node joins with the dataset typed at its USB, and a node
   with the default key cannot join.
 - `board:thread-joiner`: a Thread node with no dataset joins when the gateway's commissioner is
-  given its EUI-64 and joining code, keeps the network across a reboot, and is not admitted with
-  a wrong code or after the commissioner's window ends.
+  given its EUI-64 and joining code, keeps the network across a reboot of either chip, and is
+  not admitted with a wrong code or after the commissioner's window ends. A node whose
+  coprocessor still holds another network's partial dataset joins too, and `ot forget` leaves
+  the network and starts joining again at once.
 - `board:lockdown-radio-path`: on the real radio path, a secure build refuses code-changing
   commands over the mesh and still answers the read-only ones.
 - `board:production-parts`: every claim above on the parts' secure hardware holds on the
