@@ -33,6 +33,14 @@ STUB
 cat > "$TMP/bin/nodescale-radio" <<'STUB'
 #!/usr/bin/env bash
 echo "radio $*" >> "$RADIO_TEST/log"
+# A signal to the command, as Ctrl-C or a dropped SSH session sends it.
+# Ctrl-C goes to the tool as well, which it ends.
+if [ -s "$RADIO_TEST/signal" ]; then
+    sig="$(cat "$RADIO_TEST/signal")"
+    kill -"$sig" "$PPID"
+    [ "$sig" != INT ] || { trap - INT; kill -INT $$; }
+    sleep 0.2
+fi
 exit "$(cat "$RADIO_TEST/rc")"
 STUB
 chmod +x "$TMP/bin/docker" "$TMP/bin/nodescale-radio"
@@ -57,6 +65,14 @@ expect "2p4ghz stops openthread and zigbee2mqtt, and starts them again after a f
 run $'openthread\nwisun-br' 0 convert --relay r.gbl
 expect "convert stops every radio service that runs, and only those" \
     '[ $RC = 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\ndocker stop openthread\nradio convert --relay r.gbl\ndocker start wisun-br\ndocker start openthread'"'"' ]'
+
+for sig in INT HUP TERM; do
+    echo "$sig" > "$TMP/signal"
+    run 'wisun-br' 1 flash subghz /x.gbl
+    expect "$sig during the flash: wisun-br still starts again" \
+        '[ $RC != 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\ndocker start wisun-br'"'"' ]'
+done
+: > "$TMP/signal"
 
 run '' 0 flash
 expect "a missing radio is usage, and nothing is stopped" '[ $RC = 2 ] && [ -z "$LOG" ]'

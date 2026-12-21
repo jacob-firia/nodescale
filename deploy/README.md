@@ -363,9 +363,10 @@ line and a boot line, and each runs a radio co-processor (RCP) behind an XMODEM 
 `subghz`, the FG25 (Wi-SUN), and `2p4ghz`, the MG24 (Thread or Zigbee). `nodescale-gateway
 radio` flashes them from the gateway with no debug probe. It stops the services that hold the
 radio's UART (wisun-br for `subghz`; openthread and zigbee2mqtt for `2p4ghz`), runs
-`nodescale-radio` (installed beside it by `install.sh`; it needs python3 and libgpiod's
-`gpioset` and `gpioget`), and starts again those that were running, whether or not the flash
-worked.
+`nodescale-radio` (installed beside it by `install.sh`; it needs python3 and libgpiod v2's
+`gpioset` and `gpioget`, the `gpiod` package on Debian 13 and Raspberry Pi OS), and starts again
+those that were running, whether or not the flash worked, and after Ctrl-C or a dropped SSH
+session too.
 
 ```bash
 nodescale-gateway radio probe 2p4ghz                      # the bootloader's version, then the RCP again
@@ -383,8 +384,9 @@ commander gbl create wp2_mg24_boot_rcp-bootloader.gbl --bootloader wp2_mg24_boot
 
 `flash` writes any GBL the radio's bootloader takes, so it switches a radio between RCPs (Thread
 and Zigbee on the MG24) and puts a newer build on either. A gateway with the secure profile
-needs images signed with its key; the bootloader refuses others, and the radio keeps running
-what it had.
+needs images signed with its key, and its bootloaders refuse others. A refused or interrupted
+image leaves the radio in its bootloader with no image to run, since the bootloader writes the
+image as it receives it: flash a good one.
 
 An MG24 that runs the standalone node image (`wp2_mg24_app` over `wp2_mg24_boot_app`, as a WP2
 node is built) has no bootloader the Pi can reach: that one listens only on the link to the
@@ -399,10 +401,12 @@ nodescale-gateway radio convert --relay wp2_fg25_hat_relay.gbl \
 It flashes the FG25 with a relay between the Pi's UART and the MG24's, asks the MG24's
 application through it to enter its bootloader, sends that bootloader `wp2_mg24_boot_rcp` as an
 upgrade (made with `commander gbl create --bootloader`, of a higher version than the node
-bootloader's, or it is not installed), flashes the RCP through the new bootloader, and flashes
+bootloader's; `convert` checks the file first), flashes the RCP through the new bootloader, and flashes
 the FG25 back with `--subghz`, whatever happened before. It takes a few minutes and stops the
-Wi-SUN network meanwhile: run it detached (`setsid nohup ... &`), since an SSH session that
-drops would end it. An MG24 that is blank, or whose application does not answer the FG25, cannot
+Wi-SUN network meanwhile. Neither Ctrl-C nor a dropped SSH session stops it; to keep its output,
+run it detached (`setsid nohup ... > convert.log 2>&1 &`). A power cut part-way leaves either
+the FG25 on the relay (`flash subghz` puts its image back), the MG24's new bootloader with no
+RCP (`flash 2p4ghz`), or the node bootloader with the RCP bootloader staged (`convert` again). An MG24 that is blank, or whose application does not answer the FG25, cannot
 be reached from the Pi, since the HAT takes neither chip's SWD to the header: it needs
 `wp2_mg24_boot_rcp` flashed once with a debug probe on its Tag-Connect (J9), and `flash` after
 that.

@@ -53,6 +53,7 @@ import os
 import select
 import signal
 import subprocess
+import struct
 import sys
 import termios
 import time
@@ -81,6 +82,11 @@ BOOTLOADER_BAUD = 115200
 RELAY_BAUD = 921600   # the MG24 node bootloader's and application's rate
 NODE_BOOTLOADER_MIN = -102   # the node bootloader that takes 1024-byte chunks at 921600
 CHUNK = 1024
+# wp2_mg24_boot_app's Gecko bootloader version (3.02, customer version 1): it installs a
+# bootloader upgrade only of a higher version.
+NODE_BOOTLOADER_GECKO = 0x03020001
+GBL_TAG_BOOTLOADER = 0xF50909F5
+GBL_TAG_APPLICATION = 0xF40A0AF4
 
 
 class RadioError(Exception):
@@ -88,7 +94,10 @@ class RadioError(Exception):
 
 
 def say(msg: str) -> None:
-    print(f"{PROG}: {msg}", file=sys.stderr, flush=True)
+    # A terminal lost mid-run (a dropped SSH session) makes every write to it fail;
+    # what the command is doing must go on, since stopping part-way strands a radio.
+    with contextlib.suppress(OSError):
+        print(f"{PROG}: {msg}", file=sys.stderr, flush=True)
 
 
 # ------------------------------------------------------------------ the lines
@@ -118,8 +127,11 @@ class Lines:
 
     def hold_high(self, line: str) -> None:
         if line not in self._held:
-            self._held[line] = subprocess.Popen([self.gpioset, f"{line}=1"])
+            proc = subprocess.Popen([self.gpioset, f"{line}=1"])
             time.sleep(0.05)
+            if proc.poll() is not None:
+                raise RadioError(f"{self.gpioset} could not hold {line} high (exit {proc.returncode})")
+            self._held[line] = proc
 
     def release(self, line: str) -> None:
         proc = self._held.pop(line, None)
@@ -392,7 +404,10 @@ class NodeLink:
                     continue
                 with contextlib.suppress(RadioError):
                     msg = unframe(raw)
-                    if isinstance(msg, list) and len(msg) == 2 and msg[0] == reply and isinstance(msg[1], list):
+                    # The reply to this call: its name, and the call's first argument (an id
+                    # or a slot) first; a late reply to an earlier call is passed over.
+                    if (isinstance(msg, list) and len(msg) == 2 and msg[0] == reply and isinstance(msg[1], list)
+                            and (not args or (msg[1] and msg[1][0] == args[0]))):
                         return msg[1]
             left = deadline - time.monotonic()
             if left <= 0:
@@ -417,7 +432,8 @@ def wake_node_bootloader(link: NodeLink) -> int:
             break
     else:
         raise RadioError("the MG24 does not answer the FG25 link (no node application or bootloader there)")
-    if link.call("bootloader", [10], "re") is None:
+    ret = link.call("bootloader", [10], "re")
+    if not ret or len(ret) < 2 or ret[1] != 0:
         raise RadioError("the MG24's application did not take the request to enter its bootloader")
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline:
@@ -440,15 +456,35 @@ def send_bootloader_upgrade(link: NodeLink, image: bytes) -> None:
         raise RadioError("the MG24's node bootloader did not verify the image")
 
 
+def gbl_bootloader_version(image: bytes) -> int | None:
+    """The version in a GBL's bootloader tag, or None when it carries no bootloader or
+    carries an application too."""
+    version, offset = None, 0
+    while offset + 8 <= len(image):
+        tag, length = struct.unpack_from("<II", image, offset)
+        if tag == GBL_TAG_APPLICATION:
+            return None
+        if tag == GBL_TAG_BOOTLOADER and length >= 8:
+            version = struct.unpack_from("<I", image, offset + 8)[0]
+        offset += 8 + length
+    return version
+
+
 def convert(images: dict[str, bytes], lines: Lines, ports: dict[str, str] | None = None) -> None:
     # The node bootloader stages the new bootloader over the node application: a convert
-    # stopped part-way leaves an MG24 only J9 brings back. A lost terminal must not stop it.
+    # stopped part-way leaves an MG24 that only J9 brings back. Neither a lost terminal nor
+    # Ctrl-C stops it (say() outlives the terminal); a power cut is the one thing that can.
+    version = gbl_bootloader_version(images["bootloader"])
+    if version is None or version <= NODE_BOOTLOADER_GECKO:
+        raise RadioError(f"--bootloader is not a bootloader GBL of a version above {NODE_BOOTLOADER_GECKO:#010x}"
+                         " (wp2_mg24_boot_rcp, `commander gbl create --bootloader`)")
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
     ports = ports or {}
     fg, mg = RADIOS["subghz"], RADIOS["2p4ghz"]
-    say("the FG25: the relay")
-    flash(fg, images["relay"], lines, ports.get("subghz"))
     try:
+        say("the FG25: the relay")
+        flash(fg, images["relay"], lines, ports.get("subghz"))
         time.sleep(0.5)
         relay = Port(ports.get("relay", fg.port), RELAY_BAUD)
         try:
@@ -507,7 +543,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "probe":
             found = probe(RADIOS[args.radio], lines, args.port)
-            print(found or "bootloader")
+            with contextlib.suppress(OSError):
+                print(found or "bootloader", flush=True)
         elif args.cmd == "flash":
             flash(RADIOS[args.radio], read_gbl(args.image), lines, args.port)
         else:

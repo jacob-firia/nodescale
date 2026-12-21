@@ -1695,12 +1695,16 @@ cmd_radio() {
             stopped+=("$svc")
         fi
     done
+    # Ctrl-C, a dropped SSH session or a TERM ends the tool (convert lets none of them stop
+    # it) but never this, which still starts again what it stopped.
+    trap 'say "interrupted"' INT HUP TERM
     "$tool" "$@"
     rc=$?
     for svc in "${stopped[@]}"; do
         say "starting $svc again"
         compose start "$svc" > /dev/null 2>&1 || { say "could not start $svc again"; rc=1; }
     done
+    trap - INT HUP TERM
     return $rc
 }
 

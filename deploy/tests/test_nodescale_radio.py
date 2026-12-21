@@ -19,6 +19,7 @@ import importlib.util
 import os
 import pty
 import select
+import struct
 import sys
 import tempfile
 import threading
@@ -26,6 +27,7 @@ import time
 import tty
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 TOOL = HERE.parent / "host" / "nodescale-radio"
@@ -72,10 +74,12 @@ class Pty:
 class FakeXmodem(threading.Thread):
     """A UART XMODEM bootloader: what it was sent, and whether it was told to run."""
 
-    def __init__(self, tty_: Pty, refuse_block: int | None = None, verify: bool = True) -> None:
+    def __init__(self, tty_: Pty, refuse_block: int | None = None, verify: bool = True,
+                 refuse_once: bool = False) -> None:
         super().__init__(daemon=True)
         self.tty = tty_
         self.refuse_block = refuse_block
+        self.refuse_once = refuse_once
         self.verify = verify
         self.received = b""
         self.uploads: list[bytes] = []
@@ -115,6 +119,8 @@ class FakeXmodem(threading.Thread):
             assert block[1] == n & 0xFF and block[2] == 0xFF - (n & 0xFF)
             assert nr.crc16_xmodem(block[3:131]) == int.from_bytes(block[131:133], "big")
             if self.refuse_block == n:
+                if self.refuse_once:
+                    self.refuse_block = None
                 self.tty.write(bytes([nr.CAN]) + b"\r\nSerial upload aborted\r\nfile error 0x43")
                 self.tty.write(MENU)
                 return
@@ -173,6 +179,17 @@ class FakeNodeLink(threading.Thread):
 
 def gbl(tag: bytes, size: int) -> bytes:
     return GBL_MAGIC + (tag * size)[: size - 4]
+
+
+def bootloader_gbl(version: int, size: int = 3000, application: bool = False) -> bytes:
+    """A GBL laid out as `commander gbl create --bootloader` makes one: header, bootloader, end."""
+    def tag(t: int, body: bytes) -> bytes:
+        return struct.pack("<II", t, len(body)) + body
+    out = tag(0x03A617EB, struct.pack("<II", 0x03000000, 0))
+    if application:
+        out += tag(nr.GBL_TAG_APPLICATION, bytes(8))
+    out += tag(nr.GBL_TAG_BOOTLOADER, struct.pack("<II", version, 0) + b"b" * size)
+    return out + tag(0xFC0404FC, bytes(4))
 
 
 class Base(unittest.TestCase):
@@ -297,7 +314,7 @@ class Convert(Base):
         self.ports = {"subghz": self.fg.path, "2p4ghz": self.mg.path, "relay": self.relay.path}
         self.images = {
             "relay": gbl(b"relay", 1000),
-            "bootloader": gbl(b"boot", 3000),
+            "bootloader": bootloader_gbl(0x03020002),
             "rcp": gbl(b"rcp", 2000),
             "subghz": gbl(b"wisun", 1500),
         }
@@ -328,6 +345,57 @@ class Convert(Base):
         self.assertEqual(len(self.fg_boot.uploads), 2)
         self.assertEqual(self.fg_boot.uploads[-1].rstrip(b"\xff"), self.images["subghz"].rstrip(b"\xff"))
         self.assertEqual(self.mg_boot.uploads, [])
+
+    def test_a_relay_the_fg25_refuses_still_puts_its_own_image_back(self) -> None:
+        self.fg_boot.refuse_block, self.fg_boot.refuse_once = 3, True
+        node = self.start(FakeNodeLink(self.relay))
+        with self.assertRaisesRegex(nr.RadioError, "refused"):
+            nr.convert(self.images, self.lines, self.ports)
+        self.assertEqual([u.rstrip(b"\xff") for u in self.fg_boot.uploads], [self.images["subghz"].rstrip(b"\xff")])
+        self.assertEqual(node.image, b"")
+        self.assertEqual(self.mg_boot.uploads, [])
+
+    def test_a_bootloader_image_that_would_not_install_is_refused_before_anything_is_flashed(self) -> None:
+        node = self.start(FakeNodeLink(self.relay))
+        for bad in (bootloader_gbl(nr.NODE_BOOTLOADER_GECKO), bootloader_gbl(0x03020002, application=True),
+                    gbl(b"rcp", 2000)):
+            with self.subTest(bad=bad[:16]):
+                with self.assertRaisesRegex(nr.RadioError, "--bootloader is not"):
+                    nr.convert({**self.images, "bootloader": bad}, self.lines, self.ports)
+        self.assertEqual(self.fg_boot.uploads, [])
+        self.assertEqual(node.image, b"")
+
+    def test_a_lost_terminal_does_not_stop_it(self) -> None:
+        class Gone:
+            def write(self, _: str) -> int:
+                raise OSError(5, "Input/output error")
+
+            def flush(self) -> None:
+                raise OSError(5, "Input/output error")
+
+        node = self.start(FakeNodeLink(self.relay))
+        with mock.patch.object(sys, "stderr", Gone()):
+            nr.convert(self.images, self.lines, self.ports)
+        self.assertEqual(node.image, self.images["bootloader"])
+        self.assertEqual(len(self.fg_boot.uploads), 2)
+        self.assertEqual(len(self.mg_boot.uploads), 1)
+
+
+class NodeCalls(Base):
+    def test_a_late_reply_to_an_earlier_call_is_not_taken_for_this_one(self) -> None:
+        tty_ = self.pty()
+        port = nr.Port(tty_.path, nr.RELAY_BAUD)
+        try:
+            tty_.write(nr.frame("re", [1, 0, 1, 2]))   # a late answer to hello 1
+            tty_.write(nr.frame("re", [10, 0]))
+            self.assertEqual(nr.NodeLink(port).call("bootloader", [10], "re"), [10, 0])
+        finally:
+            port.close()
+
+    def test_a_line_gpioset_cannot_hold_fails(self) -> None:
+        lines = nr.Lines("false", "true")
+        with self.assertRaisesRegex(nr.RadioError, "could not hold GPIO25 high"):
+            lines.hold_high("GPIO25")
 
 
 if __name__ == "__main__":
