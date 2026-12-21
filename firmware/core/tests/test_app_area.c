@@ -565,9 +565,12 @@ void vm_status(vm_status_t *out)
   *out = s_vm;
 }
 
+static int s_log_records;   // the log ring's records, as many as were emitted
+
 void core_log_emit(uint8_t level, const char *fmt, ...)
 {
   (void)level;
+  s_log_records++;
   if (getenv("DM_TEST_VERBOSE") != NULL) {
     va_list ap;
     va_start(ap, fmt);
@@ -1620,11 +1623,16 @@ static void a_staged_record_whose_check_cannot_be_scheduled(void)
   CHECK(!fw_slot_check_pending() && s_staged.image_id == 0 && s_staged_len != 0);
   CHECK(fw_slot_any_staged() && !fw_slot_begin(FW_IMAGE_DATA, PAGE));
 
-  // Still no room at the poll: refused again, the record kept.
-  fill_queue();
-  fw_slot_poll();
-  run_posts();
+  // Still no room at the polls: refused again, the record kept, and the
+  // failure, logged once, logged no more.
+  int logged = s_log_records;
+  for (int k = 0; k < 10; k++) {
+    fill_queue();
+    fw_slot_poll();
+    run_posts();
+  }
   CHECK(!fw_slot_check_pending() && s_staged.image_id == 0 && s_staged_len != 0);
+  CHECK(s_log_records == logged && s_restore_again);
   s_timer_refuse = false;
 
   // Room at the next poll: checked, and staged from its record.
@@ -1635,6 +1643,20 @@ static void a_staged_record_whose_check_cannot_be_scheduled(void)
   CHECK(fw_slot_armed_version() == 2.5f);
   fw_slot_poll();
   CHECK(!fw_slot_check_pending());
+
+  // A download's begin forgets the record, and the retry with it.
+  boot(true);
+  s_staged_len = keep;
+  fw_slot_restore_staged();
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  fill_queue();
+  s_timer_refuse = true;
+  check_step(NULL);
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(s_restore_again && s_staged_len != 0);
+  CHECK(fw_slot_begin(FW_IMAGE_MAIN, size));
+  CHECK(!s_restore_again && s_staged_len == 0);
 }
 
 static void downloads_never_write_the_area(void)
