@@ -3,8 +3,8 @@
 
 /* nv_text: read a NUL-terminated string stored in NVM3.
  *
- * NVM3 reads an object only at a length no greater than the one stored, so
- * a read into a whole buffer fails for any shorter string. This asks the
+ * NVM3 reads an object only at exactly its stored length, so a read at the
+ * buffer's size fails for a string of any other length. This asks the
  * stored length first and reads exactly that.
  *
  * Host-tested (core/tests/test_nv_text.c).
@@ -17,6 +17,7 @@
 #include "nvm3_default.h"
 
 /** Read the string stored under @p key into @p out, which holds @p size
- *  bytes. False, with @p out empty, when none is stored, it is empty, it
- *  would not fit, or the read fails. @p out is always NUL-terminated. */
+ *  bytes (at least one). False, with @p out empty, when none is stored, it
+ *  is empty, it would not fit with its NUL, or the read fails. @p out is
+ *  always NUL-terminated. */
 bool nv_read_text(nvm3_ObjectKey_t key, char *out, size_t size);
