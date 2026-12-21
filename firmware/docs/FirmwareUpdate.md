@@ -746,7 +746,8 @@ bundle is never then fetched unsigned. So is a bundle a goal finds already stage
 its check: one a campaign sent, or one rebuilt whose check a reset cut short. One that fails
 before the node has heard a gateway (the first moments after a boot) ends the attempt as a
 transfer that failed, never latched, and is fetched once a gateway is heard. A secure node
-holding no site key refuses every form, so its `NO_SITE_KEY` ends the attempt at once.
+holding no site key refuses every form, so its `NO_SITE_KEY` ends the attempt at once, gateway
+or none, latched until a key is stored.
 
 Nothing in a transit file or a delta is trusted. The node expands and patches it before any
 signature check, within the bounds of its header (a dictionary of 4 KB to 64 KB, the bundle's

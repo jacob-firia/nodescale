@@ -67,10 +67,22 @@
 # and move every record in, and the same trials with no reserve do not all.
 # test_nv_refused: nodescale.nv's refusal line (node/nv_refused.h): one,
 # then one a minute at most with the count since.
+# test_nv_text: a stored network name (node/nv_text.h) read back, against
+# an NVM3 that, like the SDK's, reads an object only at its stored length.
 # test_nv_budget: nodescale.nv's write budget (node/nv_budget.h): 8 KB at
-# power-on, 1 KB an hour, kept across a reset.
+# power-on, 900 B an hour, kept across a reset.
 # test_heap_guard: the heap guard's floors (node/heap_guard.h), the
 # free heap and the largest block a collection must leave.
+# test_ble_ad: the AD structure reader of the coprocessor's BLE scan (ble_ad.h):
+# BTHome service data, an AltBeacon, both in one frame, a truncated structure
+# and a zero-length one.
+# test_ble_core_listen: the application's BLE listen (node/ble_core.c) against
+# the file itself and the real link client, with a fake coprocessor on the
+# UART and AppMain's queue and the RTOS stubbed: listening() is what the
+# coprocessor runs, set only by an OK in the session; a refusal, the client's
+# E_TIMEOUT, E_STATE and E_NO_SPACE and a stale answer change nothing; a new
+# session clears it and nothing is replayed; the release's stop is sent again
+# until it is answered OK.
 # test_hex_decode: the hex decoder (node/hex_decode.h) of `port call`,
 # `site key` and `thread join`: an odd length, a bad digit, the bound.
 # test_net_mesh: net_core's mesh table (net/net_mesh.h): `net use`'s word
@@ -116,7 +128,11 @@
 # credential, which the scan finds in planted images
 # (tools/check_no_default_creds.py --self-test).
 # The SDK fetch: pkg.slt's pins read, slt asked for exactly them, and an install
-# only when slt has none, never answering a prompt (tools/sdk_fetch.test.sh).
+# only when slt has none, never answering a prompt, leaving pkg.lock as it was
+# when the install only reordered its [dependency] table (tools/sdk_fetch.test.sh).
+# The flash margin: build.sh's check of the bytes left in an image's FLASH
+# region, and --require-margin failing a build that did not hold the project's
+# own margin, main included (tools/flash_margin.test.sh).
 # The pins: tools/slc_pins.py's --self-test. Its check (each project's .slcp
 # pin entries are what its generated config headers hold, and a dead or
 # malformed entry fails) runs on every project the build generates, as does
@@ -188,10 +204,10 @@ TESTS := $(BUILD)/test_log_ring $(BUILD)/test_node_contact $(BUILD)/test_data_mo
          $(BUILD)/test_qstr_pool \
          $(BUILD)/test_float_text $(BUILD)/test_float_text_novm $(BUILD)/test_slot_plan $(BUILD)/test_hold_plan $(BUILD)/test_trial_plan \
          $(BUILD)/test_trial_claim $(BUILD)/test_supervisor_heap $(BUILD)/test_nv_stage $(BUILD)/test_nv_reserve \
-         $(BUILD)/test_nv_refused $(BUILD)/test_nv_budget $(BUILD)/test_heap_guard $(BUILD)/test_utc_s \
+         $(BUILD)/test_nv_refused $(BUILD)/test_nv_text $(BUILD)/test_nv_budget $(BUILD)/test_heap_guard $(BUILD)/test_utc_s \
          $(BUILD)/test_app_area $(BUILD)/test_bundle_mgr $(BUILD)/test_bundle_mgr_secure $(BUILD)/test_fw_target \
          $(BUILD)/test_uart_frame $(BUILD)/test_uart_frame_link $(BUILD)/test_uart_frame_boot \
-         $(BUILD)/test_hex_decode \
+         $(BUILD)/test_hex_decode $(BUILD)/test_ble_ad $(BUILD)/test_ble_core_listen \
          $(BUILD)/test_net_mesh $(BUILD)/test_console_busy $(BUILD)/test_lzma_enc
 
 # The SDK's NVM3 itself, configured as the image's (host/nvm3_default_config.h
@@ -234,6 +250,7 @@ test: $(TESTS) $(BUILD)/envsensor-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz $(
 	@python3 ../../tools/check_secure_profile.py --self-test
 	@bash ../../tools/secure_build.test.sh
 	@bash ../../tools/sdk_fetch.test.sh
+	@bash ../../tools/flash_margin.test.sh
 	@bash ../../tools/sisdk.test.sh
 	@bash ../../tools/slc_generate.test.sh
 	@bash ../../tools/sdk_wrappers.test.sh
@@ -281,6 +298,9 @@ $(BUILD)/test_nv_reserve: test_nv_reserve.c $(NODE)/nv_stage.c $(NODE)/nv_stage.
 $(BUILD)/test_nv_refused: test_nv_refused.c $(NODE)/nv_refused.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote $(NODE) -o $@ $<
 
+$(BUILD)/test_nv_text: test_nv_text.c $(NODE)/nv_text.c $(NODE)/nv_text.h host/nvm3_default.h | $(BUILD)
+	$(CC) $(CFLAGS) $(SAN) -iquote host -iquote $(NODE) -o $@ test_nv_text.c $(NODE)/nv_text.c
+
 $(BUILD)/test_nv_budget: test_nv_budget.c $(NODE)/nv_budget.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote $(NODE) -o $@ $<
 
@@ -292,6 +312,15 @@ $(BUILD)/test_utc_s: test_utc_s.c $(NODE)/utc_s.h | $(BUILD)
 
 $(BUILD)/test_hex_decode: test_hex_decode.c $(NODE)/hex_decode.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote $(NODE) -o $@ $<
+
+$(BUILD)/test_ble_ad: test_ble_ad.c ../ble_ad.h | $(BUILD)
+	$(CC) $(CFLAGS) $(SAN) -iquote .. -o $@ $<
+
+BLE_CORE_SRC := $(NODE)/ble_core.c ../coproc_link/coproc_link.c ../coproc_link/coproc_link_client.c $(LOG_SRC) \
+                host/core_log_host.c $(QCBOR_SRC)
+$(BUILD)/test_ble_core_listen: test_ble_core_listen.c $(BLE_CORE_SRC) $(NODE)/ble_core.h ../coproc_link/coproc_link_client.h \
+                               host/cmsis_os2.h | $(BUILD)
+	$(CC) $(DM_FLAGS) $(PORT_INC) $(SAN) -o $@ test_ble_core_listen.c $(BLE_CORE_SRC) -lm
 
 $(BUILD)/test_net_mesh: test_net_mesh.c ../../net/net_mesh.h ../../net/net_port_select.h ../net_port.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote ../../net -iquote .. -o $@ $<
