@@ -77,7 +77,9 @@ typedef enum {
                                    in transit that did not expand (fw_slot_expand_why()) */
   FW_SLOT_CHECK_NOT_RUN,        /* the check could not go on: neither the timer nor AppMain's
                                    queue took its next slice. Nothing is armed or reported; as
-                                   for a refused fw_slot_check_start(), the caller may try again */
+                                   for a refused fw_slot_check_start(), the caller may try again,
+                                   but a core delta whose base had passed stays refused
+                                   (fw_slot_delta_refused()), as for any failure of a delta */
 } fw_slot_check_result_t;
 
 /** Why the last bundle in transit did not expand, or "". */

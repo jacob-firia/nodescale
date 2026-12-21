@@ -3126,6 +3126,31 @@ static void a_staged_core_delta_restores(void)
   CHECK(s_staged_len == 0 && fw_slot_armed_version() == 0.0f);
 }
 
+// A staged delta's boot check whose next slice cannot be scheduled after its
+// base passed: it ends not run, and the goal stays refused, as for any failure
+// of a delta. The record waits for the poll, whose restore then drops it, so
+// the goal fetches the GBL.
+static void a_staged_core_delta_whose_check_stalls_stays_refused(void)
+{
+  cd_node(60);
+  CHECK(cd_armed());
+  power_on();
+  fw_slot_restore_staged();
+  run_check(CHECK_CD_DRY, 1);
+  CHECK(s_check.phase == CHECK_CD_DRY && fw_slot_delta_refused(CD_GOAL) && check_timer_pending());
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  fill_queue();
+  s_timer_refuse = true;
+  check_step(NULL);
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(!fw_slot_check_pending() && fw_slot_armed_version() == 0.0f && s_staged.image_id == 0);
+  CHECK(s_staged_len == 24 && s_restore_again && fw_slot_delta_refused(CD_GOAL));
+  fw_slot_poll();
+  CHECK(s_staged_len == 0 && !s_restore_again && !fw_slot_check_pending());
+  CHECK(fw_slot_armed_version() == 0.0f && !fw_slot_delta_wanted(CD_GOAL));
+}
+
 // A delta of 9 pages beneath an application of 6 (core-big.gbds): the
 // commit's copy begins at the slot's top page, inside the application's
 // lead, so the take releases it at the top before anything is copied.
@@ -3338,6 +3363,7 @@ int main(int argc, char *argv[])
       a_core_delta_commit_with_no_heap_gives_up();
       a_core_delta_whose_goal_moves_mid_commit();
       a_staged_core_delta_restores();
+      a_staged_core_delta_whose_check_stalls_stays_refused();
       a_core_delta_needs_an_open_bootloader();
       the_core_delta_latch();
     }

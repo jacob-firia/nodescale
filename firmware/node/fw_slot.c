@@ -793,6 +793,8 @@ static void check_stalled(void)
     return;
   }
 #endif
+  // A core delta's check keeps the refusal its base wrote, as for any failure
+  // of a delta (FirmwareUpdate.md): its goal fetches the GBL.
   check_finish(FW_SLOT_CHECK_NOT_RUN, 0);
 }
 
@@ -1784,7 +1786,8 @@ static void restore_done(fw_slot_check_result_t result)
   if (result == FW_SLOT_CHECK_NOT_RUN) {
     // Not checked, not wrong: the record stays, and fw_slot_poll() checks it
     // again. Until then nothing is staged from it, and the slot still counts
-    // as holding it (fw_slot_any_staged()).
+    // as holding it (fw_slot_any_staged()). A core delta whose base had
+    // passed is refused by then, so that restore drops it.
     s_restore_again = true;
     return;
   }
