@@ -35,7 +35,7 @@ the fragments in `changelog.d/`.
 
 ### Changed
 
-- A debug build compiles MicroPython's garbage collector (`py/gc.c`) at `-Os` rather than `-O3`, which leaves the debug wp2_fg25_app image 696 bytes more flash; collections run slower on a debug image. Release builds are unchanged, and `py/vm.c` stays at `-O3` in every build.
+- A debug build compiles MicroPython's garbage collector (`py/gc.c`) at `-Os` rather than `-O3`, which leaves the debug wp2_fg25_app image 696 bytes more flash; collections run slower on a debug image. Release builds are unchanged, and `py/vm.c` stays at `-O3` in every build. The debug wp2_fg25_app image also builds the Thread and Wi-SUN meshes' node code and the project's own glue (its app loop, start-up and tables) at `-Os`; to step through one of those files in a debugger, take it off the `-Os` list in the project's `CMakeLists.txt`.
 - An application goal whose install or trial a reset cut short, on a node with no application running in its place, is installed again after the five-minute holdoff, three installs in all, counted in its NV record; before, such a node ran nothing until `app.set` changed. With an application running, the goal stays failed as before.
 - The fleet route (`POST /api/v1/nodes/bulk/properties`) checks every value against its compiled set's spec range, as a single node's write does, and refuses the whole request naming the property and the range, rather than queueing a write the node would hold or refuse.
 
@@ -69,6 +69,7 @@ the fragments in `changelog.d/`.
 
 ### Security
 
+- Core updates over the air need a secure build. A dev build's core carries no signature, so if the power fails while the bootloader installs one, the bootloader starts the half-written core and the node needs a cable; a secure build's bootloader refuses it and installs the image again. On a lab network, the test-key profile (`secure_build.sh --profile test-key`) is enough. This is not new in 0.7.1; `firmware/docs/Security.md` section 7 now says so.
 - A gateway answers TFTP requests from the mesh only: `install.sh` sets up a host rule, loaded at every boot before Docker, that drops UDP 69 from any interface but the loopback and the Wi-SUN and Thread border routers' (`tun0` and `wpan0`). The rule fails closed: tftpd-hpa refuses to start until it is loaded. `nodescale-gateway status` says whether it is loaded. Before, tftpd-hpa served the firmware images to anyone who could reach the gateway. Run `install.sh` again, with the new tftpd-hpa image, to add it to a gateway installed before.
 
   If your `.env` pins tftpd-hpa to an image from an earlier release (`TFTPD_IMAGE` or `TFTPD_HPA_DIGEST`), the rule still keeps TFTP on the mesh while it is loaded, but that image starts without it, so a rule that fails to load at boot leaves TFTP open on every interface, and neither `install.sh` nor `nodescale-gateway update` warns you. Install or update tftpd-hpa from this release, which sets the pin for you, or clear the pin once this release's tftpd-hpa image is on the gateway.
