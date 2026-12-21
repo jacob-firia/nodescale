@@ -16,6 +16,9 @@
 #   nodescale-gateway logs [SERVICE]... [--follow] [--since TIME] [--tail N]
 #   nodescale-gateway setup-code [status]
 #   nodescale-gateway zigbee-coordinator
+#   nodescale-gateway radio probe   subghz|2p4ghz
+#   nodescale-gateway radio flash   subghz|2p4ghz <image.gbl>
+#   nodescale-gateway radio convert --relay R.gbl --bootloader B.gbl --rcp RCP.gbl --subghz S.gbl
 #
 # status    the gateway at a glance: each service the compose files run, with its container's
 #           state and health; whether the console answers /api/health through caddy; the
@@ -50,6 +53,14 @@
 #           stopped on purpose from one that could not start. The rule names the port .env gave as
 #           install.sh ran; after ZIGBEE_SERIAL_PORT changes, run install.sh --radio zigbee again,
 #           which this and status warn of until it is.
+# radio    flashes the WP2 HAT's radios from the gateway, with no probe: nodescale-radio (installed
+#           beside this command) does the work, and this stops first the services that hold the
+#           radio's UART (wisun-br for subghz; openthread and zigbee2mqtt for 2p4ghz; all of them
+#           for convert) and starts again the ones that were running, whatever the outcome. probe
+#           says whether the radio's bootloader answers; flash writes a GBL image through it;
+#           convert puts an RCP bootloader and RCP on an MG24 that runs the standalone node image
+#           (nodescale-radio --help). Exit 0 done, 1 failed, 2 usage. NODESCALE_RADIO names
+#           another nodescale-radio.
 #
 # update moves the gateway's services to a release, one service at a time, with no hosted
 # service involved. A release is a manifest: a version and, for each image, a digest. It is
@@ -1657,8 +1668,48 @@ cmd_setup_code() {
     compose exec -T gateway-server gw-setup-code "${1:-new}"
 }
 
+# The services that hold a HAT radio's UART.
+radio_services() {
+    case "$1" in
+        subghz) echo wisun-br ;;
+        2p4ghz) echo openthread zigbee2mqtt ;;
+        both) echo wisun-br openthread zigbee2mqtt ;;
+    esac
+}
+
+cmd_radio() {
+    local which tool running svc stopped=() rc
+    case "${1:-}" in
+        probe | flash) [ $# -ge 2 ] || usage; which="$2" ;;
+        convert) which=both ;;
+        *) usage ;;
+    esac
+    [ -n "$(radio_services "$which")" ] || usage
+    tool="${NODESCALE_RADIO:-$(dirname "$0")/nodescale-radio}"
+    [ -x "$tool" ] || { say "no $tool (install.sh puts it beside $PROG)"; exit 2; }
+    running="$(compose ps --services --status running 2> /dev/null)"
+    for svc in $(radio_services "$which"); do
+        if grep -qx "$svc" <<< "$running"; then
+            say "stopping $svc, which holds the radio"
+            compose stop "$svc" > /dev/null 2>&1 || { say "could not stop $svc"; exit 1; }
+            stopped+=("$svc")
+        fi
+    done
+    "$tool" "$@"
+    rc=$?
+    for svc in "${stopped[@]}"; do
+        say "starting $svc again"
+        compose start "$svc" > /dev/null 2>&1 || { say "could not start $svc again"; rc=1; }
+    done
+    return $rc
+}
+
 main() {
     case "${1:-}" in
+        radio)
+            [ -f "$DIR/.env" ] || { say "no $DIR/.env (NODESCALE_DIR is $DIR)"; exit 2; }
+            shift; cmd_radio "$@"
+            exit $? ;;
         setup-code)
             [ -f "$DIR/.env" ] || { say "no $DIR/.env (NODESCALE_DIR is $DIR)"; exit 2; }
             shift; cmd_setup_code "$@"

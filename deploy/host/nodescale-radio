@@ -1,0 +1,526 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Firia, Inc. and NodeScale contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""nodescale-radio: flash the WP2 HAT's two radios from the gateway, with no probe.
+
+    nodescale-radio probe   subghz|2p4ghz
+    nodescale-radio flash   subghz|2p4ghz <image.gbl>
+    nodescale-radio convert --relay <relay.gbl> --bootloader <boot.gbl> --rcp <rcp.gbl>
+                            --subghz <subghz.gbl>
+
+Each HAT radio has its own UART to the Raspberry Pi, a reset line and a boot
+line, and runs an RCP behind an XMODEM bootloader (wp2_fg25_boot_rcp,
+wp2_mg24_boot_rcp: 115200 baud, RTS/CTS, the boot line high at reset enters it):
+
+    radio   chip  UART          reset   boot
+    subghz  FG25  /dev/ttyAMA2  GPIO24  GPIO12
+    2p4ghz  MG24  /dev/ttyAMA0  GPIO23  GPIO25
+
+probe   enters the radio's bootloader, reads its menu, and starts the radio's
+        image again. Exit 0 when the bootloader answered.
+flash   writes a GBL image through the radio's bootloader and starts it. Use it
+        to change what a radio runs (a Thread RCP, a Wi-SUN RCP, another
+        build), whatever runs there now, as long as the bootloader answers.
+convert puts an RCP bootloader and RCP on an MG24 that runs the standalone node
+        image instead (wp2_mg24_app over wp2_mg24_boot_app, as a WP2 node is
+        built), whose bootloader listens only on the FG25 link, never the Pi's.
+        It flashes the FG25 with the relay (wp2_fg25_hat_relay), asks the
+        MG24's application through it to enter its bootloader, sends that
+        bootloader the RCP bootloader as an upgrade, holds the MG24's boot line
+        while it installs it, flashes the RCP through the new bootloader, and
+        puts the FG25 back on --subghz. The FG25 goes back on --subghz whatever
+        happened. --bootloader is wp2_mg24_boot_rcp as a bootloader GBL
+        (`commander gbl create --bootloader`), of a higher version than the
+        node bootloader's, or it is not installed.
+
+An MG24 with no bootloader at all, or whose application does not answer the
+FG25 link, cannot be reached from the Pi: the HAT routes neither chip's SWD to
+the header. It needs its RCP bootloader flashed once over its Tag-Connect (J9).
+
+The radio's services must be stopped first, since they hold its UART:
+`nodescale-gateway radio` does that and runs this. Needs python3 and libgpiod
+v2's gpioset (the gpiod package); NODESCALE_RADIO_GPIOSET names another gpioset.
+
+Exit codes: 0 done, 1 failed, 2 usage.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import os
+import select
+import signal
+import subprocess
+import sys
+import termios
+import time
+import tty
+from dataclasses import dataclass
+from pathlib import Path
+
+PROG = "nodescale-radio"
+
+
+@dataclass(frozen=True)
+class Radio:
+    name: str
+    chip: str
+    port: str
+    reset: str
+    boot: str
+
+
+RADIOS = {
+    "subghz": Radio("subghz", "FG25", "/dev/ttyAMA2", "GPIO24", "GPIO12"),
+    "2p4ghz": Radio("2p4ghz", "MG24", "/dev/ttyAMA0", "GPIO23", "GPIO25"),
+}
+
+BOOTLOADER_BAUD = 115200
+RELAY_BAUD = 921600   # the MG24 node bootloader's and application's rate
+NODE_BOOTLOADER_MIN = -102   # the node bootloader that takes 1024-byte chunks at 921600
+CHUNK = 1024
+
+
+class RadioError(Exception):
+    pass
+
+
+def say(msg: str) -> None:
+    print(f"{PROG}: {msg}", file=sys.stderr, flush=True)
+
+
+# ------------------------------------------------------------------ the lines
+
+
+class Lines:
+    """The reset and boot lines, through libgpiod v2's gpioset and gpioget, by line name.
+
+    A line gpioset lets go of stays an output at its last level on a Raspberry Pi,
+    so each line is made an input again (gpioget) once it has been driven: the
+    board's pull-up holds a reset line high and its pull-down a boot line low.
+    A boot line left high would send its chip to its bootloader at every reset.
+    """
+
+    def __init__(self, gpioset: str | None = None, gpioget: str | None = None) -> None:
+        self.gpioset = gpioset or os.environ.get("NODESCALE_RADIO_GPIOSET", "gpioset")
+        self.gpioget = gpioget or os.environ.get("NODESCALE_RADIO_GPIOGET", "gpioget")
+        self._held: dict[str, subprocess.Popen[bytes]] = {}
+
+    def _input(self, line: str) -> None:
+        subprocess.run([self.gpioget, line], check=True, stdout=subprocess.DEVNULL)
+
+    def pulse_low(self, line: str, ms: int = 100) -> None:
+        # Low for `ms`, then high until gpioset exits; then an input on the board's pull-up.
+        subprocess.run([self.gpioset, "--toggle", f"{ms}ms,0", f"{line}=0"], check=True)
+        self._input(line)
+
+    def hold_high(self, line: str) -> None:
+        if line not in self._held:
+            self._held[line] = subprocess.Popen([self.gpioset, f"{line}=1"])
+            time.sleep(0.05)
+
+    def release(self, line: str) -> None:
+        proc = self._held.pop(line, None)
+        if proc is not None:
+            proc.terminate()
+            proc.wait(5)
+            self._input(line)
+
+    def release_all(self) -> None:
+        for line in list(self._held):
+            self.release(line)
+
+
+# ------------------------------------------------------------------ the UART
+
+
+class Port:
+    """A raw serial port with RTS/CTS, from the standard library."""
+
+    def __init__(self, path: str, baud: int) -> None:
+        speed = getattr(termios, f"B{baud}")
+        self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY)
+        tty.setraw(self.fd)
+        attrs = termios.tcgetattr(self.fd)
+        attrs[2] |= termios.CRTSCTS | termios.CLOCAL | termios.CREAD
+        attrs[4] = attrs[5] = speed
+        termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+        termios.tcflush(self.fd, termios.TCIOFLUSH)
+
+    def write(self, data: bytes) -> None:
+        view = memoryview(data)
+        while view:
+            n = os.write(self.fd, view)
+            view = view[n:]
+
+    def read(self, timeout: float) -> bytes:
+        """What arrives within `timeout` of the first byte, or b"" if nothing does."""
+        ready, _, _ = select.select([self.fd], [], [], timeout)
+        return os.read(self.fd, 4096) if ready else b""
+
+    def read_until(self, marker: bytes, timeout: float) -> bytes:
+        got = b""
+        deadline = time.monotonic() + timeout
+        while marker not in got:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise RadioError(f"no {marker!r} within {timeout:g} s (read {got[-60:]!r})")
+            got += self.read(left)
+        return got
+
+    def close(self) -> None:
+        os.close(self.fd)
+
+
+# ------------------------------------------------------------------ XMODEM
+
+
+SOH, EOT, ACK, NAK, CAN = 0x01, 0x04, 0x06, 0x15, 0x18
+MENU = b"BL > "
+
+
+def crc16_xmodem(data: bytes) -> int:
+    crc = 0
+    for b in data:
+        crc ^= b << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) if crc & 0x8000 else crc << 1
+        crc &= 0xFFFF
+    return crc
+
+
+def xmodem_blocks(image: bytes) -> list[bytes]:
+    blocks = []
+    for n, start in enumerate(range(0, len(image), 128), 1):
+        data = image[start : start + 128].ljust(128, b"\xff")
+        crc = crc16_xmodem(data)
+        blocks.append(bytes([SOH, n & 0xFF, 0xFF - (n & 0xFF)]) + data + bytes([crc >> 8, crc & 0xFF]))
+    return blocks
+
+
+def enter_bootloader(radio: Radio, lines: Lines, port: Port) -> bytes:
+    """Reset the radio with its boot line high; its bootloader's menu, read whole."""
+    lines.hold_high(radio.boot)
+    try:
+        for _ in range(3):
+            lines.pulse_low(radio.reset)
+            time.sleep(0.3)
+            port.write(b"\r")
+            with contextlib.suppress(RadioError):
+                return port.read_until(MENU, 2.0)
+        raise RadioError(f"the {radio.chip}'s bootloader did not answer on {radio.port}")
+    finally:
+        lines.release(radio.boot)
+
+
+def xmodem_send(port: Port, image: bytes, chip: str) -> None:
+    port.write(b"1")
+    port.read_until(b"C", 10.0)
+    blocks = xmodem_blocks(image)
+    for i, block in enumerate(blocks, 1):
+        for _ in range(10):
+            port.write(block)
+            answer = port.read(5.0)
+            if answer[:1] == bytes([ACK]):
+                break
+            if answer[:1] == bytes([CAN]):
+                # The bootloader says why after the CAN: "file error 0x.." or "block error 0x..".
+                why = (answer[1:] + port.read(1.0)).decode(errors="replace").split()
+                raise RadioError(f"the {chip}'s bootloader refused the image at block {i}: {' '.join(why)}")
+        else:
+            raise RadioError(f"the {chip}'s bootloader did not take block {i}")
+        if i % 256 == 0 or i == len(blocks):
+            say(f"  {i}/{len(blocks)} blocks")
+    port.write(bytes([EOT]))
+    tail = port.read_until(MENU, 10.0)
+    if b"Serial upload complete" not in tail:
+        raise RadioError(f"the {chip}'s bootloader did not verify the image: {tail.strip()!r}")
+
+
+def flash(radio: Radio, image: bytes, lines: Lines, port_path: str | None = None) -> None:
+    port = Port(port_path or radio.port, BOOTLOADER_BAUD)
+    try:
+        menu = enter_bootloader(radio, lines, port)
+        version = next((ln for ln in menu.decode(errors="replace").splitlines() if "Bootloader" in ln), "?")
+        say(f"the {radio.chip}'s bootloader answered ({version.strip()}); sending {len(image)} bytes")
+        xmodem_send(port, image, radio.chip)
+        port.write(b"2")   # run
+        say(f"the {radio.chip} verified the image and runs it")
+    finally:
+        port.close()
+
+
+def probe(radio: Radio, lines: Lines, port_path: str | None = None) -> str:
+    port = Port(port_path or radio.port, BOOTLOADER_BAUD)
+    try:
+        menu = enter_bootloader(radio, lines, port)
+        port.write(b"2")
+        return next((ln.strip() for ln in menu.decode(errors="replace").splitlines() if "Bootloader" in ln), "")
+    finally:
+        port.close()
+
+
+# ------------------------------------------------------------------ the node link
+
+
+def crc16_ccitt(data: bytes) -> int:
+    crc = 0xFFFF
+    for b in data:
+        crc ^= b << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) if crc & 0x8000 else crc << 1
+        crc &= 0xFFFF
+    return crc
+
+
+def cobs_encode(data: bytes) -> bytes:
+    out, block = bytearray(), bytearray()
+    for b in data:
+        if b == 0:
+            out += bytes([len(block) + 1]) + block
+            block = bytearray()
+        else:
+            block.append(b)
+            if len(block) == 254:
+                out += bytes([255]) + block
+                block = bytearray()
+    out += bytes([len(block) + 1]) + block
+    return bytes(out)
+
+
+def cobs_decode(data: bytes) -> bytes:
+    out, i = bytearray(), 0
+    while i < len(data):
+        n = data[i]
+        if n == 0 or i + n > len(data) + 1:
+            raise RadioError("a malformed frame")
+        out += data[i + 1 : i + n]
+        i += n
+        if n < 255 and i < len(data):
+            out.append(0)
+    return bytes(out)
+
+
+def _cbor_head(major: int, n: int) -> bytes:
+    if n < 24:
+        return bytes([major << 5 | n])
+    for code, size in ((24, 1), (25, 2), (26, 4), (27, 8)):
+        if n < 1 << (8 * size):
+            return bytes([major << 5 | code]) + n.to_bytes(size, "big")
+    raise ValueError(n)
+
+
+def cbor_encode(value: object) -> bytes:
+    if isinstance(value, bool) or value is None:
+        raise TypeError(value)
+    if isinstance(value, int):
+        return _cbor_head(0, value) if value >= 0 else _cbor_head(1, -1 - value)
+    if isinstance(value, bytes):
+        return _cbor_head(2, len(value)) + value
+    if isinstance(value, str):
+        raw = value.encode()
+        return _cbor_head(3, len(raw)) + raw
+    if isinstance(value, list):
+        return _cbor_head(4, len(value)) + b"".join(cbor_encode(v) for v in value)
+    raise TypeError(value)
+
+
+def cbor_decode(data: bytes) -> object:
+    def item(i: int) -> tuple[object, int]:
+        major, info = data[i] >> 5, data[i] & 0x1F
+        i += 1
+        if info < 24:
+            n = info
+        elif info <= 27:
+            size = 1 << (info - 24)
+            n = int.from_bytes(data[i : i + size], "big")
+            i += size
+        else:
+            raise RadioError("an unexpected reply")
+        if major == 0:
+            return n, i
+        if major == 1:
+            return -1 - n, i
+        if major in (2, 3):
+            raw = data[i : i + n]
+            return (raw if major == 2 else raw.decode(errors="replace")), i + n
+        if major == 4:
+            out = []
+            for _ in range(n):
+                v, i = item(i)
+                out.append(v)
+            return out, i
+        if major == 7 and info in (20, 21, 22):
+            return {20: False, 21: True, 22: None}[info], i
+        if major == 7 and info in (25, 26, 27):
+            return None, i   # a float the tool never needs
+        raise RadioError("an unexpected reply")
+
+    value, _ = item(0)
+    return value
+
+
+def frame(name: str, args: list[object]) -> bytes:
+    payload = cbor_encode([name, args])
+    crc = crc16_ccitt(payload)
+    return cobs_encode(payload + bytes([crc >> 8, crc & 0xFF])) + b"\x00"
+
+
+def unframe(raw: bytes) -> object:
+    data = cobs_decode(raw)
+    if len(data) < 3 or crc16_ccitt(data[:-2]) != int.from_bytes(data[-2:], "big"):
+        raise RadioError("a frame with a bad checksum")
+    return cbor_decode(data[:-2])
+
+
+class NodeLink:
+    """CBOR over COBS on the MG24's FG25 link, which the relay carries to the Pi."""
+
+    def __init__(self, port: Port) -> None:
+        self.port = port
+        self._buffer = b""
+
+    def call(self, name: str, args: list[object], reply: str, timeout: float = 1.0) -> list[object] | None:
+        self.port.write(frame(name, args))
+        deadline = time.monotonic() + timeout
+        while True:
+            while b"\x00" in self._buffer:
+                raw, self._buffer = self._buffer.split(b"\x00", 1)
+                if not raw:
+                    continue
+                with contextlib.suppress(RadioError):
+                    msg = unframe(raw)
+                    if isinstance(msg, list) and len(msg) == 2 and msg[0] == reply and isinstance(msg[1], list):
+                        return msg[1]
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return None
+            self._buffer += self.port.read(left)
+
+
+def node_bootloader_version(link: NodeLink) -> int | None:
+    """The node bootloader's version (negative), or None when no bootloader answers."""
+    ret = link.call("get", [1], "ret", 0.5)
+    if ret and len(ret) >= 2 and isinstance(ret[1], int) and ret[1] < 0:
+        return ret[1]
+    return None
+
+
+def wake_node_bootloader(link: NodeLink) -> int:
+    version = node_bootloader_version(link)
+    if version is not None:
+        return version
+    for attempt in range(1, 4):
+        if link.call("hello", [attempt], "re") is not None:
+            break
+    else:
+        raise RadioError("the MG24 does not answer the FG25 link (no node application or bootloader there)")
+    if link.call("bootloader", [10], "re") is None:
+        raise RadioError("the MG24's application did not take the request to enter its bootloader")
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        version = node_bootloader_version(link)
+        if version is not None:
+            return version
+    raise RadioError("the MG24's node bootloader did not answer after the application left for it")
+
+
+def send_bootloader_upgrade(link: NodeLink, image: bytes) -> None:
+    def ok(ret: list[object] | None) -> bool:
+        return bool(ret) and len(ret) >= 2 and ret[1] == 1
+
+    if not ok(link.call("dfu_init", [1], "ret")):
+        raise RadioError("the MG24's node bootloader refused to start an update")
+    for offset in range(0, len(image), CHUNK):
+        if not ok(link.call("dfu_chunk", [1, offset, image[offset : offset + CHUNK]], "ret", 3.0)):
+            raise RadioError(f"the MG24's node bootloader refused the image at byte {offset}")
+    if not ok(link.call("dfu_check", [1], "ret", 3.0)):
+        raise RadioError("the MG24's node bootloader did not verify the image")
+
+
+def convert(images: dict[str, bytes], lines: Lines, ports: dict[str, str] | None = None) -> None:
+    # The node bootloader stages the new bootloader over the node application: a convert
+    # stopped part-way leaves an MG24 only J9 brings back. A lost terminal must not stop it.
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    ports = ports or {}
+    fg, mg = RADIOS["subghz"], RADIOS["2p4ghz"]
+    say("the FG25: the relay")
+    flash(fg, images["relay"], lines, ports.get("subghz"))
+    try:
+        time.sleep(0.5)
+        relay = Port(ports.get("relay", fg.port), RELAY_BAUD)
+        try:
+            link = NodeLink(relay)
+            version = wake_node_bootloader(link)
+            if version > NODE_BOOTLOADER_MIN:
+                raise RadioError(f"the MG24's node bootloader ({version}) is older than {NODE_BOOTLOADER_MIN}")
+            say(f"the MG24's node bootloader answered ({version}); sending the RCP bootloader")
+            send_bootloader_upgrade(link, images["bootloader"])
+            # The node bootloader installs a higher-version bootloader as it resets. The new one
+            # finds no RCP image yet: the boot line keeps it in its menu.
+            lines.hold_high(mg.boot)
+            try:
+                link.call("reboot", [1, 100], "ret")
+                time.sleep(3.0)
+                lines.pulse_low(mg.reset)
+                time.sleep(0.5)
+            finally:
+                lines.release(mg.boot)
+        finally:
+            relay.close()
+        say("the MG24: the RCP")
+        flash(mg, images["rcp"], lines, ports.get("2p4ghz"))
+    finally:
+        say("the FG25: back to its own image")
+        flash(fg, images["subghz"], lines, ports.get("subghz"))
+
+
+# ------------------------------------------------------------------ the command
+
+
+def read_gbl(path: str) -> bytes:
+    data = Path(path).read_bytes()
+    if data[:4] != b"\xeb\x17\xa6\x03":
+        raise RadioError(f"{path} is not a GBL image")
+    return data
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("probe")
+    p.add_argument("radio", choices=RADIOS)
+    p.add_argument("--port", help=argparse.SUPPRESS)
+    f = sub.add_parser("flash")
+    f.add_argument("radio", choices=RADIOS)
+    f.add_argument("image")
+    f.add_argument("--port", help=argparse.SUPPRESS)
+    c = sub.add_parser("convert")
+    for name in ("relay", "bootloader", "rcp", "subghz"):
+        c.add_argument(f"--{name}", required=True)
+    c.add_argument("--ports", help=argparse.SUPPRESS)   # subghz=...,2p4ghz=...,relay=... (tests)
+    args = parser.parse_args(argv)
+
+    lines = Lines()
+    try:
+        if args.cmd == "probe":
+            found = probe(RADIOS[args.radio], lines, args.port)
+            print(found or "bootloader")
+        elif args.cmd == "flash":
+            flash(RADIOS[args.radio], read_gbl(args.image), lines, args.port)
+        else:
+            images = {name: read_gbl(getattr(args, name)) for name in ("relay", "bootloader", "rcp", "subghz")}
+            ports = dict(kv.split("=", 1) for kv in args.ports.split(",")) if args.ports else None
+            convert(images, lines, ports)
+    except (RadioError, OSError, subprocess.CalledProcessError) as exc:
+        say(f"failed: {exc}")
+        return 1
+    finally:
+        lines.release_all()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

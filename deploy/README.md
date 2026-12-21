@@ -349,10 +349,69 @@ nodescale-gateway logs gateway-server -f # one service's, following
 nodescale-gateway setup-code             # a new one-time code to claim the gateway, or recover its owner
 nodescale-gateway setup-code status      # whether it has an owner and a code waits to be used
 nodescale-gateway zigbee-coordinator     # start zigbee2mqtt on its coordinator (udev runs it when the coordinator appears)
+nodescale-gateway radio probe 2p4ghz     # whether a HAT radio's bootloader answers
+nodescale-gateway radio flash subghz <image.gbl>  # write an image to a HAT radio
 ```
 
 `status` exits 0 when every service is running (and healthy, where it has a healthcheck) and the
 console answers `/api/health` through caddy, and 1 otherwise, so a monitor can run it.
+
+### Flashing the HAT's radios
+
+A WP2 HAT on the gateway has two radios, each with its own UART to the Raspberry Pi, a reset
+line and a boot line, and each runs a radio co-processor (RCP) behind an XMODEM bootloader:
+`subghz`, the FG25 (Wi-SUN), and `2p4ghz`, the MG24 (Thread or Zigbee). `nodescale-gateway
+radio` flashes them from the gateway with no debug probe. It stops the services that hold the
+radio's UART (wisun-br for `subghz`; openthread and zigbee2mqtt for `2p4ghz`), runs
+`nodescale-radio` (installed beside it by `install.sh`; it needs python3 and libgpiod's
+`gpioset` and `gpioget`), and starts again those that were running, whether or not the flash
+worked.
+
+```bash
+nodescale-gateway radio probe 2p4ghz                      # the bootloader's version, then the RCP again
+nodescale-gateway radio flash 2p4ghz wp2_mg24_rcp_ot.gbl  # switch the MG24 to a Thread RCP
+nodescale-gateway radio flash subghz wp2_fg25_rcp_wisun.gbl
+```
+
+The images are built with `firmware/build.sh <project>` and made into GBL files with Simplicity
+Commander:
+
+```bash
+commander gbl create wp2_mg24_rcp_ot.gbl --app wp2_mg24_rcp_ot.s37              # an RCP, or the relay
+commander gbl create wp2_mg24_boot_rcp-bootloader.gbl --bootloader wp2_mg24_boot_rcp-crc.s37
+```
+
+`flash` writes any GBL the radio's bootloader takes, so it switches a radio between RCPs (Thread
+and Zigbee on the MG24) and puts a newer build on either. A gateway with the secure profile
+needs images signed with its key; the bootloader refuses others, and the radio keeps running
+what it had.
+
+An MG24 that runs the standalone node image (`wp2_mg24_app` over `wp2_mg24_boot_app`, as a WP2
+node is built) has no bootloader the Pi can reach: that one listens only on the link to the
+FG25. `convert` puts an RCP bootloader and an RCP on it from the gateway, through the FG25:
+
+```bash
+nodescale-gateway radio convert --relay wp2_fg25_hat_relay.gbl \
+    --bootloader wp2_mg24_boot_rcp-bootloader.gbl --rcp wp2_mg24_rcp_ot.gbl \
+    --subghz wp2_fg25_rcp_wisun.gbl
+```
+
+It flashes the FG25 with a relay between the Pi's UART and the MG24's, asks the MG24's
+application through it to enter its bootloader, sends that bootloader `wp2_mg24_boot_rcp` as an
+upgrade (made with `commander gbl create --bootloader`, of a higher version than the node
+bootloader's, or it is not installed), flashes the RCP through the new bootloader, and flashes
+the FG25 back with `--subghz`, whatever happened before. It takes a few minutes and stops the
+Wi-SUN network meanwhile: run it detached (`setsid nohup ... &`), since an SSH session that
+drops would end it. An MG24 that is blank, or whose application does not answer the FG25, cannot
+be reached from the Pi, since the HAT takes neither chip's SWD to the header: it needs
+`wp2_mg24_boot_rcp` flashed once with a debug probe on its Tag-Connect (J9), and `flash` after
+that.
+
+Every line the command drives (each radio's reset and boot line) it leaves an input again, to
+the HAT's pull resistors. A line that libgpiod's `gpioset` set and then released stays an
+output at its last level, and a boot line left high sends its radio to its bootloader at every
+reset (wsbrd: "RCP is not responding"). After driving one by hand, make it an input again with
+`gpioget <line>`.
 
 ## The site key, and what to back up
 
