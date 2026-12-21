@@ -125,6 +125,7 @@ macro(nodescale_core _nc_target)
         ${_node}/cli.c
         ${_node}/dm_core.c
         ${_node}/net_core.c
+        ${_node}/nv_text.c
         ${_node}/ble_core.c
         # Firmware updates: the image slot's owner, the goals, the coprocessor's
         # DFU and the multicast receiver
