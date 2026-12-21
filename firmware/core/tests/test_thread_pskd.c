@@ -54,13 +54,17 @@ static void made(void)
   uint8_t random[THREAD_PSKD_LEN];
   char out[THREAD_PSKD_LEN + 1];
   for (int b = 0; b < 256; b++) {
-    memset(random, b, sizeof random);
+    for (int i = 0; i < THREAD_PSKD_LEN; i++) {
+      random[i] = (uint8_t)(b + 37 * i);   // a different byte at each position
+    }
     memset(out, 'x', sizeof out);
     thread_pskd_make(random, out);
     CHECK(strlen(out) == THREAD_PSKD_LEN);
     CHECK(thread_pskd_valid(out));
     seen[b & 0x1F]++;
-    CHECK(out[0] == THREAD_PSKD_ALPHABET[b & 0x1F]);
+    for (int i = 0; i < THREAD_PSKD_LEN; i++) {
+      CHECK(out[i] == THREAD_PSKD_ALPHABET[random[i] & 0x1F]);
+    }
   }
   for (int i = 0; i < 32; i++) {
     CHECK(seen[i] == 8);   // each symbol from exactly 8 of the 256 byte values

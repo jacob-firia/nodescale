@@ -268,7 +268,11 @@ static void cmd_thread(int argc, char *argv[])
   if (len > 0) {
     printf("\r\nThread: a stored dataset (%u bytes), not a name", (unsigned)len);
   } else {
+#if defined(NODESCALE_SECURE_BUILD)
+    printf("\r\nThread: no dataset; a joiner (ot pskd)");
+#else
     printf("\r\nThread: no dataset; a joiner (ot pskd), or \"%s\"", name);
+#endif
   }
 }
 

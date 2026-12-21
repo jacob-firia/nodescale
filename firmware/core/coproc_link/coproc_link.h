@@ -63,8 +63,8 @@
  *              network that was given this node's EUI-64 and that code sends
  *              the network's credentials, encrypted to this node alone. A
  *              joiner attempt that finds no such commissioner is tried again
- *              every COPROC_LINK_JOINER_RETRY_MS, and between attempts a
- *              build that joins by name looks for the network named name,
+ *              every COPROC_LINK_JOINER_RETRY_MS (with no name); a build that
+ *              joins by name instead looks between attempts for the network named name,
  *              found by MLE discovery on COPROC_LINK_THREAD_CHANNELS first and
  *              then the rest of the band, with COPROC_LINK_THREAD_DEFAULT_KEY
  *              ("Thread credentials" in firmware/docs/TheoryOfOps.md
@@ -82,8 +82,9 @@
  *              (core/thread_pskd.h), made from its random number generator the
  *              first time and kept, and `pskd new` makes a new one; `forget`
  *              leaves the network and forgets the one a commissioner admitted
- *              it to, and joins as a joiner again (at once on Thread, else at
- *              the next ot_start without a dataset). The code is a secret: the
+ *              it to, and starts again as the last ot_start asked: at once
+ *              on Thread (with the dataset given, else as a joiner), else at
+ *              the next ot_start. The code is a secret: the
  *              coprocessor never logs it.
  *   state      [id, gateway]            -> [id, 0, link, role, rloc16, ext_addr,
  *                                           up_rloc16, up_ext_addr, path_cost,

@@ -1480,8 +1480,11 @@ radio range, and sends the network key encrypted to it alone; the coprocessor th
 keeps the network. The joining code (`core/thread_pskd.h`: 8 characters of 32, 40 bits) is made
 from OpenThread's cryptographic random source the first time it is needed and kept in the
 coprocessor's NVM3; `ot pskd` shows it at the node's USB, `ot pskd new` replaces it, and
-`ot forget` leaves the network and forgets the one admitted to, so the node joins as a joiner
-again. A joiner attempt that finds no commissioner admitting the node is tried again every 30 s.
+`ot forget` leaves the network and forgets the one admitted to, so a node with no dataset joins
+as a joiner again (one given a dataset attaches with it again). Joining stores only the network
+key, PAN ID and channel until the first attach completes the dataset; a node that resets in
+between attaches with those. A start with a dataset forgets that the node was admitted. With no
+name, a joiner attempt that finds no commissioner admitting the node is tried again every 30 s.
 Between attempts, a build that joins by name runs an MLE discovery scan for the name on channels 15, 20 and
 25, then the rest of the band, and joins what it hears with a
 partial dataset (name, channel, PAN ID, extended PAN ID, the default key and the

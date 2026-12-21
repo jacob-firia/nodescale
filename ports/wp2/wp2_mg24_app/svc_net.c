@@ -220,7 +220,9 @@ static net_link_state_t read_link_state(void)
   }
 }
 
+#if !defined(NODESCALE_SECURE_BUILD)
 static void begin_discovery(bool all);
+#endif
 static void begin_join(void);
 static otError enable_thread(void);
 
@@ -460,7 +462,10 @@ static void begin_joiner(void)
   otJoinerStop(s_instance);
   // The joiner's discovery keeps only answers from the PAN ID the MAC holds. A dataset
   // left from an earlier network (or a discovery by name) sets one, and the commissioner's
-  // network would never be heard; broadcast hears every network.
+  // network would never be heard; broadcast hears every network. Setting the PAN ID also
+  // erases OpenThread's stored active and pending datasets: a joiner runs only on a node
+  // with no network to keep (start_thread, and a node joined by name that has been
+  // detached for REDISCOVER_AFTER_MS).
   if (err == OT_ERROR_NONE) {
     err = otLinkSetPanId(s_instance, OT_PANID_BROADCAST);
   }
@@ -602,19 +607,13 @@ static void discover_cb(otActiveScanResult *result, void *ctx)
   }
 }
 #else
-// A secure build joins only with the dataset typed at the node's USB
-// (`thread join`), never by name: anyone can join a network formed with the
-// public default key, so no secure image holds it. handle_ot_start refuses
-// a start without a dataset, so nothing reaches these.
+// A secure build never joins by name: anyone can join a network formed with
+// the public default key, so no secure image holds it. It joins with the
+// dataset typed at the node's USB (`thread join`), or as a joiner a
+// commissioner admits; handle_ot_start drops the name.
 static bool stored_matches_name(void)
 {
   return false;
-}
-
-static void begin_discovery(bool all)
-{
-  (void)all;
-  app_log_level(APP_LOG_LEVEL_ERROR, "Thread: a secure build joins only with a dataset\n");
 }
 #endif
 
@@ -635,6 +634,19 @@ static void stop_thread(void)
   (void)otThreadSetEnabled(s_instance, false);
   unlock();
   post_link_check();
+}
+
+// Whether OpenThread holds the network a commissioner admitted this node to.
+// Until the first attach the joiner has stored only the network key, PAN ID and
+// channel (otDatasetIsCommissioned is false then), and that is enough to attach.
+// Stack lock held.
+static bool admitted_network_stored(void)
+{
+  otOperationalDataset ds;
+  bool held = otDatasetGetActive(s_instance, &ds) == OT_ERROR_NONE && ds.mComponents.mIsNetworkKeyPresent &&
+              ds.mComponents.mIsPanIdPresent && ds.mComponents.mIsChannelPresent;
+  memset(&ds, 0, sizeof ds);   // the network key: no copy left on the stack
+  return held;
 }
 
 static int start_thread(void)
@@ -661,6 +673,7 @@ static int start_thread(void)
       return COPROC_LINK_E_STACK;
     }
     app_log_info("Thread: attaching with the dataset given\n");
+    set_admitted(false);   // the typed network replaces an admitted one
     s_join = JOIN_ATTACHING;
     s_detached_since_ms = 0;
     post_link_check();
@@ -669,7 +682,7 @@ static int start_thread(void)
   lock();
   // The network a commissioner admitted this node to, which OpenThread keeps;
   // else, joining by name, the one of that name it joined before.
-  bool stored = (s_admitted && otDatasetIsCommissioned(s_instance)) || stored_matches_name();
+  bool stored = (s_admitted && admitted_network_stored()) || stored_matches_name();
   otError err = stored ? enable_thread() : OT_ERROR_NONE;
   unlock();
   if (stored && err == OT_ERROR_NONE) {
@@ -735,18 +748,20 @@ static otError cli_pskd(void *ctx, uint8_t argc, char *argv[])
   return OT_ERROR_NONE;
 }
 
-// After `forget`, on a node that was on Thread: join as a joiner again. AppMain.
+// After `forget`, on a node that was on Thread: start again as ot_start last
+// asked, with the dataset it was given, else as a joiner. AppMain.
 static void rejoin_after_forget(void *arg)
 {
   (void)arg;
   if (s_join == JOIN_IDLE) {
-    begin_join();
+    (void)start_thread();
   }
 }
 
 // `forget`: leave the network and forget the one a commissioner admitted this
-// node to. A node that was on Thread joins as a joiner again at once; one that
-// was not, at its next start without a dataset. AppMain, lock held.
+// node to. A node that was on Thread starts again at once: with the dataset the
+// FG25 gave it, else as a joiner; one that was not, at its next start. AppMain,
+// lock held.
 static otError cli_forget(void *ctx, uint8_t argc, char *argv[])
 {
   (void)ctx;
