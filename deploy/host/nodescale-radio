@@ -93,8 +93,9 @@ class RadioError(Exception):
     pass
 
 
-class Interrupted(RadioError):
-    """A hangup or TERM, raised where the tool is so that its lines are let go."""
+class Interrupted(Exception):
+    """A hangup or TERM, raised where the tool is so that its lines are let go. Not a
+    RadioError, which a retry would catch."""
 
 
 def interrupted(signum: int, _frame: object) -> None:
@@ -135,11 +136,13 @@ class Lines:
 
     def hold_high(self, line: str) -> None:
         if line not in self._held:
-            proc = subprocess.Popen([self.gpioset, f"{line}=1"])
+            # Recorded at once: a signal from here on still has release_all let the line go.
+            self._held[line] = subprocess.Popen([self.gpioset, f"{line}=1"])
             time.sleep(0.05)
-            if proc.poll() is not None:
-                raise RadioError(f"{self.gpioset} could not hold {line} high (exit {proc.returncode})")
-            self._held[line] = proc
+            if self._held[line].poll() is not None:
+                code = self._held[line].returncode
+                self.release(line)
+                raise RadioError(f"{self.gpioset} could not hold {line} high (exit {code})")
 
     def release(self, line: str) -> None:
         proc = self._held.pop(line, None)
@@ -486,6 +489,16 @@ def gbl_bootloader_version(image: bytes) -> int | None:
 
 
 def convert(images: dict[str, bytes], lines: Lines, ports: dict[str, str] | None = None) -> None:
+    """_convert, with hangups, Ctrl-C and TERM ignored while it runs (see there)."""
+    held = {signum: signal.signal(signum, signal.SIG_IGN) for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)}
+    try:
+        _convert(images, lines, ports)
+    finally:
+        for signum, handler in held.items():
+            signal.signal(signum, handler)
+
+
+def _convert(images: dict[str, bytes], lines: Lines, ports: dict[str, str] | None = None) -> None:
     # The node bootloader stages the new bootloader over the node application: a convert
     # stopped part-way can leave an MG24 that only J9 brings back. Neither a lost terminal,
     # Ctrl-C nor a TERM stops it (say() outlives the terminal); a power cut or a KILL can.
@@ -493,8 +506,6 @@ def convert(images: dict[str, bytes], lines: Lines, ports: dict[str, str] | None
     if version is None or version <= NODE_BOOTLOADER_GECKO:
         raise RadioError(f"--bootloader is not a bootloader GBL of a version above {NODE_BOOTLOADER_GECKO:#010x}"
                          " (wp2_mg24_boot_rcp, `commander gbl create --bootloader`)")
-    for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
-        signal.signal(signum, signal.SIG_IGN)
     ports = ports or {}
     fg, mg = RADIOS["subghz"], RADIOS["2p4ghz"]
     try:
@@ -583,8 +594,8 @@ def main(argv: list[str] | None = None) -> int:
                       for name in ("relay", "bootloader", "rcp", "subghz")}
             ports = dict(kv.split("=", 1) for kv in args.ports.split(",")) if args.ports else None
             convert(images, lines, ports)
-    except (RadioError, OSError, subprocess.CalledProcessError, KeyboardInterrupt) as exc:
-        say(f"failed: {exc or 'interrupted'}")
+    except (RadioError, Interrupted, OSError, subprocess.CalledProcessError, KeyboardInterrupt) as exc:
+        say(f"failed: {exc}" if str(exc) else "interrupted")
         return 1
     finally:
         lines.release_all()

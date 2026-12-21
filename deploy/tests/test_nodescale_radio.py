@@ -299,7 +299,8 @@ class Flash(Base):
                                         env=env, stderr=subprocess.DEVNULL, start_new_session=True)
                 time.sleep(1.0)
                 os.killpg(proc.pid, sig)
-                self.assertEqual(proc.wait(10), 1)
+                # At once, not at the bootloader's own timeout seconds later.
+                self.assertEqual(proc.wait(2), 1)
                 calls = self.gpio_calls()
                 self.assertIn("GPIO12=1", calls)
                 self.assertIn("input GPIO12", calls[calls.index("GPIO12=1") :])
@@ -421,10 +422,26 @@ class NodeCalls(Base):
         finally:
             port.close()
 
-    def test_a_line_gpioset_cannot_hold_fails(self) -> None:
-        lines = nr.Lines("false", "true")
+    def test_a_line_gpioset_cannot_hold_fails_and_is_let_go(self) -> None:
+        lines = nr.Lines("false", self.gpioget)
         with self.assertRaisesRegex(nr.RadioError, "could not hold GPIO25 high"):
             lines.hold_high("GPIO25")
+        self.assertEqual(self.gpio_calls(), ["input GPIO25"])
+
+    def test_a_signal_while_a_line_is_taken_still_lets_it_go(self) -> None:
+        def interrupted(_: float) -> None:
+            raise nr.Interrupted("interrupted (SIGHUP)")
+
+        with mock.patch.object(nr.time, "sleep", interrupted), self.assertRaises(nr.Interrupted):
+            self.lines.hold_high("GPIO25")
+        self.lines.release_all()
+        self.assertIn("input GPIO25", self.gpio_calls())
+
+    def test_convert_puts_the_signal_handlers_back(self) -> None:
+        before = [signal.getsignal(s) for s in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)]
+        with self.assertRaises(nr.RadioError):
+            nr.convert({"relay": b"", "bootloader": b"", "rcp": b"", "subghz": b""}, self.lines)
+        self.assertEqual([signal.getsignal(s) for s in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)], before)
 
 
 if __name__ == "__main__":

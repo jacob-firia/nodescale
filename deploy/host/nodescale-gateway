@@ -1690,7 +1690,7 @@ cmd_radio() {
     # From the first stop on, nothing but a power cut keeps this from starting again what it
     # stopped: Ctrl-C, a dropped SSH session (a hangup, or with no terminal a closed pipe that
     # fails each say) and a TERM end at most the tool, never this.
-    local interrupted=0
+    local interrupted=0 failed=0
     trap 'interrupted=1' INT HUP TERM
     trap '' PIPE
     rc=1
@@ -1700,14 +1700,16 @@ cmd_radio() {
         if grep -qx "$svc" <<< "$running"; then
             say "stopping $svc, which holds the radio"
             stopped+=("$svc")
-            compose stop "$svc" > /dev/null 2>&1 || { say "could not stop $svc"; interrupted=1; }
+            compose stop "$svc" > /dev/null 2>&1 || { say "could not stop $svc"; failed=1; break; }
         fi
     done
-    if [ "$interrupted" = 0 ]; then
+    if [ "$interrupted" = 0 ] && [ "$failed" = 0 ]; then
         "$tool" "$@"
         rc=$?
     fi
     [ "$interrupted" = 0 ] || say "interrupted"
+    # Starting them again is not interrupted either: a second Ctrl-C must not end a start halfway.
+    trap '' INT HUP TERM
     for svc in "${stopped[@]}"; do
         say "starting $svc again"
         compose start "$svc" > /dev/null 2>&1 || { say "could not start $svc again"; rc=1; }
