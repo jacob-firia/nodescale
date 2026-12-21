@@ -34,9 +34,10 @@ typedef enum {
   FW_FETCH_NOT_FOUND,  /* the gateway has no such file */
   FW_FETCH_NET,        /* no answer, stalled, or another transport failure */
   FW_FETCH_NO_SIZE,    /* the server did not give the size */
-  FW_FETCH_SLOT,       /* the slot refused the image, or another writer took it */
+  FW_FETCH_SLOT,       /* the slot held or busy, another writer took it, or a write failed */
   FW_FETCH_CRC,        /* the slot does not read back as what arrived */
   FW_FETCH_VERIFY,     /* the image was rejected; reported ERROR/VERIFY */
+  FW_FETCH_REFUSED,    /* the slot refused this image itself (fw_slot_refused_image()) */
 } fw_fetch_result_t;
 
 typedef void (*fw_fetch_done_fn)(fw_fetch_result_t result);

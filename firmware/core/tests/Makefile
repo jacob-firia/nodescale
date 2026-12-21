@@ -15,6 +15,11 @@
 # held to the node's bounds, and the coprocessor's sent each session and change.
 # test_fw_trial: the self-recovery policy (ota/fw_trial.h) in a simulated node,
 # with a reset injected after every step and every pair of steps.
+# test_ota_mgr: the OTA manager's tick (node/ota_mgr.c) with the trial's port
+# and policy, and the slot stubbed: a goal disarms an armed image it does not
+# name, but not the previous core a revert holds for its install.
+# test_no_trial: the trial port's stand-in on a kit that applies no core
+# defines every function node/fw_trial_port.h declares.
 # test_data_model: the data model engine against the reference node's generated
 # data model and the generator's schema blobs (tests/host/), with only
 # core_port's lock and log line and device_config stubbed. Needs python3.
@@ -39,6 +44,9 @@
 # test_coproc_dfu: the coprocessor's update (node/coproc_dfu.c) against a scripted serial
 # bootloader on the link's UART: a bootloader of version -102 or later takes
 # the image, an older one is refused, a silent one is no link.
+# test_usb_dfu: the USB update session's commit (the reference board's
+# usb_dfu.c) driven over the wire format, with the slot and AppMain's queue
+# stubbed: a commit the full queue refuses is answered so and can be sent again.
 # test_slot_plan: the image slot's policy (node/slot_plan.h): every
 # writer's bound (core, coprocessor and bundle downloads, the installer's image and
 # rollback copy, a rollback), at the real sizes and exhaustively in a small slot.
@@ -61,10 +69,22 @@
 # and move every record in, and the same trials with no reserve do not all.
 # test_nv_refused: nodescale.nv's refusal line (node/nv_refused.h): one,
 # then one a minute at most with the count since.
+# test_nv_text: a stored network name (node/nv_text.h) read back, against
+# an NVM3 that, like the SDK's, reads an object only at its stored length.
 # test_nv_budget: nodescale.nv's write budget (node/nv_budget.h): 8 KB at
-# power-on, 1 KB an hour, kept across a reset.
+# power-on, 900 B an hour, kept across a reset.
 # test_heap_guard: the heap guard's floors (node/heap_guard.h), the
 # free heap and the largest block a collection must leave.
+# test_ble_ad: the AD structure reader of the coprocessor's BLE scan (ble_ad.h):
+# BTHome service data, an AltBeacon, both in one frame, a truncated structure
+# and a zero-length one.
+# test_ble_core_listen: the application's BLE listen (node/ble_core.c) against
+# the file itself and the real link client, with a fake coprocessor on the
+# UART and AppMain's queue and the RTOS stubbed: listening() is what the
+# coprocessor runs, set only by an OK in the session; a refusal, the client's
+# E_TIMEOUT, E_STATE and E_NO_SPACE and a stale answer change nothing; a new
+# session clears it and nothing is replayed; the release's stop is sent again
+# until it is answered OK.
 # test_hex_decode: the hex decoder (node/hex_decode.h) of `port call`,
 # `site key` and `thread join`: an odd length, a bad digit, the bound.
 # test_net_mesh: net_core's mesh table (net/net_mesh.h): `net use`'s word
@@ -110,7 +130,11 @@
 # credential, which the scan finds in planted images
 # (tools/check_no_default_creds.py --self-test).
 # The SDK fetch: pkg.slt's pins read, slt asked for exactly them, and an install
-# only when slt has none, never answering a prompt (tools/sdk_fetch.test.sh).
+# only when slt has none, never answering a prompt, leaving pkg.lock as it was
+# when the install only reordered its [dependency] table (tools/sdk_fetch.test.sh).
+# The flash margin: build.sh's check of the bytes left in an image's FLASH
+# region, and --require-margin failing a build that did not hold the project's
+# own margin, main included (tools/flash_margin.test.sh).
 # The pins: tools/slc_pins.py's --self-test. Its check (each project's .slcp
 # pin entries are what its generated config headers hold, and a dead or
 # malformed entry fails) runs on every project the build generates, as does
@@ -134,7 +158,8 @@
 # The mesh lockdown: mesh_commands.h is what shared/mesh_commands.py generates,
 # and every command the C sources register has a mesh class there and room in
 # the console's table (tools/check_mesh_classes.py, with a planted unclassed
-# command, one in a header, commented-out ones and a table one short).
+# command, one in a header, commented-out ones and a table one short); and
+# test_cli_vm, nodescale.cli.run() held to the same lines in a secure build.
 # The threat model: every test docs/Security.md names exists, and a
 # renamed one fails the check (tools/check_security_claims.py).
 # Optional sets: the C sources use an optional core set (tagctl, thrdnet) only
@@ -174,17 +199,19 @@ PY_CRYPTO     := $(if $(shell command -v uv),uv run --quiet --no-project --with 
 
 TESTS := $(BUILD)/test_log_ring $(BUILD)/test_node_contact $(BUILD)/test_data_model $(BUILD)/test_data_model_small_pool \
          $(BUILD)/test_dm_guard $(BUILD)/test_dm_guard_small_pool \
-         $(BUILD)/test_node_proto $(BUILD)/test_node_proto_secure $(BUILD)/test_tftp_get $(BUILD)/test_port_core \
-         $(BUILD)/test_coproc_core $(BUILD)/test_coproc_dfu \
-         $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_identify $(BUILD)/test_tx_power $(BUILD)/test_fw_trial \
+         $(BUILD)/test_node_proto $(BUILD)/test_node_proto_secure $(BUILD)/test_cli_vm $(BUILD)/test_cli_vm_secure \
+         $(BUILD)/test_tftp_get $(BUILD)/test_port_core \
+         $(BUILD)/test_coproc_core $(BUILD)/test_coproc_dfu $(BUILD)/test_usb_dfu \
+         $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_identify $(BUILD)/test_tx_power $(BUILD)/test_fw_trial $(BUILD)/test_no_trial \
+         $(BUILD)/test_ota_mgr \
          $(BUILD)/test_gbl_verify $(BUILD)/test_mfota_asm $(BUILD)/test_utc_sync \
          $(BUILD)/test_qstr_pool \
          $(BUILD)/test_float_text $(BUILD)/test_float_text_novm $(BUILD)/test_slot_plan $(BUILD)/test_hold_plan $(BUILD)/test_trial_plan \
          $(BUILD)/test_trial_claim $(BUILD)/test_supervisor_heap $(BUILD)/test_nv_stage $(BUILD)/test_nv_reserve \
-         $(BUILD)/test_nv_refused $(BUILD)/test_nv_budget $(BUILD)/test_heap_guard $(BUILD)/test_utc_s \
+         $(BUILD)/test_nv_refused $(BUILD)/test_nv_text $(BUILD)/test_nv_budget $(BUILD)/test_heap_guard $(BUILD)/test_utc_s \
          $(BUILD)/test_app_area $(BUILD)/test_bundle_mgr $(BUILD)/test_bundle_mgr_secure $(BUILD)/test_fw_target \
          $(BUILD)/test_uart_frame $(BUILD)/test_uart_frame_link $(BUILD)/test_uart_frame_boot \
-         $(BUILD)/test_hex_decode \
+         $(BUILD)/test_hex_decode $(BUILD)/test_ble_ad $(BUILD)/test_ble_core_listen \
          $(BUILD)/test_net_mesh $(BUILD)/test_console_busy $(BUILD)/test_lzma_enc
 
 # The SDK's NVM3 itself, configured as the image's (host/nvm3_default_config.h
@@ -227,6 +254,7 @@ test: $(TESTS) $(BUILD)/envsensor-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz $(
 	@python3 ../../tools/check_secure_profile.py --self-test
 	@bash ../../tools/secure_build.test.sh
 	@bash ../../tools/sdk_fetch.test.sh
+	@bash ../../tools/flash_margin.test.sh
 	@bash ../../tools/sisdk.test.sh
 	@bash ../../tools/slc_generate.test.sh
 	@bash ../../tools/sdk_wrappers.test.sh
@@ -274,6 +302,9 @@ $(BUILD)/test_nv_reserve: test_nv_reserve.c $(NODE)/nv_stage.c $(NODE)/nv_stage.
 $(BUILD)/test_nv_refused: test_nv_refused.c $(NODE)/nv_refused.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote $(NODE) -o $@ $<
 
+$(BUILD)/test_nv_text: test_nv_text.c $(NODE)/nv_text.c $(NODE)/nv_text.h host/nvm3_default.h | $(BUILD)
+	$(CC) $(CFLAGS) $(SAN) -iquote host -iquote $(NODE) -o $@ test_nv_text.c $(NODE)/nv_text.c
+
 $(BUILD)/test_nv_budget: test_nv_budget.c $(NODE)/nv_budget.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote $(NODE) -o $@ $<
 
@@ -285,6 +316,15 @@ $(BUILD)/test_utc_s: test_utc_s.c $(NODE)/utc_s.h | $(BUILD)
 
 $(BUILD)/test_hex_decode: test_hex_decode.c $(NODE)/hex_decode.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote $(NODE) -o $@ $<
+
+$(BUILD)/test_ble_ad: test_ble_ad.c ../ble_ad.h | $(BUILD)
+	$(CC) $(CFLAGS) $(SAN) -iquote .. -o $@ $<
+
+BLE_CORE_SRC := $(NODE)/ble_core.c ../coproc_link/coproc_link.c ../coproc_link/coproc_link_client.c $(LOG_SRC) \
+                host/core_log_host.c $(QCBOR_SRC)
+$(BUILD)/test_ble_core_listen: test_ble_core_listen.c $(BLE_CORE_SRC) $(NODE)/ble_core.h ../coproc_link/coproc_link_client.h \
+                               host/cmsis_os2.h | $(BUILD)
+	$(CC) $(DM_FLAGS) $(PORT_INC) $(SAN) -o $@ test_ble_core_listen.c $(BLE_CORE_SRC) -lm
 
 $(BUILD)/test_net_mesh: test_net_mesh.c ../../net/net_mesh.h ../../net/net_port_select.h ../net_port.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote ../../net -iquote .. -o $@ $<
@@ -321,8 +361,29 @@ $(BUILD)/test_identify: test_identify.c ../identify.h | $(BUILD)
 $(BUILD)/test_tx_power: test_tx_power.c $(NODE)/tx_power.h $(GEN)/features.h | $(BUILD)
 	$(CC) -std=c11 -Wall -Wextra -Werror -pedantic -O1 -iquote $(NODE) -iquote $(GEN) -iquote .. -o $@ $<
 
-$(BUILD)/test_fw_trial: test_fw_trial.c ../ota/fw_trial.c ../ota/fw_trial.h ../ota/fw_slot.h | $(BUILD)
+# The port's boot does its steps in the order the simulation runs them (host/trial_port_order.py).
+$(BUILD)/test_fw_trial: test_fw_trial.c ../ota/fw_trial.c ../ota/fw_trial.h ../ota/fw_slot.h ../../node/fw_trial_port.c \
+                        host/trial_port_order.py | $(BUILD)
+	@python3 -I host/trial_port_order.py ../../node/fw_trial_port.c
 	$(CC) $(CFLAGS) $(SAN) -iquote .. -iquote ../ota -o $@ test_fw_trial.c ../ota/fw_trial.c -lm
+
+$(BUILD)/test_ota_mgr: test_ota_mgr.c $(NODE)/ota_mgr.c $(NODE)/ota_mgr.h $(NODE)/fw_trial_port.c $(NODE)/fw_trial_port.h \
+                       ../ota/fw_trial.c ../ota/fw_trial.h $(BOARD)/fw_slot_owner.h $(BOARD)/fw_targets.c \
+                       ../ota/fw_target.h ../ota/fw_fetch.h $(GEN)/features.h $(GEN)/features.c \
+                       $(LOG_SRC) host/core_log_host.c | $(BUILD)
+	$(CC) $(DM_FLAGS) $(SAN) $(APP_AREA_INC) -o $@ test_ota_mgr.c $(NODE)/fw_trial_port.c ../ota/fw_trial.c \
+	    $(BOARD)/fw_targets.c $(GEN)/features.c host/core_log_host.c $(LOG_SRC) -lm
+
+# The trial port's stand-in on a kit that applies no core defines all of fw_trial_port.h:
+# test_no_trial.c's code, its comments left out, calls each function the header names.
+$(BUILD)/test_no_trial: test_no_trial.c ../../../ports/dk_mg24/dk_mg24_app/no_trial.c ../../node/fw_trial_port.h | $(BUILD)
+	@names=$$(grep -o 'fw_trial_port_[A-Za-z0-9_]*' ../../node/fw_trial_port.h | sort -u); \
+	[ -n "$$names" ] || { echo "fw_trial_port.h names no fw_trial_port_ function"; exit 1; }; \
+	code=$$(python3 -c 'import re, sys; print(re.sub(r"//[^\n]*|/\*.*?\*/", "", open(sys.argv[1]).read(), flags=re.S))' test_no_trial.c); \
+	for f in $$names; do \
+	  printf '%s\n' "$$code" | grep -q "$$f(" || { echo "test_no_trial.c does not call $$f"; exit 1; }; \
+	done
+	$(CC) $(CFLAGS) $(SAN) -iquote ../../node -o $@ test_no_trial.c ../../../ports/dk_mg24/dk_mg24_app/no_trial.c
 
 # The reference node's data model, as wp2_fg25_app generates it.
 $(GEN)/features.c $(GEN)/features.h: $(wildcard $(SHARED)/*.py) | $(BUILD)
@@ -384,6 +445,19 @@ $(BUILD)/test_node_proto_secure: test_node_proto.c $(NP_SRC) $(DM_DEPS) ../node_
 	$(CC) $(DM_FLAGS) $(DM_INC) $(SAN) -DNODESCALE_SECURE_BUILD=1 -DNODESCALE_SECURE_PROFILE=1 -Wno-unused-function \
 	    -o $@ test_node_proto.c $(NP_SRC) $(DM_SRC) $(QCBOR_SRC) -lm
 
+# nodescale.cli.run()'s gate (firmware/node/cli.c's cli_vm_post()) against the
+# same vectors: a secure build runs from the VM only the mesh-read lines, a dev
+# build every C command (host/cli/ stubs the SDK's stream and heap headers).
+CV_INC := -iquote host/cli -iquote host -iquote host/btl -iquote $(NODE) -iquote $(NODE)/mp -iquote ../../runtime \
+          -iquote .. -iquote ../coproc_link -iquote ../cbor/inc -iquote $(GEN)
+CV_DEPS := test_cli_vm.c $(NODE)/cli.c $(NODE)/cli.h ../cli_policy.h ../mesh_commands.h $(GEN)/mesh_vectors.h \
+           $(wildcard host/cli/*.h) $(LOG_SRC) host/core_log_host.c
+$(BUILD)/test_cli_vm: $(CV_DEPS) | $(BUILD)
+	$(CC) $(CFLAGS) $(SAN) -DMAX_COMMANDS=64 $(CV_INC) -o $@ test_cli_vm.c $(NODE)/cli.c $(LOG_SRC) host/core_log_host.c
+$(BUILD)/test_cli_vm_secure: $(CV_DEPS) | $(BUILD)
+	$(CC) $(CFLAGS) $(SAN) -DMAX_COMMANDS=64 -DNODESCALE_SECURE_BUILD=1 -DNODESCALE_SECURE_PROFILE=1 $(CV_INC) \
+	    -o $@ test_cli_vm.c $(NODE)/cli.c $(LOG_SRC) host/core_log_host.c
+
 $(BUILD)/test_tftp_get: test_tftp_get.c ../ota/tftp_get.c ../ota/tftp_get.h ../net_port.h ../core_port.h ../log_ring.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote host -iquote .. -o $@ test_tftp_get.c ../ota/tftp_get.c $(LOG_SRC) host/core_log_host.c
 
@@ -423,6 +497,13 @@ COPROC_DFU_SRC := $(NODE)/coproc_dfu.c $(BOARD)/fw_targets.c $(GEN)/features.c $
 $(BUILD)/test_coproc_dfu: test_coproc_dfu.c $(COPROC_DFU_SRC) $(NODE)/coproc_dfu.h $(BOARD)/fw_slot_owner.h ../coproc_link/coproc_link_client.h \
                       $(GEN)/features.h | $(BUILD)
 	$(CC) $(DM_FLAGS) $(DM_INC) $(PORT_INC) -iquote ../ota $(SAN) -o $@ test_coproc_dfu.c $(COPROC_DFU_SRC) -lm
+
+# host/usb_dfu/ stands in for the SDK's I/O stream; the test defines the session's peers.
+USB_DFU_SRC := $(BOARD)/usb_dfu.c ../uart_rpc/cobs.c ../uart_rpc/crc16.c ../ota/crc32.c $(GEN)/features.c $(QCBOR_SRC)
+$(BUILD)/test_usb_dfu: test_usb_dfu.c $(USB_DFU_SRC) $(wildcard $(NODE)/*.h $(BOARD)/*.h ../ota/*.h ../uart_rpc/*.h) \
+                       ../../runtime/app.h $(wildcard host/usb_dfu/*.h) $(GEN)/features.h | $(BUILD)
+	$(CC) $(DM_FLAGS) $(SAN) -iquote host/usb_dfu -iquote host -iquote $(NODE) -iquote $(BOARD) -iquote ../../runtime \
+	    -iquote $(GEN) -iquote .. -iquote ../ota -iquote ../uart_rpc -iquote ../cbor/inc -o $@ test_usb_dfu.c $(USB_DFU_SRC) -lm
 
 BUNDLE_SRC  := ../ota/bundle.c ../ota/bundle_sig.c ../ota/sha256.c
 BUNDLE_DEPS := $(BUNDLE_SRC) ../ota/bundle.h ../ota/bundle_sig.h ../ota/sha256.h

@@ -125,27 +125,35 @@ same chip, which would run and drive the wrong pins, is never installed.
 A checked image is **armed**: `fwMainArm` names it and `fwMainSta` is ARMED, and the node holds it
 without rebooting. The hold survives a reboot: a staged record in NV (`NV_KEY_FW_STAGED_IMAGE`)
 names the image, and 5 s after boot the slot is checked again and the image re-armed
-(`fw_slot_restore_staged()`).
+(`fw_slot_restore_staged()`). The one exception is a commit cut short on a core that takes its
+trial back (§2.3), whose boot deletes the staged record first. A check that cannot be scheduled
+(the event queue full and its timer refused) leaves the record holding the slot, and
+`fw_slot_poll()` checks it again each second until the check runs; a core delta whose check
+stalled after its base is refused, so that restore drops it and the goal fetches the GBL.
 
 **Nothing writes the slot while an image is armed or committing**, the next core image included:
-the bootloader installs from it, and finishes from it an install a power cut interrupted.
+the bootloader installs from it, and installs from it again after a power cut mid-install when its
+boot check rejects the half-written application (§2.2).
 `fw_slot_begin()` refuses every writer (`SLOT_BUSY`), and a USB update's `fg_init` is refused
 with `a core image is armed: commit it, or change the goal` (§7). An `fwMainSet` naming another
 version, an install's or a multicast enrollment's, disarms the image (`fw_slot_disarm_for()`, from
 `ota_mgr.c`, before anything else the goal starts): `fwMainArm` returns to 0, the staged record is
-deleted, and the new goal's download may begin. A committing image is never disarmed.
+deleted, and the new goal's download may begin. A committing image is never disarmed, nor the
+previous core a revert holds armed for its install (§2.3), whatever the goal names.
 
 ### 2.2 Commit
 
 The gateway writes `fwMainCmt = <version>`. `fw_slot_commit_if_armed()` accepts only the armed
-version with no check pending; it reports COMMITTING, sets the image to bootload
-(`bootloader_rebootAndInstall()`) and reboots through the runtime's one reset path 200 ms after
-its log line, which names the cause. The reboot cannot be lost: its timer tries again whenever the
-event queue is full, and where the timer cannot run the node reboots at once. `fwMainCmt` is not
-NV, so it is 0 again in the image that boots. The bootloader installs the image (the bootload flag
-is in flash, so a reset mid-install installs again), and the staged record is deleted once the new
-version runs. The application and `/data` survive in LittleFS, unless the new core took the file
-system's room (§4.5).
+version with no check pending; it reports COMMITTING, sets the image to bootload and reboots
+into the bootloader (`bootloader_rebootAndInstall()`) through the runtime's one reset path 200 ms
+after its log line, which names the cause. The reboot cannot be lost: its timer tries again
+whenever the event queue is full, and where the timer cannot run the node reboots at once.
+`fwMainCmt` is not NV, so it is 0 again in the image that boots. The bootloader installs the image
+only at that reboot: setting it to bootload writes nothing, so any other reset before it boots
+the running core again. A reset mid-install installs again only when the bootloader's boot check
+rejects the half-written application, as a secure build's signature check does. The staged record
+is deleted once the new version runs. The application and `/data` survive in LittleFS, unless the
+new core took the file system's room (§4.5).
 
 ### 2.3 Self-recovery: a new core on trial
 
@@ -157,9 +165,36 @@ core it replaced. The coprocessor's answer is required on every node: one withou
 policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
 `firmware/node/fw_trial_port.c`. Dev and secure builds alike.
 
-- **At commit** (`fw_slot.c`, after the bootloader has the image), the port writes a trial record
-  to NV (`NV_KEY_FW_TRIAL`): the new version and the running one, the previous core. A core on
-  trial that commits another keeps the last confirmed one as the previous.
+- **At commit** (`fw_slot.c`, after the image is set to bootload, before the reboot), the port
+  writes a trial record to NV (`NV_KEY_FW_TRIAL`): the new version and the running one, the
+  previous core. A core on trial that commits another keeps the last confirmed one as the
+  previous, and its own boot count until the new core first runs; so does a core putting the
+  previous one back (reverting or awaiting it), its boot count then the full one, so it reverts
+  again at its next boot if the new core never runs. A reset before the commit's reboot, or an
+  install the bootloader refuses, boots the running core again (§2.2). Its boot drops a record
+  naming a core that never ran or, when the committing core was on trial or putting the previous
+  one back, takes its own trial back and counts this boot after its earlier ones, so it is still
+  replaced if it is bad. Taking it back, the boot deletes the staged record of the commit that
+  never installed, then saves the record, both before the boot's restore (§2.1) would arm that
+  image again: the slot takes no fetch while it holds an armed image, so the revert could not
+  fetch the previous core. In that order a reset between the two takes the trial back again. Both
+  steps are the policy's (`fw_trial_boot_steps()`), which the port runs with its drop and save
+  named in one table. A drop that fails (an NV read or the delete) holds the save, and the tick
+  runs the same steps again; the drop deletes the record only while it is still the commit's (a
+  core image of that version, with nothing staged since the boot), and otherwise gives up and
+  keeps it, as does a commit or a confirm made meanwhile. A drop that lands only after the boot's
+  restore has read the record leaves that image armed, and one that never lands holds the trial
+  before its window: a known limit, which needs NV reads or deletes failing for seconds. A goal that still names that core downloads and arms it again while the
+  core is on trial, and the gateway's commit of it installs it on trial against the last confirmed
+  core. If the revert starts first (the window passes, or a reset takes the bad core past its
+  boots), that image blocks the revert's fetches as any image the gateway armed does, until the
+  gateway commits it: it does while the node reverts, and a commit that never installs then takes
+  the trial back again, but not once the node awaits the previous core and reports its revert
+  pending. The revert then waits behind that image until the goal changes, a known limit.
+- **A record that does not write** refuses the commit: no reboot into a core with no trial to
+  replace it. The running core stays, its trial as it was, and the node reports `FW_OTA_ERROR`
+  with `FW_OTA_ERR_WRITE` until a reboot, which arms the staged image again for the gateway's next
+  commit, or a new goal. A core delta's commit gives back the application's place it took.
 - **At boot**, before the coprocessor link and the network (`app_init.c`), the record counts the
   boot of a core on trial. The fourth boot starts the revert.
 - **The confirm** clears the record. A confirm that comes late, while the revert is still
@@ -167,10 +202,19 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   reboot (200 ms) the trial does nothing but finish writing its record: the tick that runs then is the outgoing core's, whose
   registration and uptime say nothing about the new one, so it neither confirms nor starts a revert.
 - **The revert** fetches the previous core by TFTP (`main-v<M>_<m>.gbl`, §2.1) from the gateway
-  the node knows, and once the slot holds it checked and armed, commits it as in §2.2. Each attempt
-  is counted in NV before it starts, so one a reset cuts short still counts. A boot's first attempt
-  starts at once, so a core that crashes soon after boot still gets a whole fetch in; later
-  attempts in the same boot wait 30 s doubling to an hour.
+  the node knows, and once the slot holds it checked and armed, commits it as in §2.2. The goal
+  often still names the core that failed; it does not disarm the previous core the revert holds
+  (`fw_trial_keeps_armed()`, which matches by version), so the install follows the fetch. The trial
+  drops no image another writer armed but a take-back's own cut-short commit (above), and keeps no
+  other armed: one armed over USB (§7) or by the gateway waits for its commit only while the goal
+  is 0 or names it, since a goal naming another version disarms it (§2.1). While a node awaits,
+  the goal often still names the core that failed, so a core armed over USB then is disarmed
+  before its commit, a known limit. Once committed, it is that commit's: if a reset in the reboot
+  delay or a refused install cuts it short, the take-back drops it, and it is written again. A
+  revert's fetch tried meanwhile fails and counts as one. Each attempt is counted in NV before it
+  starts, so one a reset cuts short still counts. A boot's first attempt starts at once, so a core
+  that crashes soon after boot still gets a whole fetch in; later attempts in the same boot wait
+  30 s doubling to an hour.
 - **Awaiting the previous core.** After 3 attempts without success the node stays on the new core
   and reports `ERROR`/`REVERT_PENDING` on `fwMainSta`/`fwMainErr`. It counts no more boots toward a
   revert, so it never boot-loops, and it keeps fetching: within a boot on the backoff, and across
@@ -429,7 +473,12 @@ secure build never asks for the `.fpk`, which it would refuse: with no `.sfpk` o
 (an upload still being signed) the attempt ends as `NOT_FOUND`, and the next, after the hold-off,
 starts again from the delta; if a delta or transit file was there but served nothing the node
 installs (it did not stage, or what it rebuilt failed its check, as from a gateway that does not
-sign), the next asks for the `.sfpk` alone. Each form rebuilds the same signed bytes, which the node checks as one fetched whole.
+sign), the next asks for the `.sfpk` alone. The slot refusing a form itself (too big, no room
+beneath a transit file for its bundle, a first block it does not take) falls back the same way. A
+transfer that fails without saying anything about the form (no answer, the slot busy or taken by
+another writer, a write that failed, a read-back that does not match what arrived) ends the
+attempt instead, and the next asks for the same form again. Each form rebuilds the same signed
+bytes, which the node checks as one fetched whole.
 `bundle.py build --sign <key>` signs with `sign.py`'s signers, and `show --site-key <pem>` checks a
 signature.
 
@@ -725,9 +774,9 @@ A goal whose `.fpz` the gateway does not have, or whose `.fpz` did not stage (a 
 a CRC that is not the header's, no heap for the dictionary), is fetched as the `.sfpk` at once, in
 the same attempt, and as the `.fpk` when the gateway has no `.sfpk` (a secure build ends the
 attempt there instead), each from then on until the goal changes. On a secure build, a fallback
-reached only because each form before it was missing ends with that attempt (§4.2). A `.sfpk` the gateway has that
-does not stage ends the attempt: the bundle unsigned would not serve either. A transfer that failed is tried again in the form it asked for. Over USB
-(§7) a bundle goes whole.
+reached only because each form before it was missing ends with that attempt (§4.2). A `.sfpk`
+the gateway has that does not stage ends the attempt: the bundle unsigned would not serve either.
+A transfer that failed is tried again in the form it asked for. Over USB (§7) a bundle goes whole.
 
 A bundle expanded or patched that stages but then fails its check (§4.3: a header this core
 cannot read, another application or version, its SHA-256, or its signature on a secure build) is
@@ -738,7 +787,8 @@ bundle is never then fetched unsigned. So is a bundle a goal finds already stage
 its check: one a campaign sent, or one rebuilt whose check a reset cut short. One that fails
 before the node has heard a gateway (the first moments after a boot) ends the attempt as a
 transfer that failed, never latched, and is fetched once a gateway is heard. A secure node
-holding no site key refuses every form, so its `NO_SITE_KEY` ends the attempt at once.
+holding no site key refuses every form, so its `NO_SITE_KEY` ends the attempt at once, gateway
+or none, latched until a key is stored.
 
 Nothing in a transit file or a delta is trusted. The node expands and patches it before any
 signature check, within the bounds of its header (a dictionary of 4 KB to 64 KB, the bundle's
@@ -812,7 +862,7 @@ the rule for who may write which pages:
   writer.
 - **An armed or committing core image holds the slot** (§2.1). Every writer is refused
   (`SLOT_BUSY`), the next core image included, until a changed goal disarms it or the commit's
-  reboot installs it.
+  reboot installs it. The previous core a revert holds armed is not disarmed by any goal (§2.3).
 - **Otherwise the newest write wins.** The first write of anything (`fw_slot_begin()`) forgets
   what the slot staged, so a staged coprocessor image or bundle is displaced by the next image or
   bundle to arrive. The goal that wanted the displaced one downloads it again when its turn comes.
@@ -828,7 +878,8 @@ the rule for who may write which pages:
 - **The staged record** (`NV_KEY_FW_STAGED_IMAGE`: target, version, `image_id`, size, and the
   transit file's CRC for a bundle that arrived in transit) survives a
   reboot, and the slot is checked against it again 5 s after boot. It is cleared once the image it
-  names runs (`fw_slot_retire_coproc_if_running()` for the coprocessor).
+  names runs (`fw_slot_retire_coproc_if_running()` for the coprocessor), or at the boot of a core
+  that takes its trial back from a commit cut short (§2.3).
 
 The slot sits between LittleFS and NV (`TheoryOfOps.md` 6.1). Only a bootloader update moves
 it, and an image built for another layout is refused by its product ID.
@@ -903,13 +954,15 @@ image is then written as a download is: in order, each chunk from an event of it
 first write into a page erases it, the last chunk of a bundle padded to whole words, the CRC-32
 kept as it goes. A chunk whose answer the host lost is acknowledged without writing it again.
 `fg_verify` runs the slot's check (§2.1), product ID included, and on success stages the image
-with its record as a download does.
+with its record as a download does. A check that cannot go on (its next slice could not be
+scheduled) is answered as refused, with the image still written, and the host may send
+`fg_verify` again.
 
 **The commit** follows the target:
 
 | Target | `fg_commit` |
 |---|---|
-| Core image | Answered first, then `fw_slot_commit_if_armed()`: the node reboots and installs (§2.2) |
+| Core image | `fw_slot_commit_if_armed()`, then answered: the commit runs from AppMain's queue after the answer, and the node reboots and installs (§2.2); refused (the queue full), answered as refused, with the image still armed and the session open for another `fg_commit` |
 | Coprocessor image | `ota_mgr_apply_coproc()`: the DFU of §3 from the staged image, with no goal, three attempts five seconds apart, then answered |
 | Bundle | `bundle_mgr_install_staged()`: the check, install and trial of §4.3, then answered |
 

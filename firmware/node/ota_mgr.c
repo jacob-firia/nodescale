@@ -277,12 +277,13 @@ static void fetch_done(fw_fetch_result_t result)
     return;  // the slot has reported ERROR/VERIFY; the error holdoff applies
   }
   // Not on the gateway, or no size: trying again will not help. A transfer,
-  // a slot taken or refused, or one that reads back wrong gets its attempts.
+  // a slot busy or taken, an image it refused, or one that reads back wrong
+  // gets its attempts.
   bool terminal = result == FW_FETCH_NOT_FOUND || result == FW_FETCH_NO_SIZE;
   if (!terminal && g->attempts < FETCH_ATTEMPTS) {
     return;  // the state stays DOWNLOADING and the unchanged goal tries again
   }
-  fw_ota_err_t err = result == FW_FETCH_SLOT ? FW_OTA_ERR_SLOT_BUSY : FW_OTA_ERR_TFTP;
+  fw_ota_err_t err = result == FW_FETCH_SLOT || result == FW_FETCH_REFUSED ? FW_OTA_ERR_SLOT_BUSY : FW_OTA_ERR_TFTP;
   *p.pct = 0;
   *p.sta = FW_OTA_ERROR;
   *p.err = err;
@@ -374,6 +375,8 @@ static void fed_apply(node_properties_t *w)
   }
 }
 
+static uint8_t s_restore_in = RESTORE_DELAY_MS / TICK_MS;   /* ticks to the boot check */
+
 static void tick(void *arg)
 {
   (void)arg;
@@ -381,6 +384,12 @@ static void tick(void *arg)
   fw_target_props_t self = fw_target_props(s_self, w);
   fw_target_props_t fed = fw_target_props(s_fed, w);
 
+  // The staged record's boot check, off the init path. A tick the queue drops
+  // only delays it.
+  if (s_restore_in > 0 && --s_restore_in == 0) {
+    fw_slot_restore_staged();
+  }
+  fw_slot_poll();
   mfota_rx_tick();
   if (coproc_dfu_active()) {
     return;
@@ -417,8 +426,12 @@ static void tick(void *arg)
   }
 
   // A goal that no longer names the armed image disarms it: nothing writes
-  // the slot while an image is armed.
-  fw_slot_disarm_for(*self.goal);
+  // the slot while an image is armed. The previous core a revert fetched is
+  // the trial's, held for its install whatever the goal names (often still
+  // the core that failed).
+  if (!fw_trial_port_keeps_armed(fw_slot_armed_version())) {
+    fw_slot_disarm_for(*self.goal);
+  }
 
   // The core's own commit first: it wins over anything else pending. Its
   // commit property is not NV, so it is 0 again in the image it boots.
@@ -483,12 +496,6 @@ bool ota_mgr_updating(void)
   bool self_wanted = *self.goal > 0.0f && !fw_version_eq(*self.goal, *self.cur);
   bool fed_wanted = *fed.goal > 0.0f && *fed.cur != 0.0f && !fw_version_eq(*fed.goal, *fed.cur);
   return (self_wanted && *self.sta != FW_OTA_ERROR) || (fed_wanted && *fed.sta != FW_OTA_ERROR);
-}
-
-static void restore(void *arg)
-{
-  (void)arg;
-  fw_slot_restore_staged();
 }
 
 // ------------------------------------------------------------------ mfota
@@ -577,7 +584,6 @@ void ota_mgr_init(void)
   resolve_targets();
   fw_slot_claim_commit_reset();
   cli_register("mfota", cmd_mfota, "firmware OTA status");
-  post_event_handler_delayed(restore, NULL, RESTORE_DELAY_MS);
   if (register_periodic_event(tick, TICK_MS) == NULL) {
     core_log(APP_LOG_LEVEL_ERROR, "ERROR: the OTA tick did not start\n");
   }

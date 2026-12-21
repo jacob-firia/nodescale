@@ -1,0 +1,1 @@
+A USB update's commit that the node cannot start (its event queue full) is answered as refused, and the host can send the commit again in the same session. Before, the node answered OK and ended the session without committing, leaving the image armed.

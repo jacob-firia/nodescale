@@ -1,0 +1,1 @@
+A secure node that holds no site key fails an app goal, or `app install`, as NO_SITE_KEY at once instead of downloading the whole bundle first and then refusing it, also when a bundle it found staged fails its check. Once a site key is stored, a goal that failed for lack of one is tried again.

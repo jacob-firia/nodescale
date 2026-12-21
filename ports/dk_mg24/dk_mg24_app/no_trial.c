@@ -19,14 +19,21 @@ void fw_trial_port_init(void)
 {
 }
 
-void fw_trial_port_committing(float version)
+bool fw_trial_port_committing(float version)
 {
   (void)version;
+  return true;
 }
 
 bool fw_trial_port_owns_goal(float goal)
 {
   (void)goal;
+  return false;
+}
+
+bool fw_trial_port_keeps_armed(float armed)
+{
+  (void)armed;
   return false;
 }
 

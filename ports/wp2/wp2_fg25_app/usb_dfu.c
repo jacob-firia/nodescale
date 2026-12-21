@@ -14,9 +14,11 @@
  *     read afterwards and acknowledged as already written.
  *   - fg_verify starts the slot's check, which runs in slices (fw_slot.c), and
  *     is answered when the check reports.
- *   - fg_commit of an FG25 image answers before it acts, since the commit
- *     reboots the node; an MG24 image or a bundle is started first and then
- *     answered, since neither takes the port away.
+ *   - fg_commit is started first and then answered, so a commit the node
+ *     refuses is answered as refused and can be sent again. An FG25 image's
+ *     commit only posts an event, which sets the image to install and reboots
+ *     the node shortly after, so its answer still goes out before the port
+ *     does.
  *
  * A data file (such as another board's image an application sends on) is
  * written as data_fetch.c writes one from the gateway, under its rules: the
@@ -395,6 +397,12 @@ static void check_done(fw_slot_check_result_t result)
   if (!s.active || s.state != SESS_VERIFYING) {
     return;
   }
+  if (result == FW_SLOT_CHECK_NOT_RUN) {
+    // Not checked, not wrong: the image is still whole, for fg_verify again.
+    s.state = SESS_WRITING;
+    send_status(s.verify_slot, ST_REFUSED);
+    return;
+  }
   if (result != FW_SLOT_CHECK_ARMED) {
     s.state = SESS_IDLE;
     send_status(s.verify_slot, ST_VERIFY);
@@ -453,10 +461,13 @@ static void op_commit(QCBORDecodeContext *d, int64_t slot)
       send_status(slot, ST_REFUSED);
       return;
     }
-    // Answered first: the commit reboots the node and takes the port with it.
-    send_status(slot, ST_OK);
-    (void)fw_slot_commit_if_armed(s.version);
-    s.done = true;
+    // Posted, then answered: the commit runs from AppMain's queue after this
+    // reply and leads to the node's reboot. Refused (the queue full), the
+    // image stays armed and the session with it, for the host to send
+    // fg_commit again.
+    bool posted = fw_slot_commit_if_armed(s.version);
+    send_status(slot, posted ? ST_OK : ST_REFUSED);
+    s.done = posted;
     return;
   }
   bool started = s.target == FW_IMAGE_COPROC ? ota_mgr_apply_coproc(s.version) : bundle_mgr_install_staged();

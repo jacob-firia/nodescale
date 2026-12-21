@@ -75,6 +75,11 @@ typedef enum {
   FW_SLOT_CHECK_VERIFY_FAILED,  /* the image was rejected (the bootloader's verify, or it is
                                    not built for this board); reported ERROR/VERIFY. A bundle
                                    in transit that did not expand (fw_slot_expand_why()) */
+  FW_SLOT_CHECK_NOT_RUN,        /* the check could not go on: neither the timer nor AppMain's
+                                   queue took its next slice. Nothing is armed or reported; as
+                                   for a refused fw_slot_check_start(), the caller may try again,
+                                   but a core delta whose base had passed stays refused
+                                   (fw_slot_delta_refused()), as for any failure of a delta */
 } fw_slot_check_result_t;
 
 /** Why the last bundle in transit did not expand, or "". */
@@ -115,12 +120,25 @@ uint32_t fw_slot_generation(void);
  */
 bool fw_slot_write_at(uint32_t offset, const uint8_t *buf, size_t len);
 
+/** Whether the last begin, or the first block written after it, was refused
+ *  for the image itself: too big for the slot, no room for it in the
+ *  application's area, or (a bundle in transit, a core delta) a first block
+ *  this core does not take. False when the slot was held or busy, or a write
+ *  failed: the same image may be admitted on another try. */
+bool fw_slot_refused_image(void);
+
 /** Read back part of the image in the slot. */
 bool fw_slot_read_at(uint32_t offset, uint8_t *buf, size_t len);
 
 /** Whether a check is queued or running: from fw_slot_check_start() until its
  *  outcome. Every begin is refused meanwhile. */
 bool fw_slot_check_pending(void);
+
+/** From AppMain, about once a second (ota_mgr.c's tick): a check whose next
+ *  slice the timer task could not schedule goes on, or ends (as
+ *  FW_SLOT_CHECK_NOT_RUN; a core delta's commit as a failed commit); and a
+ *  staged record whose boot check could not be scheduled is checked again. */
+void fw_slot_poll(void);
 
 /**
  * Check the written image and, if it passes, hold it armed.
@@ -130,7 +148,9 @@ bool fw_slot_check_pending(void);
  * @param expect_crc CRC-32 (crc32.h) the slot's first size bytes must have.
  * @param done       Called once, on the application task, with the outcome;
  *                   may be NULL.
- * @return false if a check is already pending; done is then never called.
+ * @return false if the check cannot start (one is pending, the slot is
+ *         leased, size is 0, or its first slice cannot be scheduled); done
+ *         is then never called.
  *
  * The work runs in slices of about 20 ms, so no handler blocks for the whole
  * image. done is never called from inside this function.

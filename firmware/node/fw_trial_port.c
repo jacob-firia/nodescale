@@ -25,7 +25,8 @@
 
 static fw_trial_t s_trial;
 
-static void save(void)
+// True when the record in NVM is the one in RAM.
+static bool save(void)
 {
   Ecode_t err;
   if (s_trial.rec.state == FW_TRIAL_NONE) {
@@ -38,9 +39,10 @@ static void save(void)
   }
   if (err != ECODE_NVM3_OK) {
     core_log(APP_LOG_LEVEL_ERROR, "ERROR: the core's trial record did not write (0x%lx)\n", (unsigned long)err);
-    return;  // still dirty: the next tick tries again
+    return false;  // still dirty: the next tick tries again
   }
   fw_trial_saved(&s_trial);
+  return true;
 }
 
 static uint32_t uptime_ms(void)
@@ -73,6 +75,37 @@ static void report(node_properties_t *w)
   }
 }
 
+// The take-back's drop: the commit this core made never installed, and its
+// image, still staged, goes before the boot's restore arms it again, so a
+// revert can fetch the previous core. True once there is nothing of that
+// commit's to drop (a record that is not its, or one staged since the boot, is
+// kept); false while a read or the delete fails.
+static bool drop_staged(void *ctx)
+{
+  (void)ctx;
+  if (!fw_slot_drop_staged(s_trial.drop_version)) {
+    core_log(APP_LOG_LEVEL_ERROR, "ERROR: trial take-back drop failed\n");
+    return false;
+  }
+  core_log(APP_LOG_LEVEL_WARNING, "Self-recovery: core v%.1f took its trial back\n",
+           (double)FW_MAIN_VERSION);
+  return true;
+}
+
+static bool save_step(void *ctx)
+{
+  (void)ctx;
+  save();
+  return !s_trial.dirty;
+}
+
+// The steps the policy runs in its order (fw_trial_boot_steps()), at boot and
+// when the tick is asked for the drop again.
+static const fw_trial_steps_t s_steps = {
+  .drop_staged = drop_staged,
+  .save = save_step,
+};
+
 static void tick(void *arg)
 {
   (void)arg;
@@ -100,6 +133,9 @@ static void tick(void *arg)
 
   switch (fw_trial_next(&s_trial, uptime_ms(), can_fetch, prev_armed)) {
     case FW_TRIAL_DO_NOTHING:
+      break;
+    case FW_TRIAL_DO_DROP_STAGED:
+      fw_trial_boot_steps(&s_trial, &s_steps, NULL);  // the boot's drop failed: the same steps again
       break;
     case FW_TRIAL_DO_SAVE:
       save();
@@ -137,9 +173,7 @@ void fw_trial_port_init(void)
     rec.magic = 0;  // there, but not a record: dropped
   }
   fw_trial_boot(&s_trial, present ? &rec : NULL, FW_MAIN_VERSION);
-  if (s_trial.dirty) {
-    save();
-  }
+  fw_trial_boot_steps(&s_trial, &s_steps, NULL);  // the policy's order, host-tested
   switch ((fw_trial_state_t)s_trial.rec.state) {
     case FW_TRIAL_ON_TRIAL:
       app_log_info("Self-recovery: core v%.1f on trial, boot %u of %u\n", (double)FW_MAIN_VERSION,
@@ -162,12 +196,17 @@ void fw_trial_port_init(void)
   }
 }
 
-void fw_trial_port_committing(float version)
+bool fw_trial_port_committing(float version)
 {
+  fw_trial_t before = s_trial;
   fw_trial_commit(&s_trial, version, FW_MAIN_VERSION);
-  if (s_trial.dirty) {
-    save();  // before the reboot: the new core's first boot must find it
+  if (s_trial.dirty && !save()) {
+    // The new core's first boot must find the record, so there is no reboot.
+    // A failed write leaves the object in NVM as it was: so is the trial.
+    s_trial = before;
+    return false;
   }
+  return true;
 }
 
 void fw_trial_port_show(void)
@@ -186,4 +225,9 @@ void fw_trial_port_show(void)
 bool fw_trial_port_owns_goal(float goal)
 {
   return fw_trial_owns_goal(&s_trial, goal);
+}
+
+bool fw_trial_port_keeps_armed(float armed)
+{
+  return fw_trial_keeps_armed(&s_trial, armed);
 }

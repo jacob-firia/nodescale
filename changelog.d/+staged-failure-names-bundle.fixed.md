@@ -1,0 +1,1 @@
+An app bundle rebuilt from a delta or a transit file, or found staged, that fails its check while no gateway is heard is named in the failure message (`app`, and the log) as the bundle the goal asked for, with what was wrong with it, instead of as an unnamed or the wrong bundle.

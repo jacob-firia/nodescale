@@ -32,6 +32,19 @@
 static const uint8_t *s_core_image;
 #define FW_SLOT_CORE_IMAGE s_core_image
 
+// app_log's lines from the modules, counted as the log ring's records are.
+#include "app_log.h"
+static int s_info_lines;
+#undef app_log_level
+#define app_log_level(level, ...)            \
+  do {                                       \
+    (void)(level);                           \
+    s_info_lines++;                          \
+    if (getenv("DM_TEST_VERBOSE") != NULL) { \
+      printf(__VA_ARGS__);                   \
+    }                                        \
+  } while (0)
+
 // The modules themselves, so each case starts them from their power-on state.
 #include "../../node/app_area.c"
 #include "../../node/fw_slot.c"
@@ -84,6 +97,7 @@ static int s_nv_writes;
 // fw_slot.c's staged record and its core delta's latch, the other keys.
 static uint8_t s_staged_nv[32];
 static size_t s_staged_len;
+static bool s_staged_delete_fails;
 static float s_fg_delta;
 static bool s_core_delta_set;
 static bool s_fg_delta_write_fails;
@@ -153,6 +167,9 @@ Ecode_t nvm3_deleteObject(nvm3_Handle_t *h, nvm3_ObjectKey_t key)
 {
   (void)h;
   if (key == NV_KEY_FW_STAGED_IMAGE) {
+    if (s_staged_delete_fails) {
+      return ECODE_NVM3_ERR_STORAGE_FULL;
+    }
     s_staged_len = 0;
   }
   if (key == NV_KEY_CORE_DELTA) {
@@ -529,9 +546,15 @@ void reset_prepare(const char *reason)
 }
 
 // The core's own trial after a commit (fw_trial_port.c); test_fw_trial.c covers it.
-void fw_trial_port_committing(float version)
+// With s_trial_unsaved, its record does not write.
+static bool s_trial_unsaved;
+static int s_trial_commits;
+
+bool fw_trial_port_committing(float version)
 {
   (void)version;
+  s_trial_commits++;
+  return !s_trial_unsaved;
 }
 
 static int s_lost;
@@ -565,9 +588,12 @@ void vm_status(vm_status_t *out)
   *out = s_vm;
 }
 
+static int s_log_records;   // the log ring's records, as many as were emitted
+
 void core_log_emit(uint8_t level, const char *fmt, ...)
 {
   (void)level;
+  s_log_records++;
   if (getenv("DM_TEST_VERBOSE") != NULL) {
     va_list ap;
     va_start(ap, fmt);
@@ -590,7 +616,10 @@ static void boot(bool keep_nv)
   // fw_slot.c at power-on.
   s_armed_version = 0.0f;
   s_committing = s_check_pending = s_leased = s_held = false;
+  s_restore_again = s_restore_quiet = false;
   memset(&s_staged, 0, sizeof s_staged);
+  s_staged_since_boot = false;
+  s_staged_delete_fails = false;
   memset(s_erased, 0, sizeof s_erased);
   memset(s_node_obj, 0, sizeof s_node_obj);
   s_staged_len = 0;
@@ -1012,7 +1041,7 @@ static void do_fetch(fw_image_target_t target, float version, fw_fetch_done_fn d
   if (s_net_fails) {
     r = FW_FETCH_NET;
   } else if (!fw_slot_begin(target, s_file_len)) {
-    r = FW_FETCH_SLOT;
+    r = fw_slot_refused_image() ? FW_FETCH_REFUSED : FW_FETCH_SLOT;
   } else {
     for (uint32_t at = 0; at < s_file_len && r == FW_FETCH_OK; at += 1024) {
       uint8_t buf[1024];
@@ -1021,7 +1050,7 @@ static void do_fetch(fw_image_target_t target, float version, fw_fetch_done_fn d
       uint32_t w = (n + 3u) & ~3u;
       memset(buf + n, 0xFF, w - n);
       if (!fw_slot_write_at(at, buf, w)) {
-        r = FW_FETCH_SLOT;
+        r = fw_slot_refused_image() ? FW_FETCH_REFUSED : FW_FETCH_SLOT;
       }
     }
     if (r == FW_FETCH_OK) {
@@ -1382,8 +1411,9 @@ static void armed_refuses_every_writer(void)
   CHECK(fw_slot_armed_version() == 2.5f);
   CHECK(fw_slot_low_pages() == 65);
   // Every writer, the main SoC's own next image included, and the USB session.
-  CHECK(!fw_slot_begin(FW_IMAGE_MAIN, PAGE));
+  CHECK(!fw_slot_begin(FW_IMAGE_MAIN, PAGE) && !fw_slot_refused_image());
   CHECK(!fw_slot_begin(FW_IMAGE_COPROC, PAGE));
+  CHECK(!fw_slot_begin(FW_IMAGE_APP_Z, PAGE) && !fw_slot_refused_image());
   CHECK(!fw_slot_begin(FW_IMAGE_APP, PAGE));
   fw_slot_hold(true);
   CHECK(!fw_slot_begin_held(FW_IMAGE_MAIN, PAGE));
@@ -1475,6 +1505,35 @@ static void committing_refuses_every_writer(void)
   CHECK(s_reboots == reboots + 1);
 }
 
+// A commit whose trial record does not write is refused: no reboot into a core
+// with no trial to replace it. The running core stays and the node reports
+// why, as for a refused bootload. Once the record writes, the image armed
+// again (at the next boot, from the staged record) commits.
+static void a_commit_whose_trial_does_not_save_is_refused(void)
+{
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  node_properties_t *w = features_get_node();
+  int reboots = s_reboots;
+  int commits = s_trial_commits;
+  s_trial_unsaved = true;
+  CHECK(fw_slot_commit_if_armed(2.5f));
+  drain_timer();
+  s_trial_unsaved = false;
+  CHECK(s_trial_commits == commits + 1);
+  CHECK(s_reboots == reboots);
+  CHECK(!fw_slot_committing());
+  CHECK(w->fwMainSta == FW_OTA_ERROR && w->fwMainErr == FW_OTA_ERR_WRITE);
+  CHECK(fw_slot_begin(FW_IMAGE_APP, PAGE));   // not committing: the slot is free again
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  CHECK(fw_slot_commit_if_armed(2.5f));
+  drain_timer();
+  CHECK(s_reboots == reboots + 1);
+}
+
 // The reboot waits for the commit's log line, then runs in AppMain. A queue
 // full when it is due, or a timer that cannot start, never loses it: a node
 // whose reboot is lost stays committing, refusing every download.
@@ -1525,6 +1584,177 @@ static void the_commit_reboot_is_never_lost(void)
   s_timer_refuse = false;
   drain_timer();
   CHECK(s_reboots == reboots + 1);
+}
+
+// A check whose next slice neither the timer nor AppMain's queue takes. One
+// not yet started is refused, without its outcome. One under way, refused
+// from AppMain, ends at once as FW_SLOT_CHECK_NOT_RUN with nothing armed; one
+// the timer task could not reschedule waits for fw_slot_poll(), which goes on
+// with it or ends it the same way. Either way the slot is free again.
+static void a_check_that_cannot_be_scheduled(void)
+{
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  uint32_t size = 65 * PAGE, crc = crc32_update(0, SLOT, size);
+  fill_queue();
+  s_timer_refuse = true;
+  s_checked = FW_SLOT_CHECK_VERIFY_FAILED;
+  CHECK(!fw_slot_check_start(FW_IMAGE_MAIN, 2.5f, size, crc, on_checked));
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(!fw_slot_check_pending() && s_checked == FW_SLOT_CHECK_VERIFY_FAILED && !timers_pending());
+
+  // From AppMain: a slice whose next is refused.
+  s_checked = FW_SLOT_CHECK_ARMED;
+  CHECK(fw_slot_check_start(FW_IMAGE_MAIN, 2.5f, size, crc, on_checked));
+  CHECK(fw_slot_check_pending() && ((fake_timer_t *)s_check_timer)->pending);
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  fill_queue();
+  s_timer_refuse = true;
+  check_step(NULL);
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(s_checked == FW_SLOT_CHECK_NOT_RUN);
+  CHECK(!fw_slot_check_pending() && fw_slot_armed_version() == 0.0f && *self_props().sta != FW_OTA_ARMED);
+  CHECK(!timers_pending());
+
+  // From the timer task, then AppMain's poll with room again: it goes on and arms.
+  CHECK(fw_slot_check_start(FW_IMAGE_MAIN, 2.5f, size, crc, on_checked));
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  fill_queue();
+  s_timer_refuse = true;
+  check_timer_cb(NULL);
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(fw_slot_check_pending() && !timers_pending());   // nothing would run it again
+  fw_slot_poll();
+  drain_timer();
+  CHECK(s_checked == FW_SLOT_CHECK_ARMED && fw_slot_armed_version() == 2.5f);
+
+  // From the timer task, and the poll refused too: it ends.
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  s_checked = FW_SLOT_CHECK_ARMED;
+  CHECK(fw_slot_check_start(FW_IMAGE_MAIN, 2.5f, size, crc, on_checked));
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  fill_queue();
+  s_timer_refuse = true;
+  check_timer_cb(NULL);
+  fw_slot_poll();
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(s_checked == FW_SLOT_CHECK_NOT_RUN && !fw_slot_check_pending() && fw_slot_armed_version() == 0.0f);
+  fw_slot_poll();   // nothing left to take up
+  CHECK(!timers_pending() && !fw_slot_check_pending());
+  // Nothing holds the slot: the image comes again and arms.
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+}
+
+// A staged record whose boot check cannot be scheduled: the record stays and
+// the slot counts as holding it, so a data file waits; AppMain's poll checks it
+// again, and once it passes the image is staged as it was.
+static void a_staged_record_whose_check_cannot_be_scheduled(void)
+{
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  uint32_t size = 65 * PAGE, crc = crc32_update(0, SLOT, size);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  fw_slot_stage_record(FW_IMAGE_MAIN, 2.5f, crc, size);
+  size_t keep = s_staged_len;
+  CHECK(keep != 0);
+  boot(true);
+  s_staged_len = keep;
+
+  // Its first slice is refused from AppMain.
+  fw_slot_restore_staged();
+  CHECK(fw_slot_check_pending() && ((fake_timer_t *)s_check_timer)->pending);
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  fill_queue();
+  s_timer_refuse = true;
+  check_step(NULL);
+  run_posts();
+  CHECK(!fw_slot_check_pending() && s_staged.image_id == 0 && s_staged_len != 0);
+  CHECK(fw_slot_any_staged() && !fw_slot_begin(FW_IMAGE_DATA, PAGE));
+  CHECK(fw_slot_low_pages() == 65);   // an application's place keeps off its pages
+
+  // Still no room at the polls: refused again, the record kept, and the
+  // failure, logged once, logged no more.
+  int logged = s_log_records, info = s_info_lines;
+  for (int k = 0; k < 10; k++) {
+    fill_queue();
+    fw_slot_poll();
+    run_posts();
+  }
+  CHECK(!fw_slot_check_pending() && s_staged.image_id == 0 && s_staged_len != 0);
+  CHECK(s_log_records == logged && s_restore_again);
+  s_timer_refuse = false;
+
+  // A retry whose check starts and then stalls is as quiet.
+  for (int k = 0; k < 10; k++) {
+    fw_slot_poll();
+    CHECK(fw_slot_check_pending());
+    ((fake_timer_t *)s_check_timer)->pending = false;
+    fill_queue();
+    s_timer_refuse = true;
+    check_step(NULL);
+    s_timer_refuse = false;
+    run_posts();
+  }
+  CHECK(!fw_slot_check_pending() && s_staged_len != 0 && s_restore_again && s_log_records == logged);
+  CHECK(s_info_lines == info);   // nor its "Checking" line
+
+  // Not while the slot is leased, or holds a staged image: the retry waits.
+  CHECK(fw_slot_lease(true));
+  fw_slot_poll();
+  CHECK(!fw_slot_check_pending() && s_restore_again);
+  CHECK(fw_slot_lease(false));
+  s_staged.image_id = 1;
+  fw_slot_poll();
+  CHECK(!fw_slot_check_pending() && s_restore_again);
+  s_staged.image_id = 0;
+
+  // Room at the next poll: checked, and staged from its record.
+  fw_slot_poll();
+  CHECK(fw_slot_check_pending());
+  drain_timer();
+  CHECK(!fw_slot_check_pending() && s_staged.image_id == crc && s_staged.target == FW_IMAGE_MAIN);
+  CHECK(fw_slot_armed_version() == 2.5f && !s_restore_quiet);
+  fw_slot_poll();
+  CHECK(!fw_slot_check_pending());
+
+  // A download's begin forgets the record, and the retry with it.
+  boot(true);
+  s_staged_len = keep;
+  fw_slot_restore_staged();
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  fill_queue();
+  s_timer_refuse = true;
+  check_step(NULL);
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(s_restore_again && s_staged_len != 0);
+  // A begin while a quiet retry waits: the retry ends, and the download's own
+  // check logs as any does.
+  fill_queue();
+  s_timer_refuse = true;
+  fw_slot_poll();
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(s_restore_quiet && s_restore_again && !fw_slot_check_pending());
+  CHECK(fw_slot_begin(FW_IMAGE_MAIN, size));
+  CHECK(!s_restore_again && !s_restore_quiet && s_staged_len == 0);
+  logged = s_log_records;
+  info = s_info_lines;
+  CHECK(fw_slot_check_start(FW_IMAGE_MAIN, 2.5f, size, crc, on_checked));
+  CHECK(s_info_lines == info + 1);   // "Checking the main image"
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  fill_queue();
+  s_timer_refuse = true;
+  check_step(NULL);
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(!fw_slot_check_pending() && s_log_records == logged + 2);   // the ERROR and the not-run warning
 }
 
 static void downloads_never_write_the_area(void)
@@ -1905,8 +2135,8 @@ static void a_bundle_in_transit_without_room_is_refused_at_its_first_block(void)
   // block, before the rest is sent.
   uint32_t len = (below - 1) * PAGE;
   memset(big + s_fpz_len, 0, len - s_fpz_len);
-  CHECK(fw_slot_begin(FW_IMAGE_APP_Z, len));
-  CHECK(!fw_slot_write_at(0, big, 1024));
+  CHECK(fw_slot_begin(FW_IMAGE_APP_Z, len) && !fw_slot_refused_image());
+  CHECK(!fw_slot_write_at(0, big, 1024) && fw_slot_refused_image());
   slot_area_t a = area();
   CHECK(area_eq(&a, before.image, before.copy, before.copy_top) && image_is(0xB2));
 }
@@ -1923,7 +2153,14 @@ static void a_bundle_in_transit_too_big_beside_the_copy_takes_it(void)
   CHECK(fw_slot_begin(FW_IMAGE_APP_Z, (below + 1) * PAGE));
   slot_area_t a = area();
   CHECK(a.image == before.image && a.copy == 0 && image_is(0xB2));
-  CHECK(!fw_slot_begin(FW_IMAGE_APP_Z, (P - before.image + 1) * PAGE));
+  CHECK(!fw_slot_begin(FW_IMAGE_APP_Z, (P - before.image + 1) * PAGE) && fw_slot_refused_image());
+  // So is one too big for the slot; a writer admitted after it is not.
+  CHECK(!fw_slot_begin(FW_IMAGE_APP, fw_slot_size() + PAGE) && fw_slot_refused_image());
+  CHECK(fw_slot_begin(FW_IMAGE_APP_Z, (below + 1) * PAGE) && !fw_slot_refused_image());
+  // Another writer's refused begin is not taken for a refusal of the write
+  // that follows.
+  CHECK(!fw_slot_begin(FW_IMAGE_APP, fw_slot_size() + PAGE) && fw_slot_refused_image());
+  CHECK(!fw_slot_write_at(1, s_fpz, 4) && !fw_slot_refused_image());
 }
 
 // ---------------------------------------- a bundle as a delta (bundle_z.c)
@@ -2013,9 +2250,12 @@ static void runs_base_of(const uint8_t *delta, uint32_t len)
 // One that cannot make the bundle leaves nothing staged, says why, and leaves
 // the application as it was: an image of another bundle, none at all, a base
 // one byte off, a patch corrupted under a good CRC-32, or one that runs past
-// its base (hand-made, below). One whose base is not the bundle app.hash
-// names (another bundle's hash, none, or a header naming another base, its
-// file's CRC-32 good) is refused before its expansion erases a page. The node then fetches the bundle in transit, or whole.
+// its base (hand-made, below). One refused for its base (an image of another
+// bundle or none, a header naming another base's length, or a base that is not
+// the bundle app.hash names: another bundle's hash, none, or a header naming
+// another base, its file's CRC-32 good) is refused before its expansion erases
+// a page: nothing is written but the transit file's own pages. The node then
+// fetches the bundle in transit, or whole.
 static void a_delta_that_does_not_make_the_bundle(void)
 {
   static uint8_t bad[sizeof s_fpd];
@@ -2056,6 +2296,8 @@ static void a_delta_that_does_not_make_the_bundle(void)
       bad[cases[i].at] ^= cases[i].xor_with;
     }
     (void)snprintf(features_get_app()->hash, APP_HASH_CHARS, "%s", cases[i].hash ? cases[i].hash : base_hash);
+    slot_area_t a = area();
+    uint32_t below = P - slot_area_pages(&a);
     fw_slot_check_result_t r = transit_in(bad, s_fpd_len);
     memcpy(features_get_app()->hash, base_hash, sizeof base_hash);
     if (r != FW_SLOT_CHECK_VERIFY_FAILED || strstr(fw_slot_expand_why(), cases[i].why) == NULL) {
@@ -2065,6 +2307,14 @@ static void a_delta_that_does_not_make_the_bundle(void)
           fw_slot_expand_why()[0] != '\0');
     CHECK(fw_slot_app_staged_size() == 0 && !fw_slot_check_pending() && !s_z.active && s_z.segs == NULL);
     CHECK(cases[i].image == 1 ? image_is(0xA1) : cases[i].image == 2 || image_holds(image, s_romfs_len));
+    if (strstr(cases[i].why, "delta's base") != NULL) {
+      for (uint32_t pg = 0; pg < P; pg++) {
+        if (s_dl_touched[pg] && (pg < below - pages_of(s_fpd_len) || pg >= below)) {
+          printf("  delta case %zu: page %u written\n", i, (unsigned)pg);
+        }
+        CHECK(!s_dl_touched[pg] || (pg >= below - pages_of(s_fpd_len) && pg < below));
+      }
+    }
     CHECK(fw_slot_begin(FW_IMAGE_APP, PAGE));   // the slot takes writers again
   }
 }
@@ -2185,6 +2435,54 @@ static void a_record_before_transit_files_is_read(void)
   fw_slot_restore_staged();
   drain_timer();
   CHECK(fw_slot_app_staged_size() == 3 * PAGE);
+}
+
+// A boot with the record a staging of @p target and @p version left in NV:
+// the core's commit of it never installed. Returns the record's length.
+static size_t boot_with_record(fw_image_target_t target, float version)
+{
+  boot(false);
+  fw_slot_stage_record(target, version, 1, 65 * PAGE);
+  size_t len = s_staged_len;
+  boot(true);
+  s_staged_len = len;
+  return len;
+}
+
+// A core that took its trial back drops its cut-short commit's staged record
+// (fw_slot_drop_staged()), and nothing else: not a record of another version
+// or another image, nor one a writer staged since the boot. A delete that
+// fails leaves the record and returns false, to be asked again.
+static void a_take_back_drops_only_its_own_commit(void)
+{
+  boot_with_record(FW_IMAGE_MAIN, 2.5f);
+  CHECK(fw_slot_drop_staged(2.5f) && s_staged_len == 0);   // the commit's own: deleted
+
+  size_t len = boot_with_record(FW_IMAGE_MAIN, 2.6f);
+  CHECK(fw_slot_drop_staged(2.5f) && s_staged_len == len);   // another version: kept
+
+  len = boot_with_record(FW_IMAGE_COPROC, 2.5f);
+  CHECK(fw_slot_drop_staged(2.5f) && s_staged_len == len);   // another image of that number: kept
+
+  boot_with_record(FW_IMAGE_CORE_D, 2.5f);
+  CHECK(fw_slot_drop_staged(2.5f) && s_staged_len == 0);   // the commit's core as a delta: deleted
+
+  boot_with_record(FW_IMAGE_MAIN, 2.5f);
+  s_staged_len = STAGED_NV_V1_LEN - 1;   // a length no core writes
+  CHECK(fw_slot_drop_staged(2.5f) && s_staged_len == STAGED_NV_V1_LEN - 1);   // not the commit's: kept, given up
+
+  boot_with_record(FW_IMAGE_MAIN, 2.5f);
+  fw_slot_stage_record(FW_IMAGE_MAIN, 2.5f, 2, 65 * PAGE);   // a writer staged it again this boot
+  CHECK(fw_slot_drop_staged(2.5f) && s_staged_len != 0);    // kept
+
+  boot(false);
+  CHECK(fw_slot_drop_staged(2.5f) && s_staged_len == 0);   // nothing staged: nothing to drop
+
+  len = boot_with_record(FW_IMAGE_MAIN, 2.5f);
+  s_staged_delete_fails = true;
+  CHECK(!fw_slot_drop_staged(2.5f) && s_staged_len == len);   // not deleted: asked again
+  s_staged_delete_fails = false;
+  CHECK(fw_slot_drop_staged(2.5f) && s_staged_len == 0);
 }
 
 // ----------------------------------------- a core as a delta (core_z.c)
@@ -2792,6 +3090,60 @@ static void a_core_delta_commit_that_fails(void)
   CHECK(!s_dl_touched[P - 1]);   // nothing written in the application's place
 }
 
+// A core delta's commit whose trial record does not write, once the rebuilt
+// GBL has taken the application's place: no reboot, the node reports why, and
+// the place is given back, so an application can be installed again.
+static void a_core_delta_commit_whose_trial_does_not_save(void)
+{
+  node_properties_t *w = cd_node(60);
+  CHECK(cd_armed());
+  w->fwMainCmt = CD_GOAL;
+  CHECK(fw_slot_commit_if_armed(CD_GOAL));
+  s_vm.restart_pending = false;
+  s_trial_unsaved = true;
+  run_check(CHECK_IDLE, 0);
+  s_trial_unsaved = false;
+  CHECK(s_bootload_sets == 1 && reboots_posted() == 0);
+  int made = s_reboots;
+  drain_timer();
+  CHECK(s_reboots == made && !fw_slot_committing());
+  CHECK(w->fwMainSta == FW_OTA_ERROR && w->fwMainErr == FW_OTA_ERR_WRITE);
+  CHECK(area().image == 0 && s_lost == 1);   // the application was given up for the GBL
+  CHECK(app_area_place(PAGE, false) != APP_AREA_BUSY);
+}
+
+// A core delta's commit whose next slice neither the timer nor AppMain's
+// queue takes, at its start and partway through its rebuild: the commit
+// fails as any failed rebuild does, rather than sit at COMMITTING.
+static void a_core_delta_commit_that_cannot_be_scheduled(void)
+{
+  node_properties_t *w = cd_node(60);
+  CHECK(cd_armed());
+  w->fwMainCmt = CD_GOAL;
+  fill_queue();
+  s_timer_refuse = true;
+  CHECK(!fw_slot_commit_if_armed(CD_GOAL));
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(s_cd_why != NULL && strstr(s_cd_why, "scheduled") != NULL);
+  cd_failed(w);
+
+  w = cd_node(60);
+  CHECK(cd_armed());
+  w->fwMainCmt = CD_GOAL;
+  CHECK(fw_slot_commit_if_armed(CD_GOAL));
+  run_check(CHECK_CD_WRITE, 2);
+  CHECK(s_check.phase == CHECK_CD_WRITE && fw_slot_committing() && check_timer_pending());
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  fill_queue();
+  s_timer_refuse = true;
+  check_step(NULL);
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(!check_timer_pending());
+  cd_failed(w);
+}
+
 // The preflight refuses while the application's area is busy (a trial) and
 // while the USB session holds the slot: nothing changes, it stays armed, and
 // a later commit goes ahead.
@@ -2942,6 +3294,33 @@ static void a_staged_core_delta_restores(void)
   CHECK(s_staged_len == 0 && fw_slot_armed_version() == 0.0f);
 }
 
+// A staged delta's boot check whose next slice cannot be scheduled after its
+// base passed: it ends not run, and the goal stays refused, as for any failure
+// of a delta. The record waits for the poll, whose restore then drops it, so
+// the goal fetches the GBL.
+static void a_staged_core_delta_whose_check_stalls_stays_refused(void)
+{
+  cd_node(60);
+  CHECK(cd_armed());
+  power_on();
+  fw_slot_restore_staged();
+  run_check(CHECK_CD_DRY, 1);
+  CHECK(s_check.phase == CHECK_CD_DRY && fw_slot_delta_refused(CD_GOAL) && check_timer_pending());
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  fill_queue();
+  s_timer_refuse = true;
+  check_step(NULL);
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(!fw_slot_check_pending() && fw_slot_armed_version() == 0.0f && s_staged.image_id == 0);
+  CHECK(s_staged_len == 24 && s_restore_again && fw_slot_delta_refused(CD_GOAL));
+  int info = s_info_lines;
+  fw_slot_poll();
+  CHECK(s_staged_len == 0 && !s_restore_again && !fw_slot_check_pending());
+  CHECK(s_info_lines == info + 1);   // the record's clearing, logged
+  CHECK(fw_slot_armed_version() == 0.0f && !fw_slot_delta_wanted(CD_GOAL));
+}
+
 // A delta of 9 pages beneath an application of 6 (core-big.gbds): the
 // commit's copy begins at the slot's top page, inside the application's
 // lead, so the take releases it at the top before anything is copied.
@@ -3071,8 +3450,11 @@ int main(int argc, char *argv[])
   a_trial_keeps_the_copy();
   armed_refuses_every_writer();
   a_refused_commit_post_keeps_the_arm();
+  a_check_that_cannot_be_scheduled();
+  a_staged_record_whose_check_cannot_be_scheduled();
   a_refused_commit_keeps_the_armed_version();
   committing_refuses_every_writer();
+  a_commit_whose_trial_does_not_save_is_refused();
   the_commit_reboot_is_never_lost();
   downloads_never_write_the_area();
   the_usb_session_holds_the_slot();
@@ -3085,6 +3467,7 @@ int main(int argc, char *argv[])
   a_data_file_over_usb_is_read_as_fetched();
   a_usb_data_file_is_refused_only_by_others();
   a_record_before_transit_files_is_read();
+  a_take_back_drops_only_its_own_commit();
   if (argc >= 3) {
     s_fpk_len = read_file(argv[1], s_fpk, sizeof s_fpk);
     s_fpz_len = read_file(argv[2], s_fpz, sizeof s_fpz);
@@ -3147,10 +3530,13 @@ int main(int argc, char *argv[])
       a_core_delta_that_fails_its_dry_run();
       a_reset_anywhere_in_a_core_delta_commit();
       a_core_delta_commit_that_fails();
+      a_core_delta_commit_whose_trial_does_not_save();
+      a_core_delta_commit_that_cannot_be_scheduled();
       a_core_delta_commit_that_waits();
       a_core_delta_commit_with_no_heap_gives_up();
       a_core_delta_whose_goal_moves_mid_commit();
       a_staged_core_delta_restores();
+      a_staged_core_delta_whose_check_stalls_stays_refused();
       a_core_delta_needs_an_open_bootloader();
       the_core_delta_latch();
     }

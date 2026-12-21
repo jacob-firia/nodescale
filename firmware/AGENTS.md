@@ -60,16 +60,27 @@ fetched itself, and for one you installed or set, run `slc signature trust --sdk
 out what is stored in flash and copied to RAM at boot (`.data`, 5.7 KB on wp2_fg25_app), so the
 next line, `flash region (all loaded)`, is the one to read: the bytes left in the project's FLASH
 region. A project with a stated margin (`flash_margin_min` in `build.sh`: wp2_fg25_app, 2 KB)
-fails the build when less is left. The debug wp2_fg25_app image runs closest to full: MicroPython
-(the interpreter, extmod and its libraries), the SDK, the VM's port (`mp/*.c`), QCBOR, the
-portable OTA modules (`core/ota/`, stepped through on the host under their tests), the shared
-core's and the node's own C, the runtime's services (its lock included), network port selection,
-and the USB DFU receiver and the USB driver
-under it are built at `-Os` even in debug (`cmake/nodescale_core.cmake` and the project's
-`CMakeLists.txt` list them). Only the glue stays at `-Og`: each mesh's node code, the node's port
-glue, the runtime's app loop, core port and UART driver, and the
-project's target and mesh tables (`fw_targets.c`, `net_meshes.c`). When a change crosses the margin, find room (or move more to `-Os`) rather
-than lower it; `FLASH_MARGIN_MIN=0 ./build.sh ...` builds anyway, for a local experiment only.
+fails the build when less is left, and when the figure cannot be measured (no objdump, `.out`,
+`.map` or FLASH region, or nothing loaded into it). `FLASH_MARGIN_MIN` is decimal digits, or the
+build fails. With `--require-margin`, as CI's debug build runs it, a build that did not hold the
+project's own margin fails too: a project with no margin or a lower `FLASH_MARGIN_MIN` (0
+included) fails before it builds, and a build that never reached the check fails after. The
+figure is the same for every build of one commit: an image built from a tree with changes names
+itself `-dirty` (the build ID and MicroPython's `os.uname()`), a few bytes longer, and the fetch
+puts back `pkg.lock` when slt's install only reorders its `[dependency]` table
+(`tools/sdk_fetch.sh`), so a build that changes no pin leaves its tree as it was.
+The debug wp2_fg25_app image runs closest to full: MicroPython
+(the interpreter, extmod and its libraries; `py/vm.c` alone stays at `-O3`), the SDK, the VM's
+port (`mp/*.c`), QCBOR, the portable OTA modules (`core/ota/`, stepped through on the host under
+their tests), the shared core's and the node's own C (the header port's `node/port_core.c` among
+it, stepped through on the host under its test), the runtime's services (its lock included),
+network port selection, the USB DFU receiver and the USB driver under it, and both meshes'
+node code are built at `-Os` even in debug (`cmake/nodescale_core.cmake` and the project's
+`CMakeLists.txt` list them). So is its glue: the runtime's app loop, core port and UART driver,
+`app_init.c`, `main.c`, and the project's target, mesh and Wi-SUN region tables. The other
+images (the dev kits) keep that glue and each mesh's node code at `-Og`. When a change crosses
+the margin, find room (or move more to `-Os`) rather than lower it; `FLASH_MARGIN_MIN=0
+./build.sh ...` builds anyway, for a local experiment only.
 
 ## Secure builds
 
@@ -188,8 +199,9 @@ declares native code. `_boot.py` learns the profile from `_profile.py`, which
 The gateway runs console commands on a node through the node protocol's `cmd` request. A secure
 build answers that way only the lines `shared/mesh_commands.py` classes mesh-read (read-only
 status), and refuses everything else with one reply; USB is never filtered, and a dev build answers
-every line. The filter is `core/cli_policy.h`, called from `core/node_proto.c`'s `cmd`
-branch and nowhere else.
+every line. An application's `nodescale.cli.run()` is held to the same lines. The filter is
+`core/cli_policy.h`, called from `core/node_proto.c`'s `cmd` branch and from `node/cli.c`'s
+`cli_vm_post()`, and nowhere else.
 
 - A new command or subcommand gets a class in `shared/mesh_commands.py` in the same change, and
   `core/mesh_commands.h` is regenerated (`python3 shared/mesh_commands.py --generate
@@ -201,3 +213,10 @@ branch and nowhere else.
 - Class a line mesh-read only if it changes nothing on the node. Anything that runs code,
   erases, renames, rejoins, reboots or writes is usb-only.
 - Commands an application registers at run time are refused over the mesh on a secure build.
+- `core/tests/test_cli_vm.c` holds `nodescale.cli.run()` to the mesh's answer for every line of
+  the table, in both builds.
+- The SDK's fake `nodescale.cli.run()` on a `Node(secure=True)` refuses the same lines, from a
+  copy of the table's command names and mesh-read lines in
+  `python/sdk/src/nodescale_sdk/_abi.py`: a change to the table regenerates it too
+  (`python3 firmware/python/tools/gen_sdk_abi.py`), and `python/tests/test_sdk_abi.py` fails on
+  a stale copy.
