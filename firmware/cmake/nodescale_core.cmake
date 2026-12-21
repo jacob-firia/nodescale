@@ -125,6 +125,7 @@ macro(nodescale_core _nc_target)
         ${_node}/cli.c
         ${_node}/dm_core.c
         ${_node}/net_core.c
+        ${_node}/nv_text.c
         ${_node}/ble_core.c
         # Firmware updates: the image slot's owner, the goals, the coprocessor's
         # DFU and the multicast receiver
@@ -404,9 +405,10 @@ macro(nodescale_core_vm_ _nc_target)
         "FFCONF_H=\"${MICROPY_OOFATFS_DIR}/ffconf.h\""
     )
     # The interpreter's hot paths, as py/py.mk's CSUPEROPT does for Make ports
-    # (TheoryOfOps.md 8.4 rule 7).
-    set_property(SOURCE ${MICROPY_PY_DIR}/gc.c ${MICROPY_PY_DIR}/vm.c
-        APPEND PROPERTY COMPILE_OPTIONS "-O3")
+    # (TheoryOfOps.md 8.4 rule 7): vm.c at -O3 in every build, gc.c in a
+    # release build, and at -Os in a debug build, where the flash is the tighter.
+    set_property(SOURCE ${MICROPY_PY_DIR}/vm.c APPEND PROPERTY COMPILE_OPTIONS "-O3")
+    set_property(SOURCE ${MICROPY_PY_DIR}/gc.c APPEND PROPERTY COMPILE_OPTIONS "$<IF:$<CONFIG:debug>,-Os,-O3>")
     # The rest of the interpreter, its extension modules and its vendored
     # libraries at -Os in a debug build too: with MicroPython's own C at -Og
     # the debug image does not fit the core's region (6.1).

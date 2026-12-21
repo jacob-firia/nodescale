@@ -70,17 +70,17 @@ itself `-dirty` (the build ID and MicroPython's `os.uname()`), a few bytes longe
 puts back `pkg.lock` when slt's install only reorders its `[dependency]` table
 (`tools/sdk_fetch.sh`), so a build that changes no pin leaves its tree as it was.
 The debug wp2_fg25_app image runs closest to full: MicroPython
-(the interpreter, extmod and its libraries), the SDK, the VM's port (`mp/*.c`), QCBOR, the
-portable OTA modules (`core/ota/`, stepped through on the host under their tests), the shared
-core's and the node's own C (the header port's `node/port_core.c` among it, stepped through on the
-host under its test), the runtime's services (its lock included), network port selection,
-the USB DFU receiver and the USB driver under it, and both meshes' node code are built at
-`-Os` even in debug (`cmake/nodescale_core.cmake` and the project's `CMakeLists.txt` list them).
-So is its glue: the runtime's app loop, core port and UART driver, `app_init.c`, `main.c`, and
-the project's target, mesh and Wi-SUN region tables. The other images (the dev kits) keep that
-glue and each mesh's node code at `-Og`. When a change crosses the margin,
-find room (or move more to `-Os`) rather than lower it; `FLASH_MARGIN_MIN=0 ./build.sh ...` builds
-anyway, for a local experiment only.
+(the interpreter, extmod and its libraries; `py/vm.c` alone stays at `-O3`), the SDK, the VM's
+port (`mp/*.c`), QCBOR, the portable OTA modules (`core/ota/`, stepped through on the host under
+their tests), the shared core's and the node's own C (the header port's `node/port_core.c` among
+it, stepped through on the host under its test), the runtime's services (its lock included),
+network port selection, the USB DFU receiver and the USB driver under it, and both meshes'
+node code are built at `-Os` even in debug (`cmake/nodescale_core.cmake` and the project's
+`CMakeLists.txt` list them). So is its glue: the runtime's app loop, core port and UART driver,
+`app_init.c`, `main.c`, and the project's target, mesh and Wi-SUN region tables. The other
+images (the dev kits) keep that glue and each mesh's node code at `-Og`. When a change crosses
+the margin, find room (or move more to `-Os`) rather than lower it; `FLASH_MARGIN_MIN=0
+./build.sh ...` builds anyway, for a local experiment only.
 
 ## Secure builds
 

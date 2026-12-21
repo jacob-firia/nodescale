@@ -1350,18 +1350,18 @@ In [`FirmwareUpdate.md`](FirmwareUpdate.md) §4, its parts under the same names:
   holds it, which is for an NV move at most. Where a call needs the data model too (the adopt's
   purge and commit, an application's sets), it takes the data model's lock inside this one.
 - **`nodescale.nv`'s write budget** (`firmware/node/nv_budget.h`, `core/tests/test_nv_budget.c`):
-  every pack's `put()` and `delete()` spend from a bucket of the flash bytes the NV store writes for them
-  (the data in words and an 8-byte header; a `delete()` 8; nothing for an unchanged `put()` or
-  the `delete()` of a key with no record), staged writes included. It refills at 900 B an hour
-  up to 8 KB. An empty bucket raises `EIO`, as a full store does, with its own line
-  (`over the write budget`, one and then one a minute with the count, shared with the NV store's
-  refusals), and `app.nvBudgetRefused` counts the refusals since power-on. A refusal spends
-  nothing, and a write the NV store refuses is given back. The bucket is in `.noinit` RAM, as the log
-  ring, reckoned on the uptime clock: a reset keeps its level and count with no credit for the
-  time across it, so a crash loop or a restart cannot refill it, and power-on (no valid bucket)
-  starts it full. 50,000 page
-  erases at a store held full last 20.9 years. The core's own writers are not counted; the
-  gateway's `RW_NV` writes are the open item there.
+  `put()` and `delete()` spend from one bucket for the node, which every pack's application
+  shares, of the flash bytes the NV store writes for them (the data in words and an 8-byte header;
+  a `delete()` 8; nothing for an unchanged `put()` or the `delete()` of a key with no record),
+  staged writes included. It refills at 900 B an hour up to 8 KB. An empty bucket raises `EIO`,
+  as a full store does, with its own line (`over the write budget`, one and then one a minute
+  with the count, shared with the NV store's refusals), and `app.nvBudgetRefused` counts the
+  refusals since power-on. A refusal spends nothing, and a write the NV store refuses is given
+  back. The bucket is in `.noinit` RAM, as the log ring, reckoned on the uptime clock: a reset
+  keeps its level and count with no credit for the time across it, so a crash loop or a restart
+  cannot refill it, and power-on (no valid bucket) starts it full. 50,000 page erases at a store
+  held full last 20.9 years. The core's own writers are not counted; the gateway's `RW_NV`
+  writes are the open item there.
 
 ## 7. The coprocessor (`wp2_mg24_app`)
 
@@ -1832,12 +1832,14 @@ The peripheral and SDK names that follow are the reference node's:
    port filters the file out of the build. On the main SoC the question does not arise: the
    Wi-SUN FFN brings no power manager.
 7. **Build flags.** `py/gc.c` and `py/vm.c` at `-O3` (the rest `-Os`): the interpreter's hot
-   paths, as `py/py.mk`'s `CSUPEROPT` does for Make ports. `-fmacro-prefix-map` (not
-   `-ffile-prefix-map`, which breaks gdb's source lookup) keeps build paths out of `assert`
-   strings: MicroPython's, and the repository's for the SDK and the core, so an image's size
-   does not depend on where the repository is checked out. GCC takes the last map that matches, so MicroPython's
-   comes after the repository's. With a CMake build, `MICROPY_MODULE_FROZEN_STR` is not defined, so `freeze_as_str()`
-   produces nothing without an error; freeze `.mpy` only.
+   paths, as `py/py.mk`'s `CSUPEROPT` does for Make ports. A debug build keeps `vm.c` at `-O3`
+   and builds `gc.c` at `-Os`, for the flash: its collections run slower than a release
+   build's. `-fmacro-prefix-map` (not `-ffile-prefix-map`, which breaks gdb's source lookup)
+   keeps build paths out of `assert` strings: MicroPython's, and the repository's for the SDK
+   and the core, so an image's size does not depend on where the repository is checked out. GCC
+   takes the last map that matches, so MicroPython's comes after the repository's. With a CMake
+   build, `MICROPY_MODULE_FROZEN_STR` is not defined, so `freeze_as_str()` produces nothing
+   without an error; freeze `.mpy` only.
 8. **Read headroom from `__HeapBase`, not from `size`.** The SDK's linker script puts the general
    heap in a NOLOAD section that `arm-none-eabi-size` counts as `.bss`, so a build that looks
    500 bytes from full can have 77 KB spare. `./build.sh` prints the split.
