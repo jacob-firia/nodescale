@@ -458,6 +458,12 @@ static void begin_joiner(void)
     (void)otThreadSetEnabled(s_instance, false);
   }
   otJoinerStop(s_instance);
+  // The joiner's discovery keeps only answers from the PAN ID the MAC holds. A dataset
+  // left from an earlier network (or a discovery by name) sets one, and the commissioner's
+  // network would never be heard; broadcast hears every network.
+  if (err == OT_ERROR_NONE) {
+    err = otLinkSetPanId(s_instance, OT_PANID_BROADCAST);
+  }
   if (err == OT_ERROR_NONE && !otIp6IsEnabled(s_instance)) {
     err = otIp6SetEnabled(s_instance, true);
   }
@@ -729,8 +735,18 @@ static otError cli_pskd(void *ctx, uint8_t argc, char *argv[])
   return OT_ERROR_NONE;
 }
 
+// After `forget`, on a node that was on Thread: join as a joiner again. AppMain.
+static void rejoin_after_forget(void *arg)
+{
+  (void)arg;
+  if (s_join == JOIN_IDLE) {
+    begin_join();
+  }
+}
+
 // `forget`: leave the network and forget the one a commissioner admitted this
-// node to; the next start without a dataset joins as a joiner. AppMain, lock held.
+// node to. A node that was on Thread joins as a joiner again at once; one that
+// was not, at its next start without a dataset. AppMain, lock held.
 static otError cli_forget(void *ctx, uint8_t argc, char *argv[])
 {
   (void)ctx;
@@ -738,10 +754,14 @@ static otError cli_forget(void *ctx, uint8_t argc, char *argv[])
   if (argc != 0) {
     return OT_ERROR_INVALID_ARGS;
   }
+  bool was_on_thread = s_join != JOIN_IDLE;
   stop_thread();
   otError err = otInstanceErasePersistentInfo(s_instance);
   if (err == OT_ERROR_NONE) {
     set_admitted(false);
+    if (was_on_thread) {
+      (void)post_event_handler(rejoin_after_forget, NULL);
+    }
   }
   return err;
 }

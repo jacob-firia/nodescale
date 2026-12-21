@@ -82,8 +82,9 @@
  *              (core/thread_pskd.h), made from its random number generator the
  *              first time and kept, and `pskd new` makes a new one; `forget`
  *              leaves the network and forgets the one a commissioner admitted
- *              it to, so the next ot_start without a dataset joins as a joiner
- *              again. The code is a secret: the coprocessor never logs it.
+ *              it to, and joins as a joiner again (at once on Thread, else at
+ *              the next ot_start without a dataset). The code is a secret: the
+ *              coprocessor never logs it.
  *   state      [id, gateway]            -> [id, 0, link, role, rloc16, ext_addr,
  *                                           up_rloc16, up_ext_addr, path_cost,
  *                                           up_rssi, up_margin, br_rloc16,
