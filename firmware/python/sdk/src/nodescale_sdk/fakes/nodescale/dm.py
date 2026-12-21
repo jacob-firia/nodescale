@@ -13,7 +13,7 @@ class Batch:
         return self
 
     def __exit__(self, exc_type, exc, tb):
-        _node.batch_depth -= 1
+        _node.batch_depth = max(0, _node.batch_depth - 1)   # one with no enter ends nothing
 
 
 _BATCH = Batch()

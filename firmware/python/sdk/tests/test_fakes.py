@@ -205,7 +205,7 @@ def _cli_run_probe(app, **kwargs):
             try:
                 return "ok " + cli.run(line)
             except OSError as e:
-                return "OSError %d" % e.args[0]
+                return "OSError " + str(e)
             except ValueError as e:
                 return "ValueError " + str(e)
         cli.register("probe", lambda line: answer(line.split(" ", 1)[1]))
@@ -255,8 +255,12 @@ def test_cli_run_is_refused_inside_a_batch(app, secure):
                 said.append(cli.run(line))
             except RuntimeError as e:
                 said.append("RuntimeError " + str(e))
+            except TypeError:
+                said.append("TypeError")
         def tries(line):
+            dm.batch().__exit__(None, None, None)   # ends nothing
             with dm.batch():
+                run(5)        # its type is looked at first
                 run()
                 with dm.batch():
                     pass
@@ -275,14 +279,12 @@ def test_cli_run_is_refused_inside_a_batch(app, secure):
     node.core_commands["version"] = "core 1"
     node.start()
     refused = "RuntimeError not inside dm.batch()"
-    assert node.cli("tries") == "; ".join([refused] * 3 + ["core 1"] * 2)
+    assert node.cli("tries") == "; ".join(["TypeError"] + [refused] * 3 + ["core 1"] * 2)
 
 
 def test_cli_run_on_a_secure_node_runs_only_what_the_mesh_may(app):
-    import errno
-
     node = _cli_run_probe(app, secure=True)
-    eperm = "OSError %d" % errno.EPERM
+    eperm = "OSError [Errno 1] EPERM"
     python = "ValueError a Python command: call it directly"
     assert node.cli("probe version") == "ok core 1"
     assert node.cli("probe dfu status") == "ok idle"

@@ -135,6 +135,7 @@ FAULTS = [
     ("an init that saves first", "calls save() itself", [(INIT_STEPS, "  save();\n" + INIT_STEPS)]),
     ("an init that drops after the steps", "calls drop_staged() itself",
      [(INIT_STEPS, INIT_STEPS + "  (void)drop_staged(NULL);\n")]),
+    ("an init that ticks", "calls tick() itself", [(INIT_STEPS, INIT_STEPS + "  tick(NULL);\n")]),
     ("an init that writes NV", "calls nvm3_writeData() itself",
      [(INIT_STEPS, INIT_STEPS + "  nvm3_writeData(nvm3_defaultHandle, NV_KEY_FW_TRIAL, &rec, sizeof rec);\n")]),
     ("a tick that drops by itself", "the tick answers", [(TICK_STEPS, "      (void)drop_staged(NULL);\n")]),

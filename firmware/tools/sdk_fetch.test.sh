@@ -156,6 +156,15 @@ check "whole entries of several lines reordered leave pkg.lock as it was" \
 relocked '/3\.30\.2/ { sub(/3\.30\.2/, "1.12.1"); print; next } /1\.12\.1/ { sub(/1\.12\.1/, "3.30.2") } { print }'
 check "one that swaps two entries' values keeps it" \
   '! cmp -s "$tmp/lock.after" "$tmp/lock.fixture" && cmp -s "$fw/pkg.lock" "$tmp/lock.after"'
+# A bracket in a comment or a string opens and closes nothing.
+for odd in '  # closes ]' '  odd = "a \"]"' "  odd = 'a ]'"; do
+  cp "$tmp/lock.fixture" "$tmp/lock.plain"
+  odd=$odd awk '{ print } $0 == "[dependency]" { print ENVIRON["odd"] }' "$tmp/lock.plain" > "$tmp/lock.fixture"
+  relocked '/3\.30\.2/ { sub(/3\.30\.2/, "1.12.1"); print; next } /1\.12\.1/ { sub(/1\.12\.1/, "3.30.2") } { print }'
+  check "and so does one after a line such as:$odd" \
+    'grep -qxF -- "$odd" "$fw/pkg.lock" && ! cmp -s "$tmp/lock.after" "$tmp/lock.fixture" && cmp -s "$fw/pkg.lock" "$tmp/lock.after"'
+  mv "$tmp/lock.plain" "$tmp/lock.fixture"
+done
 mv "$tmp/lock.oneline" "$tmp/lock.fixture"
 # A restore that cannot move its file over pkg.lock leaves none behind.
 mv() { case "$*" in *.restore.*) return 1 ;; esac; command mv "$@"; }

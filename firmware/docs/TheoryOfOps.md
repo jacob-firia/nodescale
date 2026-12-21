@@ -1131,7 +1131,7 @@ The order is bootloader, core, LittleFS, slot, NV store (**layout 2**,
 777,352 bytes, about 105 KB under the region's end, its compressed image file 509 KB (131 KB under the slot);
 debug 876,636 bytes, 8 KB under. A debug image is the first to stop fitting, though it is
 already as small as it can be made without giving up what it is for: it compiles its sources at
-`-Os`, as a release does (MicroPython's `vm.c` at `-O3`), but keeps its symbols and `assert`s and does
+`-Os`, as a release does (MicroPython's `vm.c` at `-O3` in both, its `gc.c` in a release only), but keeps its symbols and `assert`s and does
 without LTO. To step through a file, drop it locally from the lists in
 `firmware/cmake/nodescale_core.cmake` or the project's `CMakeLists.txt`. The next reserve is `NDEBUG`
 for MicroPython in debug (about 25 KB, its `assert`s).

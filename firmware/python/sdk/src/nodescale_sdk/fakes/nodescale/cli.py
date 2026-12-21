@@ -11,8 +11,8 @@ given node lacks is refused here where the node calls it unknown; one the test g
 raises ``ValueError``, as an unknown command does. On a ``Node(secure=True)`` it refuses what a
 secure node refuses: a core command's line the mesh may not run (``OSError(EPERM)``), and a
 line too long or holding a NUL (``ValueError``). On a dev node a command runs on the line up to
-a NUL or its first 527 bytes. Inside ``dm.batch()`` it raises ``RuntimeError``. An error's text is
-the node's.
+a NUL or its first 527 bytes. Inside ``dm.batch()`` it raises ``RuntimeError``. Its errors
+carry the node's text; ``register()``'s say more than the node's do.
 
 ``register()`` refuses a name the test gave a reply for in ``Node.core_commands``, and no other core
 name. A node refuses every core command it has, and which it has differs by board: one with ``env``
@@ -75,6 +75,8 @@ def _mesh_allowed(line):
 
 
 def run(line, /):
+    if not isinstance(line, (str, bytes)):
+        raise TypeError("the line must be a str or bytes")
     if _node.batch_depth > 0:
         raise RuntimeError("not inside dm.batch()")
     raw = line if isinstance(line, bytes) else line.encode()
@@ -101,7 +103,7 @@ def run(line, /):
         raise ValueError("a Python command: call it directly")
     core = name.lower() in _COMMANDS or _named(_node.core_commands, name) is not None
     if _node.secure and core and not _mesh_allowed(line):
-        raise OSError(_errno.EPERM, "refused: USB only in a secure build")
+        raise OSError(_errno.EPERM, "EPERM")   # printed as the node prints it
     reply = _named(_node.core_commands, name)
     if reply is None:
         raise ValueError("unknown command")
