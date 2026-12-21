@@ -1,1 +1,0 @@
-A core image commit that arrives while the node's event queue is full leaves the image armed, and the node commits it once the queue has room. Before, the image was forgotten and its state stayed COMMITTING.
