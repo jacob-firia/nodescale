@@ -277,12 +277,13 @@ static void fetch_done(fw_fetch_result_t result)
     return;  // the slot has reported ERROR/VERIFY; the error holdoff applies
   }
   // Not on the gateway, or no size: trying again will not help. A transfer,
-  // a slot taken or refused, or one that reads back wrong gets its attempts.
+  // a slot busy or taken, an image it refused, or one that reads back wrong
+  // gets its attempts.
   bool terminal = result == FW_FETCH_NOT_FOUND || result == FW_FETCH_NO_SIZE;
   if (!terminal && g->attempts < FETCH_ATTEMPTS) {
     return;  // the state stays DOWNLOADING and the unchanged goal tries again
   }
-  fw_ota_err_t err = result == FW_FETCH_SLOT ? FW_OTA_ERR_SLOT_BUSY : FW_OTA_ERR_TFTP;
+  fw_ota_err_t err = result == FW_FETCH_SLOT || result == FW_FETCH_REFUSED ? FW_OTA_ERR_SLOT_BUSY : FW_OTA_ERR_TFTP;
   *p.pct = 0;
   *p.sta = FW_OTA_ERROR;
   *p.err = err;
@@ -381,6 +382,7 @@ static void tick(void *arg)
   fw_target_props_t self = fw_target_props(s_self, w);
   fw_target_props_t fed = fw_target_props(s_fed, w);
 
+  fw_slot_poll();
   mfota_rx_tick();
   if (coproc_dfu_active()) {
     return;

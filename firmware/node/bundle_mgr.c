@@ -153,7 +153,8 @@ static lost_msg_t s_lost;       // AppMain's
 // CLI's are not, and never latch a failure. A goal that failed is latched:
 // one whose bundle failed (it is bad, or this core cannot run it) in NV until
 // app.set changes, since installing it again would fail again, after every
-// reboot; one that could not be fetched in RAM, for GOAL_HOLDOFF_MS. Before
+// reboot, or for a secure node's NO_SITE_KEY, until the site key is stored;
+// one that could not be fetched in RAM, for GOAL_HOLDOFF_MS. Before
 // the VM restarts to install a goal, the latch is written as TRIAL_RESET, so
 // a reset during the install or the trial is a failure the next boot knows;
 // in this boot it is armed, not a failure, until the install ends. A reset is
@@ -453,9 +454,9 @@ static fw_fetch_result_t s_fetch_result;   // fetch_done()'s, while the lock was
 // then signed and whole, .sfpk, which a gateway with a site key writes; then
 // whole, .fpk (bundle.h). A gateway that signs makes its delta and transit
 // file from the signed form, so either rebuilds the .sfpk byte for byte. A
-// form that did not serve is followed by the next (not found, refused by the
-// slot, a CRC-32 that failed, a delta whose base is not the application's
-// image, a stream that did not expand; the signed form only when not found),
+// form that did not serve is followed by the next (not found, the image
+// refused by the slot, a delta whose base is not the application's image, a
+// stream that did not expand; the signed form only when not found),
 // at once, in the same attempt, and from then on until the goal changes. A
 // secure build installs only a signed bundle, so it never fetches the .fpk:
 // with no signed form on the gateway the attempt ends, and the next, after
@@ -467,7 +468,9 @@ static fw_fetch_result_t s_fetch_result;   // fetch_done()'s, while the lock was
 // the signed form failing its own check ends the attempt. So is one a goal
 // finds staged (multicast's, or a download a reset cut short in its check);
 // one that fails before any gateway is heard (a goal's first tick after a
-// boot) ends the attempt as NET, retried, never latched in NV.
+// boot) ends the attempt as NET, retried, never latched in NV. On a secure
+// node holding no site key, any of these ends it at once as NO_SITE_KEY,
+// gateway or none, latched until a key is stored, as start_fetch() does.
 // A transfer that failed is tried again as it was. The bundle that runs is
 // the same in every form, and every form is checked the same way once staged
 // (verify()).
@@ -559,10 +562,15 @@ static void fall_back(fetch_form_t form, bool checked, const char *what, const c
 // A form that did not serve: fetch the next at once, in the same attempt. The
 // signed form is followed only when the gateway has none (it holds no site
 // key): one it has and that did not serve would not serve unsigned either.
-// A secure build follows it with nothing (FETCH_LAST).
+// A secure build follows it with nothing (FETCH_LAST). A failure that says
+// nothing about the form (no answer, the slot busy or taken by another
+// writer, a write that failed, a read-back that does not match what arrived)
+// ends the attempt instead, so the next one asks for the same form again; the
+// slot refusing the form itself (FW_FETCH_REFUSED: too big, no room, a first
+// block it does not take) falls back like a form that is not there.
 static bool fetch_next_instead(fw_fetch_result_t result)
 {
-  if (s_fetch_form == FETCH_LAST || result == FW_FETCH_NET ||
+  if (s_fetch_form == FETCH_LAST || result == FW_FETCH_NET || result == FW_FETCH_SLOT || result == FW_FETCH_CRC ||
       (s_fetch_form == FETCH_SIGNED && result != FW_FETCH_NOT_FOUND)) {
     return false;
   }
@@ -582,13 +590,26 @@ static bool refetch_signed(const char *why)
     return false;
   }
   s_rebuilt = false;
-  if (!net_core_gateway(&s_fetch_gateway)) {
-    fail(APP_ERR_NET, "no gateway heard to fetch it signed");
-    return true;
-  }
+  // The bundle asked for, which is what a failure from here names.
   memset(&s_info, 0, sizeof s_info);
   strncpy(s_info.app, s_fetch_app, sizeof s_info.app - 1);
   strncpy(s_info.version, s_fetch_version, sizeof s_info.version - 1);
+#if defined(NODESCALE_SECURE_BUILD)
+  // A node holding no site key refuses the signed form too, so it fails as
+  // NO_SITE_KEY without the download, as start_fetch() does, gateway or none.
+  if (site_key_get() == NULL) {
+    char reason[96];   // the verdict, then why the slot's bundle failed
+    (void)snprintf(reason, sizeof reason, "%s (%s)", bundle_sig_verdict_name(BUNDLE_SIG_NO_KEY), why);
+    fail(APP_ERR_NO_SITE_KEY, reason);
+    return true;
+  }
+#endif
+  if (!net_core_gateway(&s_fetch_gateway)) {
+    char reason[96];   // why it is not fetched signed, then why the slot's bundle failed
+    (void)snprintf(reason, sizeof reason, "no gateway heard to fetch it signed (%s)", why);
+    fail(APP_ERR_NET, reason);
+    return true;
+  }
   set_state(ST_FETCHING);
   fall_back(FETCH_SIGNED, true, "failed its check:", why);
   return true;
@@ -623,7 +644,7 @@ static void fetch_done_locked(fw_fetch_result_t result)
 #endif
   if (result != FW_FETCH_OK) {
     app_err_t err = result == FW_FETCH_NOT_FOUND ? APP_ERR_NOT_FOUND
-                    : result == FW_FETCH_SLOT    ? APP_ERR_SLOT
+                    : result == FW_FETCH_SLOT || result == FW_FETCH_REFUSED ? APP_ERR_SLOT
                     : result == FW_FETCH_VERIFY  ? APP_ERR_BAD_BUNDLE
                                                  : APP_ERR_NET;
     fail(err, fw_fetch_result_name(result));
@@ -1422,7 +1443,11 @@ static void report_enrolled(app_properties_t *a)
   }
 }
 
-static bool start_fetch(const char *app, const char *version, const net_addr_t *gateway)
+// Fetch the bundle, for the goal or not. False when no download could start
+// (one runs, or the name is too long). A secure node holding no site key
+// refuses every form alike, so it fails the attempt as NO_SITE_KEY without
+// a download, and returns true with the state left idle.
+static bool start_fetch(const char *app, const char *version, const net_addr_t *gateway, bool for_goal)
 {
   memset(&s_info, 0, sizeof s_info);
   strncpy(s_info.app, app, sizeof s_info.app - 1);
@@ -1431,9 +1456,17 @@ static bool start_fetch(const char *app, const char *version, const net_addr_t *
   (void)snprintf(s_fetch_version, sizeof s_fetch_version, "%s", version);
   s_last[0] = '\0';
   s_fetch_gateway = *gateway;
+#if defined(NODESCALE_SECURE_BUILD)
+  if (site_key_get() == NULL) {
+    s_for_goal = for_goal;
+    fail(APP_ERR_NO_SITE_KEY, bundle_sig_verdict_name(BUNDLE_SIG_NO_KEY));
+    return true;
+  }
+#endif
   if (!fetch_form(first_form())) {
     return false;
   }
+  s_for_goal = for_goal;
   set_state(ST_FETCHING);
   return true;
 }
@@ -1497,6 +1530,12 @@ static void goal_tick(void)
   if (s_failed.goal[0] != '\0' && (strcmp(s_failed.goal, a->set) != 0 || strcmp(a->set, a->cur) == 0)) {
     forget_failed();   // another goal, none, or this one met after all: the latch is spent
   }
+#if defined(NODESCALE_SECURE_BUILD)
+  if (s_failed.goal[0] != '\0' && s_failed.err == APP_ERR_NO_SITE_KEY && site_key_get() != NULL) {
+    forget_failed();   // the site key it lacked is stored now: the goal is tried afresh
+    s_goal[0] = '\0';
+  }
+#endif
   if (s_failed.goal[0] != '\0' && (!s_failed_nv || reset_retry(a)) &&
       get_system_time_ms() - s_failed_ms >= GOAL_HOLDOFF_MS) {
     s_reset_tries = s_failed.tries;
@@ -1554,8 +1593,7 @@ static void goal_tick(void)
   if (!net_core_gateway(&gateway)) {
     return;
   }
-  if (start_fetch(s_want_app, s_want_version, &gateway)) {
-    s_for_goal = true;
+  if (start_fetch(s_want_app, s_want_version, &gateway, true)) {
     s_goal_attempts++;
   }
 }
@@ -1805,9 +1843,12 @@ static void cli_install_locked(int argc, char *argv[])
     printf("\r\nno gateway heard yet");
     return;
   }
-  s_for_goal = false;
-  if (!start_fetch(argv[1], argv[2], &gateway)) {
+  if (!start_fetch(argv[1], argv[2], &gateway, false)) {
     printf("\r\nbusy, or the name is too long");
+    return;
+  }
+  if (s_state != ST_FETCHING) {
+    printf("\r\n%s", s_last);
     return;
   }
   printf("\r\ndownloading %s %s", argv[1], argv[2]);
