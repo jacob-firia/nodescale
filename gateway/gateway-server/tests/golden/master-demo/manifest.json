@@ -5,7 +5,7 @@
     "db_end_state": "1e00f6d8b13fb759808bc775e98a04d510ec4924d13714d8ded934f2b70c4bff"
   },
   "captured_at": "2026-11-24T02:17:45.202692+00:00",
-  "features_desc_sha256": "8a758895846be6e3e69936be8f5cdaff8c1ea0d5116e56988b335595c08ab39d",
+  "features_desc_sha256": "7eb160a3da347ea057459277c0ea2acc188c3a16cb4969291a183d2ff12a1b64",
   "lineage": [
     {
       "entry": "baseline of the reference application's golden master",
@@ -42,10 +42,10 @@
   ],
   "openapi_snapshot_sha256": "50e5e24e6d7114b194c0a7b2207cc655c454c95c59edd4835f14769ed48beb76",
   "platform": {
-    "cc": "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
-    "cmake": "cmake version 4.2.3",
-    "os": "Linux-7.0.0-44-generic-x86_64-with-glibc2.43",
-    "python": "3.11.16"
+    "cc": "cc (Debian 14.2.0-19) 14.2.0",
+    "cmake": null,
+    "os": "Linux-7.0.0-48-generic-x86_64-with-glibc2.41",
+    "python": "3.11.11"
   },
   "product": "demo",
   "repro_gate_runs": 2,
