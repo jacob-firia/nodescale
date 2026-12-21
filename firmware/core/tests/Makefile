@@ -67,7 +67,7 @@
 # test_nv_text: a stored network name (node/nv_text.h) read back, against
 # an NVM3 that, like the SDK's, reads an object only at its stored length.
 # test_nv_budget: nodescale.nv's write budget (node/nv_budget.h): 8 KB at
-# power-on, 1 KB an hour, kept across a reset.
+# power-on, 900 B an hour, kept across a reset.
 # test_heap_guard: the heap guard's floors (node/heap_guard.h), the
 # free heap and the largest block a collection must leave.
 # test_ble_ad: the AD structure reader of the coprocessor's BLE scan (ble_ad.h):
