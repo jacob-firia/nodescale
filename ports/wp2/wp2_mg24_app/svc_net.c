@@ -366,7 +366,7 @@ static bool pskd_make(char out[THREAD_PSKD_MAX + 1])
     return false;
   }
   thread_pskd_make(random, out);
-  memset(random, 0, sizeof random);
+  mbedtls_platform_zeroize(random, sizeof random);
   Ecode_t ec = nvm3_writeData(nvm3_defaultHandle, NV_PSKD, out, strlen(out) + 1);
   if (ec != ECODE_NVM3_OK) {
     memset(out, 0, THREAD_PSKD_MAX + 1);
@@ -478,7 +478,7 @@ static void begin_joiner(void)
                         (void *)(uintptr_t)s_discover_seq);
   }
   unlock();
-  memset(pskd, 0, sizeof pskd);
+  mbedtls_platform_zeroize(pskd, sizeof pskd);
   if (err != OT_ERROR_NONE) {
     app_log_level(APP_LOG_LEVEL_WARNING, "Thread: joiner did not start (%d), retrying\n", (int)err);
     post_event_handler_delayed(joiner_retry, (void *)(uintptr_t)s_discover_seq, COPROC_LINK_JOINER_RETRY_MS);
@@ -647,7 +647,8 @@ static bool admitted_network_stored(void)
   bool held = otDatasetGetActive(s_instance, &ds) == OT_ERROR_NONE && ds.mComponents.mIsNetworkKeyPresent &&
               ds.mComponents.mIsPanIdPresent && ds.mComponents.mIsChannelPresent;
   // The network key: no copy left on the stack. A memset of a local read no more is
-  // a dead store the compiler may drop; this one it keeps.
+  // a dead store the compiler may drop; mbedtls_platform_zeroize it keeps, so every
+  // secret in this file is cleared with it.
   mbedtls_platform_zeroize(&ds, sizeof ds);
   return held;
 }
@@ -670,7 +671,7 @@ static int start_thread(void)
       err = enable_thread();
     }
     unlock();
-    memset(&tlvs, 0, sizeof tlvs);   // the network key: no copy left on the stack
+    mbedtls_platform_zeroize(&tlvs, sizeof tlvs);  // the network key: no copy left on the stack
     if (err != OT_ERROR_NONE) {
       app_log_level(APP_LOG_LEVEL_ERROR, "Thread: dataset refused (%d)\n", (int)err);
       return COPROC_LINK_E_STACK;
@@ -747,7 +748,7 @@ static otError cli_pskd(void *ctx, uint8_t argc, char *argv[])
     return OT_ERROR_FAILED;
   }
   otCliOutputFormat("%s\r\n", pskd);
-  memset(pskd, 0, sizeof pskd);
+  mbedtls_platform_zeroize(pskd, sizeof pskd);
   return OT_ERROR_NONE;
 }
 
