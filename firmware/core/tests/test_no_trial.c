@@ -16,7 +16,10 @@
 int main(void)
 {
   fw_trial_port_init();
-  fw_trial_port_committing(1.0f);
+  if (!fw_trial_port_committing(1.0f)) {
+    printf("test_no_trial: the stand-in refuses a commit\n");
+    return 1;
+  }
   if (fw_trial_port_owns_goal(1.0f)) {
     printf("test_no_trial: the stand-in owns a goal\n");
     return 1;

@@ -90,7 +90,8 @@ typedef struct {
   uint32_t fetches;      /* fetches started this boot */
   bool committed;        /* this boot has committed a core: the trial waits for the reboot */
   bool drop_staged;      /* this boot took its own trial back, and the image of the commit cut short
-                            is still staged: the port drops it before the boot saves or arms it */
+                            is still staged: the port drops it before the boot saves or arms it, or,
+                            while that fails, when the tick asks again */
   float drop_version;    /* that commit's core: the port drops a staged record of it and no other */
 } fw_trial_t;
 
