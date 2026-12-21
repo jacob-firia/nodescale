@@ -80,11 +80,19 @@ static const uint8_t s_self_product_id[16] = FW_PRODUCT_ID_MAIN;
  * mirrored to its arm property; 0 for none. Set only by a check that passed. */
 static float s_armed_version;
 /* A commit was accepted: the bootloader installs from the slot at the reboot,
- * and finishes an install a power cut interrupts from it at the next boot. */
+ * and again at the next boot after a power cut mid-install when its boot check
+ * rejects the half-written application. */
 static bool s_committing;
 
 static bool s_check_pending;
 static bool s_leased;               /* a fed chip's update or a bundle install reads the slot */
+/* The staged record's boot check could not be scheduled: fw_slot_poll() runs
+ * the restore again, so the record is checked this boot once the loop has
+ * room. A forgotten record (a download's begin) ends it. */
+static bool s_restore_again;
+/* A retry of that restore, until its check ends other than not run or the
+ * record goes: its failure was logged once, so the retry logs nothing of it. */
+static bool s_restore_quiet;
 static uint32_t s_gen;              /* fw_slot_generation() */
 static fw_image_target_t s_target;  /* the last begin's */
 static uint32_t s_image_size;       /* the last begin's, exact */
@@ -106,6 +114,8 @@ typedef struct {
   uint32_t at;          /* a core delta: its offset in the slot; else 0 */
 } staged_nv_t;
 static staged_nv_t s_staged;
+/* A writer has staged an image this boot (fw_slot_stage_record()). */
+static bool s_staged_since_boot;
 
 /* A core before bundles in transit wrote the record without src_id. */
 #define STAGED_NV_V1_LEN offsetof(staged_nv_t, src_id)
@@ -209,7 +219,34 @@ void fw_slot_forget_staged(void)
     *p.sta = FW_OTA_IDLE;
   }
   memset(&s_staged, 0, sizeof s_staged);
+  s_restore_again = s_restore_quiet = false;
   (void)nvm3_deleteObject(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE);
+}
+
+bool fw_slot_drop_staged(float version)
+{
+  uint32_t type;
+  size_t len;
+  Ecode_t ec = nvm3_getObjectInfo(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE, &type, &len);
+  if (s_staged_since_boot || ec == ECODE_NVM3_ERR_KEY_NOT_FOUND) {
+    return true;  // another writer staged since the boot, or nothing is staged: none of the commit's left
+  }
+  staged_nv_t rec;
+  if (ec != ECODE_NVM3_OK) {
+    return false;  // not read: asked again
+  }
+  if (len != sizeof rec && len != STAGED_NV_V2_LEN && len != STAGED_NV_V1_LEN) {
+    return true;  // not a record this core writes, so not its commit's: kept
+  }
+  if (!read_record(&rec)) {
+    return false;
+  }
+  bool core = fw_target_is((fw_image_target_t)rec.target, FW_APPLY_SELF) || rec.target == FW_IMAGE_CORE_D;
+  if (!core || !fw_version_eq(rec.version, version)) {
+    return true;  // another image's record, not the commit's: kept
+  }
+  fw_slot_forget_staged();
+  return nvm3_getObjectInfo(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE, &type, &len) == ECODE_NVM3_ERR_KEY_NOT_FOUND;
 }
 
 // --------------------------------------------------------------- backend
@@ -633,7 +670,9 @@ static bool check_schedule(void)
   if (osTimerStart(s_check_timer, 1) == osOK || post_event_handler(check_step, NULL)) {
     return true;
   }
-  core_log(APP_LOG_LEVEL_ERROR, "ERROR: the slot check's next slice could not be scheduled\n");
+  if (!s_restore_quiet) {
+    core_log(APP_LOG_LEVEL_ERROR, "ERROR: the slot check's next slice could not be scheduled\n");
+  }
   return false;
 }
 
@@ -754,6 +793,9 @@ static void check_finish(fw_slot_check_result_t result, int32_t ret)
       report(s_check.target, 0, FW_OTA_ERROR, FW_OTA_ERR_VERIFY);
       break;
     case FW_SLOT_CHECK_NOT_RUN:
+      if (s_restore_quiet) {
+        break;
+      }
       core_log(APP_LOG_LEVEL_WARNING, "%s image v%.1f not checked: its next slice could not be scheduled\n", what,
                (double)s_check.version);
       break;
@@ -784,11 +826,19 @@ static void check_stalled(void)
     return;
   }
 #endif
+  // A core delta's check that stalls after its base passed keeps the refusal
+  // the base wrote, as for any failure of a delta (FirmwareUpdate.md): its goal
+  // fetches the GBL. One that stalls before writes none.
   check_finish(FW_SLOT_CHECK_NOT_RUN, 0);
 }
 
 void fw_slot_poll(void)
 {
+  if (s_restore_again && !s_check_pending && !s_leased && s_staged.image_id == 0) {
+    s_restore_again = false;
+    s_restore_quiet = true;
+    fw_slot_restore_staged();
+  }
   if (!s_check_unscheduled) {
     return;
   }
@@ -1612,7 +1662,9 @@ bool fw_slot_check_start(fw_image_target_t target, float version, uint32_t size,
   if (s_check_timer == NULL) {
     s_check_timer = osTimerNew(check_timer_cb, osTimerOnce, NULL, NULL);
     if (s_check_timer == NULL) {
-      core_log(APP_LOG_LEVEL_ERROR, "ERROR: the slot check's timer is unavailable\n");
+      if (!s_restore_quiet) {
+        core_log(APP_LOG_LEVEL_ERROR, "ERROR: the slot check's timer is unavailable\n");
+      }
       return false;
     }
   }
@@ -1638,7 +1690,9 @@ bool fw_slot_check_start(fw_image_target_t target, float version, uint32_t size,
     return false;
   }
   s_stats.checks++;
-  app_log_info("Checking the %s image v%.1f in the slot\n", target_name(target), (double)version);
+  if (!s_restore_quiet) {
+    app_log_info("Checking the %s image v%.1f in the slot\n", target_name(target), (double)version);
+  }
   return true;
 }
 
@@ -1661,6 +1715,7 @@ void fw_slot_stage_record(fw_image_target_t target, float version, uint32_t imag
   }
   // Without a transit file the record keeps its older 16 bytes, so an older
   // core installed from it still reads it (its commit's reset reason).
+  s_staged_since_boot = true;
   Ecode_t ec = nvm3_writeData(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE, &rec, len);
   if (ec != ECODE_NVM3_OK) {
     // Held for this boot; it just will not survive one.
@@ -1765,11 +1820,14 @@ static staged_nv_t s_restore;
 static void restore_done(fw_slot_check_result_t result)
 {
   if (result == FW_SLOT_CHECK_NOT_RUN) {
-    // Not checked, not wrong: the record stays for the next boot's check.
-    // This boot nothing is staged from it, and a download meanwhile
-    // replaces it.
+    // Not checked, not wrong: the record stays, and fw_slot_poll() checks it
+    // again. Until then nothing is staged from it, and the slot still counts
+    // as holding it (fw_slot_any_staged()). A core delta whose base had
+    // passed is refused by then, so that restore drops it.
+    s_restore_again = true;
     return;
   }
+  s_restore_quiet = false;
   if (result != FW_SLOT_CHECK_ARMED) {
     if (result == FW_SLOT_CHECK_CRC_MISMATCH) {
       core_log(APP_LOG_LEVEL_WARNING, "The staged record v%.1f does not match the slot; cleared\n",
@@ -1789,6 +1847,7 @@ void fw_slot_restore_staged(void)
   uint32_t type;
   size_t len;
   if (nvm3_getObjectInfo(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE, &type, &len) != ECODE_NVM3_OK) {
+    s_restore_quiet = false;
     return;
   }
   if (!read_record(&rec) ||
@@ -1806,9 +1865,11 @@ void fw_slot_restore_staged(void)
     return;
   }
 #if !defined(FW_SLOT_RAW_BASE)
-  // A core delta whose check or commit a reset cut short: refused, and its
-  // goal fetches the GBL rather than run the same rebuild again.
+  // A core delta whose check or commit a reset cut short, or whose check
+  // stalled after its base: refused, and its goal fetches the GBL rather than
+  // run the same rebuild again.
   if (rec.target == FW_IMAGE_CORE_D && fw_slot_delta_refused(rec.version)) {
+    app_log_info("The staged core delta v%.1f is refused; record cleared\n", (double)rec.version);
     fw_slot_forget_staged();
     return;
   }
@@ -1823,8 +1884,14 @@ void fw_slot_restore_staged(void)
   s_image_size = rec.size;
   s_write_base = rec.at;
   if (!fw_slot_check_start((fw_image_target_t)rec.target, rec.version, rec.size, rec.image_id, restore_done)) {
-    core_log(APP_LOG_LEVEL_WARNING, "The staged record v%.1f was not re-checked: the check did not start\n",
-                  (double)rec.version);
+    if (!s_restore_quiet) {
+      core_log(APP_LOG_LEVEL_WARNING, "The staged record v%.1f was not re-checked: the check did not start\n",
+               (double)rec.version);
+    }
+    // Refused for want of its timer or a slice's scheduling, not a slot in
+    // use: fw_slot_poll() tries again.
+    s_restore_again = !s_check_pending && !s_leased;
+    s_restore_quiet = s_restore_quiet && s_restore_again;
   }
 }
 
@@ -1967,8 +2034,10 @@ uint32_t fw_slot_low_pages(void)
 {
   // s_image_size is the size of what the slot holds (begin, or a boot restore,
   // sets it), from s_write_base: a bundle in transit lies above the slot's
-  // start, and while it expands the slot holds it and the bundle beneath.
-  bool holds = s_staged.image_id != 0 || s_check_pending || s_leased || s_armed_version > 0.0f || s_committing;
+  // start, and while it expands the slot holds it and the bundle beneath. A
+  // staged record waiting for its check again still holds its pages.
+  bool holds = s_staged.image_id != 0 || s_check_pending || s_leased || s_armed_version > 0.0f || s_committing ||
+               s_restore_again;
   uint32_t end = s_write_base + s_image_size;
   if (s_expand.transit_end > end) {
     end = s_expand.transit_end;

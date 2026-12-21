@@ -15,6 +15,8 @@
 # held to the node's bounds, and the coprocessor's sent each session and change.
 # test_fw_trial: the self-recovery policy (ota/fw_trial.h) in a simulated node,
 # with a reset injected after every step and every pair of steps.
+# test_no_trial: the trial port's stand-in on a kit that applies no core
+# defines every function node/fw_trial_port.h declares.
 # test_data_model: the data model engine against the reference node's generated
 # data model and the generator's schema blobs (tests/host/), with only
 # core_port's lock and log line and device_config stubbed. Needs python3.
@@ -67,7 +69,7 @@
 # test_nv_text: a stored network name (node/nv_text.h) read back, against
 # an NVM3 that, like the SDK's, reads an object only at its stored length.
 # test_nv_budget: nodescale.nv's write budget (node/nv_budget.h): 8 KB at
-# power-on, 1 KB an hour, kept across a reset.
+# power-on, 900 B an hour, kept across a reset.
 # test_heap_guard: the heap guard's floors (node/heap_guard.h), the
 # free heap and the largest block a collection must leave.
 # test_ble_ad: the AD structure reader of the coprocessor's BLE scan (ble_ad.h):
@@ -155,7 +157,8 @@
 # The mesh lockdown: mesh_commands.h is what shared/mesh_commands.py generates,
 # and every command the C sources register has a mesh class there and room in
 # the console's table (tools/check_mesh_classes.py, with a planted unclassed
-# command, one in a header, commented-out ones and a table one short).
+# command, one in a header, commented-out ones and a table one short); and
+# test_cli_vm, nodescale.cli.run() held to the same lines in a secure build.
 # The threat model: every test docs/Security.md names exists, and a
 # renamed one fails the check (tools/check_security_claims.py).
 # Optional sets: the C sources use an optional core set (tagctl, thrdnet) only
@@ -195,9 +198,10 @@ PY_CRYPTO     := $(if $(shell command -v uv),uv run --quiet --no-project --with 
 
 TESTS := $(BUILD)/test_log_ring $(BUILD)/test_node_contact $(BUILD)/test_data_model $(BUILD)/test_data_model_small_pool \
          $(BUILD)/test_dm_guard $(BUILD)/test_dm_guard_small_pool \
-         $(BUILD)/test_node_proto $(BUILD)/test_node_proto_secure $(BUILD)/test_tftp_get $(BUILD)/test_port_core \
+         $(BUILD)/test_node_proto $(BUILD)/test_node_proto_secure $(BUILD)/test_cli_vm $(BUILD)/test_cli_vm_secure \
+         $(BUILD)/test_tftp_get $(BUILD)/test_port_core \
          $(BUILD)/test_coproc_core $(BUILD)/test_coproc_dfu $(BUILD)/test_usb_dfu \
-         $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_identify $(BUILD)/test_tx_power $(BUILD)/test_fw_trial \
+         $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_identify $(BUILD)/test_tx_power $(BUILD)/test_fw_trial $(BUILD)/test_no_trial \
          $(BUILD)/test_gbl_verify $(BUILD)/test_mfota_asm $(BUILD)/test_utc_sync \
          $(BUILD)/test_qstr_pool \
          $(BUILD)/test_float_text $(BUILD)/test_float_text_novm $(BUILD)/test_slot_plan $(BUILD)/test_hold_plan $(BUILD)/test_trial_plan \
@@ -358,8 +362,22 @@ $(BUILD)/test_identify: test_identify.c ../identify.h | $(BUILD)
 $(BUILD)/test_tx_power: test_tx_power.c $(NODE)/tx_power.h $(GEN)/features.h | $(BUILD)
 	$(CC) -std=c11 -Wall -Wextra -Werror -pedantic -O1 -iquote $(NODE) -iquote $(GEN) -iquote .. -o $@ $<
 
-$(BUILD)/test_fw_trial: test_fw_trial.c ../ota/fw_trial.c ../ota/fw_trial.h ../ota/fw_slot.h | $(BUILD)
+# The port's boot does its steps in the order the simulation runs them (host/trial_port_order.py).
+$(BUILD)/test_fw_trial: test_fw_trial.c ../ota/fw_trial.c ../ota/fw_trial.h ../ota/fw_slot.h ../../node/fw_trial_port.c \
+                        host/trial_port_order.py | $(BUILD)
+	@python3 -I host/trial_port_order.py ../../node/fw_trial_port.c
 	$(CC) $(CFLAGS) $(SAN) -iquote .. -iquote ../ota -o $@ test_fw_trial.c ../ota/fw_trial.c -lm
+
+# The trial port's stand-in on a kit that applies no core defines all of fw_trial_port.h:
+# test_no_trial.c's code, its comments left out, calls each function the header names.
+$(BUILD)/test_no_trial: test_no_trial.c ../../../ports/dk_mg24/dk_mg24_app/no_trial.c ../../node/fw_trial_port.h | $(BUILD)
+	@names=$$(grep -o 'fw_trial_port_[A-Za-z0-9_]*' ../../node/fw_trial_port.h | sort -u); \
+	[ -n "$$names" ] || { echo "fw_trial_port.h names no fw_trial_port_ function"; exit 1; }; \
+	code=$$(python3 -c 'import re, sys; print(re.sub(r"//[^\n]*|/\*.*?\*/", "", open(sys.argv[1]).read(), flags=re.S))' test_no_trial.c); \
+	for f in $$names; do \
+	  printf '%s\n' "$$code" | grep -q "$$f(" || { echo "test_no_trial.c does not call $$f"; exit 1; }; \
+	done
+	$(CC) $(CFLAGS) $(SAN) -iquote ../../node -o $@ test_no_trial.c ../../../ports/dk_mg24/dk_mg24_app/no_trial.c
 
 # The reference node's data model, as wp2_fg25_app generates it.
 $(GEN)/features.c $(GEN)/features.h: $(wildcard $(SHARED)/*.py) | $(BUILD)
@@ -420,6 +438,19 @@ $(GEN)/mesh_vectors.h: $(SHARED)/mesh_commands.py | $(BUILD)
 $(BUILD)/test_node_proto_secure: test_node_proto.c $(NP_SRC) $(DM_DEPS) ../node_proto.h ../cli_policy.h ../mesh_commands.h $(GEN)/mesh_vectors.h
 	$(CC) $(DM_FLAGS) $(DM_INC) $(SAN) -DNODESCALE_SECURE_BUILD=1 -DNODESCALE_SECURE_PROFILE=1 -Wno-unused-function \
 	    -o $@ test_node_proto.c $(NP_SRC) $(DM_SRC) $(QCBOR_SRC) -lm
+
+# nodescale.cli.run()'s gate (firmware/node/cli.c's cli_vm_post()) against the
+# same vectors: a secure build runs from the VM only the mesh-read lines, a dev
+# build every C command (host/cli/ stubs the SDK's stream and heap headers).
+CV_INC := -iquote host/cli -iquote host -iquote host/btl -iquote $(NODE) -iquote $(NODE)/mp -iquote ../../runtime \
+          -iquote .. -iquote ../coproc_link -iquote ../cbor/inc -iquote $(GEN)
+CV_DEPS := test_cli_vm.c $(NODE)/cli.c $(NODE)/cli.h ../cli_policy.h ../mesh_commands.h $(GEN)/mesh_vectors.h \
+           $(wildcard host/cli/*.h) $(LOG_SRC) host/core_log_host.c
+$(BUILD)/test_cli_vm: $(CV_DEPS) | $(BUILD)
+	$(CC) $(CFLAGS) $(SAN) -DMAX_COMMANDS=64 $(CV_INC) -o $@ test_cli_vm.c $(NODE)/cli.c $(LOG_SRC) host/core_log_host.c
+$(BUILD)/test_cli_vm_secure: $(CV_DEPS) | $(BUILD)
+	$(CC) $(CFLAGS) $(SAN) -DMAX_COMMANDS=64 -DNODESCALE_SECURE_BUILD=1 -DNODESCALE_SECURE_PROFILE=1 $(CV_INC) \
+	    -o $@ test_cli_vm.c $(NODE)/cli.c $(LOG_SRC) host/core_log_host.c
 
 $(BUILD)/test_tftp_get: test_tftp_get.c ../ota/tftp_get.c ../ota/tftp_get.h ../net_port.h ../core_port.h ../log_ring.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote host -iquote .. -o $@ test_tftp_get.c ../ota/tftp_get.c $(LOG_SRC) host/core_log_host.c
