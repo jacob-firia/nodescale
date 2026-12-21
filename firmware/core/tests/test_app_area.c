@@ -1622,6 +1622,7 @@ static void a_staged_record_whose_check_cannot_be_scheduled(void)
   run_posts();
   CHECK(!fw_slot_check_pending() && s_staged.image_id == 0 && s_staged_len != 0);
   CHECK(fw_slot_any_staged() && !fw_slot_begin(FW_IMAGE_DATA, PAGE));
+  CHECK(fw_slot_low_pages() == 65);   // an application's place keeps off its pages
 
   // Still no room at the polls: refused again, the record kept, and the
   // failure, logged once, logged no more.
@@ -1635,12 +1636,35 @@ static void a_staged_record_whose_check_cannot_be_scheduled(void)
   CHECK(s_log_records == logged && s_restore_again);
   s_timer_refuse = false;
 
+  // A retry whose check starts and then stalls is as quiet.
+  for (int k = 0; k < 10; k++) {
+    fw_slot_poll();
+    CHECK(fw_slot_check_pending());
+    ((fake_timer_t *)s_check_timer)->pending = false;
+    fill_queue();
+    s_timer_refuse = true;
+    check_step(NULL);
+    s_timer_refuse = false;
+    run_posts();
+  }
+  CHECK(!fw_slot_check_pending() && s_staged_len != 0 && s_restore_again && s_log_records == logged);
+
+  // Not while the slot is leased, or holds a staged image: the retry waits.
+  CHECK(fw_slot_lease(true));
+  fw_slot_poll();
+  CHECK(!fw_slot_check_pending() && s_restore_again);
+  CHECK(fw_slot_lease(false));
+  s_staged.image_id = 1;
+  fw_slot_poll();
+  CHECK(!fw_slot_check_pending() && s_restore_again);
+  s_staged.image_id = 0;
+
   // Room at the next poll: checked, and staged from its record.
   fw_slot_poll();
   CHECK(fw_slot_check_pending());
   drain_timer();
   CHECK(!fw_slot_check_pending() && s_staged.image_id == crc && s_staged.target == FW_IMAGE_MAIN);
-  CHECK(fw_slot_armed_version() == 2.5f);
+  CHECK(fw_slot_armed_version() == 2.5f && !s_restore_quiet);
   fw_slot_poll();
   CHECK(!fw_slot_check_pending());
 
@@ -1657,6 +1681,9 @@ static void a_staged_record_whose_check_cannot_be_scheduled(void)
   CHECK(s_restore_again && s_staged_len != 0);
   CHECK(fw_slot_begin(FW_IMAGE_MAIN, size));
   CHECK(!s_restore_again && s_staged_len == 0);
+  uint32_t base = s_write_base, image = s_image_size;
+  fw_slot_poll();
+  CHECK(!fw_slot_check_pending() && s_write_base == base && s_image_size == image);
 }
 
 static void downloads_never_write_the_area(void)

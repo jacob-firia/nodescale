@@ -125,7 +125,10 @@ same chip, which would run and drive the wrong pins, is never installed.
 A checked image is **armed**: `fwMainArm` names it and `fwMainSta` is ARMED, and the node holds it
 without rebooting. The hold survives a reboot: a staged record in NV (`NV_KEY_FW_STAGED_IMAGE`)
 names the image, and 5 s after boot the slot is checked again and the image re-armed
-(`fw_slot_restore_staged()`).
+(`fw_slot_restore_staged()`). A check that cannot be scheduled (the event queue full and its timer
+refused) leaves the record holding the slot, and `fw_slot_poll()` checks it again each second until
+the check runs; a core delta whose check stalled after its base is refused, so that restore drops
+it and the goal fetches the GBL.
 
 **Nothing writes the slot while an image is armed or committing**, the next core image included:
 the bootloader installs from it, and finishes from it an install a power cut interrupted.
