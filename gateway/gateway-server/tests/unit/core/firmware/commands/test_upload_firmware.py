@@ -475,28 +475,27 @@ class TestUploadKeepsTheLoopFree:
         from src.core import signing
         from src.core.firmware.use_cases.commands import upload_firmware as command
         from src.testing.bundles import make_bundle
-        from tests._loop_latency import STALL_LIMIT_S, Slowed, watch_loop
+        from tests._off_loop import Held
 
-        fsync = Slowed(os.fsync)
+        fsync = Held(os.fsync)
         monkeypatch.setattr(command.os, "fsync", fsync)
-        check = Slowed(lambda _blob: None)
-        sign = Slowed(partial(signing.sign_digest, signing.generate_private_key()))
+        check = Held(lambda _blob: None)
+        sign = Held(partial(signing.sign_digest, signing.generate_private_key()))
         blob = make_bundle("envsensor", "0.3.0")
-        async with watch_loop() as watch:
-            result = await upload_firmware(
-                file=_FakeUploadFile(filename="envsensor-0.3.0.fpk", chunks=[blob, b""]),
-                overwrite=False,
-                content_length_header=None,
-                tftp_root_str=str(tmp_path),
-                max_size_mb=10,
-                min_disk_margin_mb=0,
-                max_stored_per_processor=10,
-                check_feature_sets=check,
-                sign_digest=sign,
-            )
+        result = await upload_firmware(
+            file=_FakeUploadFile(filename="envsensor-0.3.0.fpk", chunks=[blob, b""]),
+            overwrite=False,
+            content_length_header=None,
+            tftp_root_str=str(tmp_path),
+            max_size_mb=10,
+            min_disk_margin_mb=0,
+            max_stored_per_processor=10,
+            check_feature_sets=check,
+            sign_digest=sign,
+        )
         assert result.filename == "envsensor-0.3.0.fpk"
         assert (tmp_path / "envsensor-0.3.0.sfpk").is_file()
         assert fsync.on_loop == [False]
         assert check.on_loop == [False]
         assert sign.on_loop == [False]
-        assert watch.max_stall < STALL_LIMIT_S
+        assert fsync.loop_ran == check.loop_ran == sign.loop_ran == [True]

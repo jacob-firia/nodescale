@@ -21,6 +21,10 @@ int main(void)
     printf("test_no_trial: the stand-in owns a goal\n");
     return 1;
   }
+  if (fw_trial_port_keeps_armed(1.0f)) {
+    printf("test_no_trial: the stand-in keeps an armed image\n");
+    return 1;
+  }
   fw_trial_port_show();
   printf("\ntest_no_trial: ok\n");
   return 0;
