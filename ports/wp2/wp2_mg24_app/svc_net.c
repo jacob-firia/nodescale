@@ -649,8 +649,7 @@ static bool admitted_network_stored(void)
   bool held = otDatasetGetActive(s_instance, &ds) == OT_ERROR_NONE && ds.mComponents.mIsNetworkKeyPresent &&
               ds.mComponents.mIsPanIdPresent && ds.mComponents.mIsChannelPresent;
   // The network key: no copy left on the stack. A memset of a local read no more is
-  // a dead store the compiler may drop; secure_zero's stores it keeps, so every
-  // secret in this file is cleared with it.
+  // a dead store the compiler may drop; secure_zero's stores it keeps.
   secure_zero(&ds, sizeof ds);
   return held;
 }

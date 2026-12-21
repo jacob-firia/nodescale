@@ -447,10 +447,10 @@ CV_INC := -iquote host/cli -iquote host -iquote host/btl -iquote $(NODE) -iquote
 CV_DEPS := test_cli_vm.c $(NODE)/cli.c $(NODE)/cli.h ../cli_policy.h ../mesh_commands.h $(GEN)/mesh_vectors.h \
            $(wildcard host/cli/*.h) $(LOG_SRC) host/core_log_host.c
 $(BUILD)/test_cli_vm: $(CV_DEPS) | $(BUILD)
-	$(CC) $(CFLAGS) $(SAN) -DMAX_COMMANDS=64 $(CV_INC) -o $@ test_cli_vm.c $(NODE)/cli.c $(LOG_SRC) host/core_log_host.c
+	$(CC) $(CFLAGS) $(SAN) -DMAX_COMMANDS=64 $(CV_INC) -o $@ test_cli_vm.c $(LOG_SRC) host/core_log_host.c
 $(BUILD)/test_cli_vm_secure: $(CV_DEPS) | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -DMAX_COMMANDS=64 -DNODESCALE_SECURE_BUILD=1 -DNODESCALE_SECURE_PROFILE=1 $(CV_INC) \
-	    -o $@ test_cli_vm.c $(NODE)/cli.c $(LOG_SRC) host/core_log_host.c
+	    -o $@ test_cli_vm.c $(LOG_SRC) host/core_log_host.c
 
 $(BUILD)/test_tftp_get: test_tftp_get.c ../ota/tftp_get.c ../ota/tftp_get.h ../net_port.h ../core_port.h ../log_ring.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote host -iquote .. -o $@ test_tftp_get.c ../ota/tftp_get.c $(LOG_SRC) host/core_log_host.c
