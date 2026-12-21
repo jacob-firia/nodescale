@@ -11,10 +11,10 @@ does the real work:
 
 - ``on_loop`` says, per call, whether the call ran on a loop's thread, where it would block
   every other coroutine for as long as it takes;
-- ``loop_ran`` says, per call, whether the loop ran while the call was in flight. It is false
-  for a call on the loop, and for a call in a worker thread that the loop sat waiting for (a
-  future's ``result()`` on the loop, say): that loop cannot run the callback until the call
-  returns.
+- ``loop_ran`` says, per call, whether the loop ran while the call was in flight. It is checked
+  once, after the call starts and before *fn* runs, not over the whole call. It is false for a
+  call on the loop, and for a call in a worker thread that the loop sat waiting for (a future's
+  ``result()`` on the loop, say): that loop cannot run the callback until the call returns.
 
 No clock is read, so neither answer depends on how fast or how loaded the machine is.
 """

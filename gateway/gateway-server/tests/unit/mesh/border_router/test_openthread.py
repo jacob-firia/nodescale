@@ -245,9 +245,13 @@ async def test_closing_the_session_waits_for_a_command_in_flight_off_the_event_l
     closing: asyncio.Task[None] | None = None
     try:
         while sweeps(mesh) == 0:  # then the sweep's meshdiag holds the session until the gate opens
+            if sweep.done():
+                pytest.fail("the sweep ended before it sent its meshdiag")
             await asyncio.sleep(0.001)
         closing = asyncio.create_task(adapter.topology_client.close())
         while not close.on_loop:  # until the close has been called, to wait for the session
+            if closing.done():
+                pytest.fail("the topology client's close finished without closing the session")
             await asyncio.sleep(0.001)
         assert not closing.done(), "the close held the event loop until the command in flight finished"
     finally:

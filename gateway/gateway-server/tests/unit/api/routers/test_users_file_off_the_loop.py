@@ -4,31 +4,39 @@
 """The setup claim, the welcome code, a password change, the Users page and agent keys run off the event loop.
 
 Each waits for the users file's lock, and a code or a password also costs Argon2 work; both run
-in a worker thread, while every other request goes on being served. Each test holds every wait
-for the lock or every Argon2 call in its thread until the event loop has run (``Held``), and
-checks that each ran off the loop and saw the loop run meanwhile. The wrong-code limits still
-count on the loop: the setup claim and welcome route tests cover them.
+in a worker thread, while every other request goes on being served.
+
+- An Argon2 test holds each hash and check in its thread until the event loop has run
+  (``Held``), and checks that each ran off the loop and saw the loop run meanwhile.
+- A lock test has another writer hold the real lock and let it go only from the event loop, and
+  only once the request waits for it (``/proc/locks`` lists the wait). The request can finish
+  only if the loop kept running while it waited, whichever code took the lock.
+
+No clock is read. The wrong-code limits still count on the loop: the setup claim and welcome
+route tests cover them.
 """
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import sys
+import threading
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 
 from src.core.auth.first_owner import CodePurpose, display_code
-from src.infrastructure.auth import auth_rules
-from src.infrastructure.auth.auth_rules import pwd_context
+from src.infrastructure.auth.auth_rules import pwd_context, users_file_lock
 from src.infrastructure.auth.setup_code_store import SetupCodeStore, setup_code_path
 from src.infrastructure.config import reset_settings
 from tests._off_loop import Held
 from tests.unit.api.routers._people import KEY, PASSWORDS, people_app, write_people
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterator
-    from pathlib import Path
+    from collections.abc import AsyncIterator, Coroutine, Iterator
 
     from fastapi import FastAPI
 
@@ -61,11 +69,74 @@ async def _browser(gateway: FastAPI, username: str | None = None) -> AsyncIterat
         yield client
 
 
-def _hold_the_lock(monkeypatch: pytest.MonkeyPatch) -> Held[Any]:
-    """Each wait for the users file's lock first waits, in the thread that takes it, for the loop to run."""
-    lock = Held(auth_rules.users_file_lock)
-    monkeypatch.setattr(auth_rules, "users_file_lock", lock)
-    return lock
+#: How long the other writer holds the lock with no word from the loop. It bounds only a test
+#: that fails: a loop that keeps running lets the lock go as soon as the request waits for it,
+#: which takes far less than this however loaded the machine, while a loop that waits for the lock
+#: itself never does, and the writer then lets go anyway rather than leave the test stuck.
+HOLD_S = 10.0
+
+_PROC_LOCKS = Path("/proc/locks")
+needs_proc_locks = pytest.mark.skipif(
+    not sys.platform.startswith("linux") or not _PROC_LOCKS.exists(), reason="reads waits for a lock from /proc/locks"
+)
+
+
+def _waits_for(folder: Path) -> int:
+    """How many ``flock`` waits ``/proc/locks`` lists on *folder*: its ``->`` lines on the folder's inode.
+
+    Only the inode is matched: the device ``/proc/locks`` names is the filesystem's, which on some
+    (a btrfs subvolume) is not the one ``stat`` reports.
+    """
+    inode = f":{folder.stat().st_ino}"
+    return sum(
+        1
+        for line in _PROC_LOCKS.read_text().splitlines()
+        if "->" in (fields := line.split()) and "FLOCK" in fields and any(f.endswith(inode) for f in fields)
+    )
+
+
+class _OtherWriter:
+    """A thread that holds the users file's real lock until the event loop lets it go, or ``HOLD_S`` passes."""
+
+    def __init__(self, users_file: Path) -> None:
+        self._users_file = users_file
+        self._holding = threading.Event()
+        self._release = threading.Event()
+        #: Whether the loop let the lock go, rather than the writer giving up on it.
+        self.released_by_the_loop = False
+        self._thread = threading.Thread(target=self._hold)
+
+    def _hold(self) -> None:
+        with users_file_lock(self._users_file):
+            self._holding.set()
+            self.released_by_the_loop = self._release.wait(HOLD_S)
+
+    async def __aenter__(self) -> _OtherWriter:
+        self._thread.start()
+        await asyncio.to_thread(self._holding.wait)
+        return self
+
+    def release(self) -> None:
+        self._release.set()
+
+    async def __aexit__(self, *_: object) -> None:
+        self.release()  # also when the test failed before it let the lock go
+        await asyncio.to_thread(self._thread.join)
+
+
+async def _against_the_held_lock(users_file: Path, request: Coroutine[Any, Any, httpx.Response]) -> httpx.Response:
+    """Send *request* while another writer holds the lock; let the lock go from the loop once the request waits."""
+    async with _OtherWriter(users_file) as writer:
+        task = asyncio.create_task(request)
+        while not _waits_for(users_file.parent) and not task.done():
+            await asyncio.sleep(0.001)
+        waited = not task.done()
+        # Running here, with the request waiting for the lock, is the loop running meanwhile.
+        writer.release()
+    resp = await task
+    assert writer.released_by_the_loop, "the event loop did not run while the request waited for the lock"
+    assert waited, "the request finished without waiting for the lock"
+    return resp
 
 
 def _hold_argon2(monkeypatch: pytest.MonkeyPatch) -> list[Held[Any]]:
@@ -122,16 +193,12 @@ async def test_a_wrong_setup_code_is_checked_off_the_loop(
     assert verify.loop_ran == [True]
 
 
-async def test_a_setup_claim_waits_for_the_lock_off_the_loop(
-    gateway: FastAPI, users_file: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@needs_proc_locks
+async def test_a_setup_claim_waits_for_the_lock_off_the_loop(gateway: FastAPI, users_file: Path) -> None:
     code = _recovery_code(users_file)
     async with _browser(gateway) as riley:
-        lock = _hold_the_lock(monkeypatch)
-        resp = await _claim(riley, code)
+        resp = await _against_the_held_lock(users_file, _claim(riley, code))
     assert resp.status_code == 200, resp.text
-    assert lock.on_loop == [False]
-    assert lock.loop_ran == [True]
 
 
 async def test_a_welcome_checks_the_code_and_hashes_the_password_off_the_loop(
@@ -224,12 +291,10 @@ async def _turn_off_my_key(jamie: httpx.AsyncClient) -> httpx.Response:
     ],
     ids=["add", "change", "reset", "remove", "turn-off-a-key", "turn-off-my-key"],
 )
+@needs_proc_locks
 async def test_a_users_file_write_waits_for_the_lock_off_the_loop(
-    gateway: FastAPI, monkeypatch: pytest.MonkeyPatch, who: str, write: Any
+    gateway: FastAPI, users_file: Path, who: str, write: Any
 ) -> None:
     async with _browser(gateway, who) as client:
-        lock = _hold_the_lock(monkeypatch)
-        resp = await write(client)
+        resp = await _against_the_held_lock(users_file, write(client))
     assert resp.status_code in (200, 201), resp.text
-    assert lock.on_loop == [False]
-    assert lock.loop_ran == [True]

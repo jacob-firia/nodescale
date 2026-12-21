@@ -11,7 +11,8 @@ other coroutine: the mesh poll loop, the advertisement, every other request.
 
 The tests hold every probe in its thread until the test, running on the loop,
 releases it. A probe that held the loop, or a read that waited for a probe,
-would keep the test from ever getting there.
+would keep the test from getting there until the probe gave up waiting
+(``RELEASE_WAIT_S``), and a probe that gives up fails the test.
 """
 
 from __future__ import annotations
@@ -77,8 +78,11 @@ def _held_gateway(probes: _HeldProbes) -> Gateway:
     )
 
 
-async def _until_started(probes: _HeldProbes) -> None:
+async def _until_started(probes: _HeldProbes, refresh: asyncio.Task[None]) -> None:
     while not probes.started.is_set():
+        if refresh.done():
+            refresh.result()
+            pytest.fail("the probe round ended without starting a probe")
         await asyncio.sleep(0.001)
 
 
@@ -86,11 +90,12 @@ async def test_a_coroutine_runs_while_the_probes_wait() -> None:
     probes = _HeldProbes()
     gateway = _held_gateway(probes)
     refresh = asyncio.create_task(gateway.refresh_probes())
-    await _until_started(probes)
-
-    # This coroutine has the loop while a probe waits: none can answer before the release.
-    assert not refresh.done(), "the probes ran to the end before another coroutine got the loop"
-    probes.release.set()
+    try:
+        await _until_started(probes, refresh)
+        # This coroutine has the loop while a probe waits: none can answer before the release.
+        assert not refresh.done(), "the probes ran to the end before another coroutine got the loop"
+    finally:
+        probes.release.set()
 
     await refresh
     assert probes.released == [True, True, True]
@@ -106,9 +111,8 @@ async def test_status_reads_answer_at_once_while_the_probes_wait() -> None:
     probes = _HeldProbes()
     gateway = _held_gateway(probes)
     refresh = asyncio.create_task(gateway.refresh_probes())
-    await _until_started(probes)
-
     try:
+        await _until_started(probes, refresh)
         status = gateway.get_status(mesh_online=True)["network_status"]
         link, rcp = gateway.status_row_health("link"), gateway.rcp_health("subghz")
     finally:
@@ -119,7 +123,7 @@ async def test_status_reads_answer_at_once_while_the_probes_wait() -> None:
     assert link == (UNKNOWN, "no_answer")
     assert rcp == (UNKNOWN, "probe_unavailable")
     await refresh
-    # The reads returned while every probe still waited: none had to give up waiting.
+    # The reads returned before any probe answered: none had to give up waiting.
     assert probes.released == [True, True, True]
 
 
