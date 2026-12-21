@@ -23,6 +23,7 @@
 #include <openthread/thread_ftd.h>
 #include <openthread/udp.h>
 #include <openthread/platform/radio.h>
+#include <mbedtls/platform_util.h>
 
 #include "app.h"
 #include "app_log.h"
@@ -645,7 +646,9 @@ static bool admitted_network_stored(void)
   otOperationalDataset ds;
   bool held = otDatasetGetActive(s_instance, &ds) == OT_ERROR_NONE && ds.mComponents.mIsNetworkKeyPresent &&
               ds.mComponents.mIsPanIdPresent && ds.mComponents.mIsChannelPresent;
-  memset(&ds, 0, sizeof ds);   // the network key: no copy left on the stack
+  // The network key: no copy left on the stack. A memset of a local read no more is
+  // a dead store the compiler may drop; this one it keeps.
+  mbedtls_platform_zeroize(&ds, sizeof ds);
   return held;
 }
 
@@ -707,7 +710,7 @@ static void handle_ot_start(QCBORDecodeContext *args)
     return;
   }
 #if defined(NODESCALE_SECURE_BUILD)
-  name[0] = '\0';   // no name join in a secure build: see begin_discovery
+  name[0] = '\0';   // no name join in a secure build: see stored_matches_name
 #endif
   if (dataset.len > sizeof s_dataset || strlen(name) > COPROC_LINK_THREAD_NAME_MAX) {
     link_reply(id, COPROC_LINK_E_ARGS);
