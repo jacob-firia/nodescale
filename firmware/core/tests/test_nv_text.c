@@ -61,10 +61,10 @@ int main(void)
   // A name stored with its NUL, as `wisun name <name>` and `thread name
   // <name>` write it. A read at a fixed buffer size fails for it, shorter
   // or longer.
-  store("NS-Lab-A", sizeof "NS-Lab-A");
+  store("mesh-a", sizeof "mesh-a");
   CHECK(nvm3_readData(nvm3_defaultHandle, KEY, out, sizeof out - 1) != ECODE_NVM3_OK);
   CHECK(nvm3_readData(nvm3_defaultHandle, KEY, out, 4) != ECODE_NVM3_OK);
-  CHECK(nv_read_text(KEY, out, sizeof out) && strcmp(out, "NS-Lab-A") == 0);
+  CHECK(nv_read_text(KEY, out, sizeof out) && strcmp(out, "mesh-a") == 0);
 
   // A name that fills the buffer exactly, its NUL included.
   char full[33];
@@ -95,7 +95,7 @@ int main(void)
   CHECK(!nv_read_text(KEY, out, sizeof out) && out[0] == '\0');
   s_len = 0;
   CHECK(!nv_read_text(KEY, out, sizeof out) && out[0] == '\0');
-  store("NS-Lab-A", sizeof "NS-Lab-A");
+  store("mesh-a", sizeof "mesh-a");
   s_fail_read = true;
   CHECK(!nv_read_text(KEY, out, sizeof out) && out[0] == '\0');
   s_fail_read = false;
