@@ -375,6 +375,8 @@ static void fed_apply(node_properties_t *w)
   }
 }
 
+static uint8_t s_restore_in = RESTORE_DELAY_MS / TICK_MS;   /* ticks to the boot check */
+
 static void tick(void *arg)
 {
   (void)arg;
@@ -382,6 +384,11 @@ static void tick(void *arg)
   fw_target_props_t self = fw_target_props(s_self, w);
   fw_target_props_t fed = fw_target_props(s_fed, w);
 
+  // The staged record's boot check, off the init path. A tick the queue drops
+  // only delays it.
+  if (s_restore_in > 0 && --s_restore_in == 0) {
+    fw_slot_restore_staged();
+  }
   fw_slot_poll();
   mfota_rx_tick();
   if (coproc_dfu_active()) {
@@ -487,12 +494,6 @@ bool ota_mgr_updating(void)
   return (self_wanted && *self.sta != FW_OTA_ERROR) || (fed_wanted && *fed.sta != FW_OTA_ERROR);
 }
 
-static void restore(void *arg)
-{
-  (void)arg;
-  fw_slot_restore_staged();
-}
-
 // ------------------------------------------------------------------ mfota
 
 static const char *target_name(uint8_t target)
@@ -579,7 +580,6 @@ void ota_mgr_init(void)
   resolve_targets();
   fw_slot_claim_commit_reset();
   cli_register("mfota", cmd_mfota, "firmware OTA status");
-  post_event_handler_delayed(restore, NULL, RESTORE_DELAY_MS);
   if (register_periodic_event(tick, TICK_MS) == NULL) {
     core_log(APP_LOG_LEVEL_ERROR, "ERROR: the OTA tick did not start\n");
   }
