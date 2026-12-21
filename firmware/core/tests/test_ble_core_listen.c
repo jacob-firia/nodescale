@@ -10,8 +10,9 @@
 // ble_core_listening() is what the coprocessor runs, as the core sees it: the
 // coprocessor's last ble_state in the session, or its OK to a ble_listen since.
 // The core asks (a look, every two seconds: here, each run of its periodic
-// event) while a listen is wanted or runs and the link is up, and at no other
-// time. Every other answer (a refusal, the client's own E_TIMEOUT, E_STATE and
+// event) while the link is up and a listen is wanted or runs, or a listen or a
+// stop had an answer other than OK and no look has been answered since, and at
+// no other time. Every other answer (a refusal, the client's own E_TIMEOUT, E_STATE and
 // E_NO_SPACE, a stale answer from before a new session) changes nothing until
 // the next look, a new session clears it, and the core never sends a listen by
 // itself: the application asks again. The release stops a listen that may run,
@@ -560,6 +561,44 @@ static void test_a_stop_that_never_lands_is_sent_again_by_the_look(void)
   CHECK(!look());
 }
 
+// A listen applied with its answer lost, then a stop the coprocessor never
+// saw, before any look: nothing is wanted and the core believes nothing runs,
+// but the coprocessor listens. The core keeps looking, sees the listen, and
+// stops it.
+static void test_a_lost_listen_then_a_lost_stop(void)
+{
+  reset();
+  s_mode = LOST;
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_E_TIMEOUT);
+  time_out();
+  CHECK(!ble_core_listening() && s_cop_listening);
+  s_mode = DEAF;
+  CHECK(ble_core_set_listen(&OFF) == COPROC_LINK_E_TIMEOUT);
+  time_out();
+  CHECK(!ble_core_listening() && s_cop_listening && s_stops == 1);
+  s_mode = ANSWER;
+  CHECK(look() && s_stops == 2 && !ble_core_listening() && !s_cop_listening);
+  CHECK(!look());
+}
+
+// While a listen or a stop not answered OK leaves it unsure, the core looks,
+// however many looks go unanswered, until one is answered.
+static void test_looks_while_unsure_until_a_look_is_answered(void)
+{
+  reset();
+  s_status = COPROC_LINK_E_UNKNOWN;   // a coprocessor that refuses both
+  CHECK(ble_core_set_listen(&BTHOME) == COPROC_LINK_E_UNKNOWN);
+  CHECK(ble_core_set_listen(&OFF) == COPROC_LINK_E_UNKNOWN);
+  s_state_mode = DEAF;
+  for (int i = 0; i < 3; i++) {
+    CHECK(look());
+    time_out();
+  }
+  s_state_mode = OLD;
+  CHECK(look() && !ble_core_listening());
+  CHECK(!look() && s_stops == 1);
+}
+
 // The link client's own E_STATE: suspended for the coprocessor's bootloader,
 // it fails what waits. The listen is not dropped: after the session that
 // follows, asked again, it runs.
@@ -734,6 +773,8 @@ int main(void)
   test_a_listen_whose_answer_is_lost();
   test_a_stop_whose_answer_is_lost();
   test_a_stop_that_never_lands_is_sent_again_by_the_look();
+  test_a_lost_listen_then_a_lost_stop();
+  test_looks_while_unsure_until_a_look_is_answered();
   test_the_clients_e_state();
   test_the_clients_e_no_space();
   test_a_stale_answer_after_a_new_session();

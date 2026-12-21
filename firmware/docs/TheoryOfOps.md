@@ -1543,8 +1543,9 @@ several).
   advertisement asked for while the link is down returns at once, without an error, and goes out
   with the next session's replay.
 - **Whether the listen runs.** The core does not keep a listen across a coprocessor restart:
-  `nodescale.ble.listening()` is what the coprocessor runs, as the core last saw it. While a
-  listen is wanted or runs and the link is up, the core asks the coprocessor (`ble_state`) every
+  `nodescale.ble.listening()` is what the coprocessor runs, as the core last saw it. While the
+  link is up and a listen is wanted or runs, or a listen or a stop had an answer other than OK
+  and no look has been answered since, the core asks the coprocessor (`ble_state`) every
   2 seconds, as often as the link's keepalive and longer than a request's timeout, so one look
   at most is waiting; its `listening` field is the answer, and a coprocessor too old to send it
   runs none. An OK to a listen or a stop counts too, until the next look. The coprocessor reports
@@ -1556,10 +1557,15 @@ several).
   A look or a call that fails changes nothing until a look succeeds: a refusal, a timeout (the
   coprocessor may have applied the request and its answer been lost), and the link's own
   failures, a full request table or a link suspended for the coprocessor's bootloader. A listen
-  while the link is down raises `OSError` (`EIO`) and is not held; a stop then returns without
-  an error. An application that wants a listen keeps it by comparing `listening()` with what it
-  wants and sending the listen, or the stop, again while they differ; a duplicate is harmless,
-  and `blesens.py` is the example. When the VM restarts, the core sends the stop if a listen may
+  or a stop that fails keeps the looks going, wanted or not, until one is answered, so a listen
+  applied with its answer lost and a stop lost after it still end with the look seeing the
+  listen run and stopping it. A listen while the link is down raises `OSError` (`EIO`) and is
+  not held; a stop then returns without an error. An application that wants a listen keeps it
+  by comparing `listening()` with what it wants and sending the listen, or the stop, again while
+  they differ, and once whenever what it wants changes, even while they agree: `listening()` may
+  still show a listen whose stop never landed, which a look stops unless a listen is wanted, and
+  a refused listen stays wanted, and looked for, until a stop. A duplicate is harmless, and
+  `blesens.py` is the example. When the VM restarts, the core sends the stop if a listen may
   run, and while a look sees a listen run that no application wants, it sends the stop again.
 - `envsensor` (the `envsensor` role: `envsns`, `tagctl` and `blesns`) reports the strongest tags in range
   in `tagctl` while the gateway has `scan_en` set (`tags.py`, `tagsel.py`), and advertises its

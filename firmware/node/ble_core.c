@@ -24,8 +24,8 @@
 #define BENCH_DEFAULT_S   5
 #define BENCH_MAX_S       60
 // How often the core asks the coprocessor whether it runs the listen, while
-// one is wanted or runs: as often as the link's keepalive, and longer than a
-// request's timeout, so one look at most is waiting.
+// one is wanted, runs, or may run: as often as the link's keepalive, and longer
+// than a request's timeout, so one look at most is waiting.
 #define WATCH_MS          2000
 _Static_assert(WATCH_MS > COPROC_LINK_CLIENT_TIMEOUT_MS, "one look at a time");
 #define STR_(x)           #x
@@ -37,9 +37,17 @@ static const char s_usage[] = "ble [scan [1 to " STR(BENCH_MAX_S) " s [1 to 100 
 static ble_scan_cfg_t s_scan;
 static ble_listen_cfg_t s_listen;
 static ble_adv_cfg_t s_adv;
-// What the coprocessor runs, as its last ble_state in this session said, or
-// its OK to a ble_listen since (ble_core_listening()).
-static bool s_listening;
+// The coprocessor's listen, as the core knows it; one struct, so the code
+// that reads both finds them at one address.
+static struct {
+  // What it runs, as its last ble_state in this session said, or its OK to a
+  // ble_listen since (ble_core_listening()).
+  bool listening;
+  // A ble_listen, a listen or a stop, had an answer other than OK in this
+  // session: it may run a listen the core does not know of. A look that is
+  // answered clears it.
+  bool unsure;
+} s_cop;
 static bool s_bench;               // the `ble scan` bench scan replaces the application's
 static uint32_t s_bench_seq;
 
@@ -198,17 +206,18 @@ static const ble_scan_cfg_t *bench_cfg(void)
 // wants (ble_core.h).
 static void on_session(bool up)
 {
-  s_listening = false;
+  s_cop.listening = false;
+  s_cop.unsure = false;
   if (!up) {
     return;
   }
   if (s_bench) {
     send_scan(bench_cfg(), log_failure, "the bench scan");
   } else if (s_scan.enable) {
-    send_scan(&s_scan, log_failure, "the application's scan");
+    send_scan(&s_scan, log_failure, "the scan");
   }
   if (s_adv.enable) {
-    send_adv(&s_adv, log_failure, "the application's advertisement");
+    send_adv(&s_adv, log_failure, "the advertisement");
   }
 }
 
@@ -233,14 +242,16 @@ static void req_reply(int64_t status, QCBORDecodeContext *r, void *ctx)
 
 // The coprocessor's answer to a ble_listen. An OK in a session is what it runs
 // now; any other answer (a refusal, a timeout, the link client's own E_STATE
-// or E_NO_SPACE) may come from a request it applied or never saw, and the
-// next look tells.
+// or E_NO_SPACE) may come from a request it applied or never saw, so the core
+// looks until a look is answered, even with no listen wanted.
 static void listened(int64_t status, QCBORDecodeContext *r, void *ctx)
 {
   (void)r;
   uintptr_t c = (uintptr_t)ctx;
-  if (status == COPROC_LINK_OK && coproc_link_client_up()) {
-    s_listening = (c & 1U) != 0;
+  if (status != COPROC_LINK_OK) {
+    s_cop.unsure = true;
+  } else if (coproc_link_client_up()) {
+    s_cop.listening = (c & 1U) != 0;
   }
   if (c > 1U) {
     vm_done((int)status, (uint32_t)(c / 2U));
@@ -261,18 +272,19 @@ static void state_seen(int64_t status, QCBORDecodeContext *r, void *ctx)
   for (int i = 0; i < 6; i++) {
     QCBORDecode_VGetNextConsume(r, &skip);
   }
-  s_listening = coproc_link_get_bool(r);
-  if (s_listening && s_listen.n_uuids == 0) {
+  s_cop.listening = coproc_link_get_bool(r);
+  s_cop.unsure = false;
+  if (s_cop.listening && s_listen.n_uuids == 0) {
     send_listen(&s_listen, listened, NULL);
   }
 }
 
-// Every WATCH_MS: while a listen is wanted or runs and the link is up, ask the
-// coprocessor whether it runs it.
+// Every WATCH_MS: while a listen is wanted, runs, or may run (s_cop.unsure)
+// and the link is up, ask the coprocessor whether it runs one.
 static void watch(void *arg)
 {
   (void)arg;
-  if ((s_listen.n_uuids != 0 || s_listening) && coproc_link_client_up() &&
+  if ((s_listen.n_uuids != 0 || s_cop.listening || s_cop.unsure) && coproc_link_client_up() &&
       request(COPROC_LINK_BLE_STATE, state_seen, NULL) != NULL) {
     (void)coproc_link_client_send();
   }
@@ -356,8 +368,9 @@ static void release(void *arg)
   (void)arg;
   bool scanning = s_scan.enable;
   // Asked for (perhaps still waiting for its answer), or seen running. A stop
-  // that does not land is sent again when a look sees the listen run.
-  bool listening = s_listen.n_uuids != 0 || s_listening;
+  // that is not answered OK keeps the looks going, and is sent again when one
+  // sees the listen run.
+  bool listening = s_listen.n_uuids != 0 || s_cop.listening;
   bool advertising = s_adv.enable;
   s_scan.enable = false;
   s_listen.n_uuids = 0;
@@ -382,7 +395,7 @@ static void release(void *arg)
 
 bool ble_core_listening(void)
 {
-  return s_listening;
+  return s_cop.listening;
 }
 
 void ble_core_release(void)
@@ -557,7 +570,7 @@ static void bench_end(void *arg)
   s_bench = false;
   app_log_info("BLE: bench scan over\n");
   if (coproc_link_client_up()) {
-    send_scan(&s_scan, log_failure, "the application's scan");   // its own, or off
+    send_scan(&s_scan, log_failure, "the scan");   // its own, or off
   }
 }
 
@@ -644,6 +657,8 @@ void ble_core_init(void)
   coproc_link_client_on_event(COPROC_LINK_BEACONS, on_beacons);
   coproc_link_client_on_event(COPROC_LINK_SVCDATA, on_svcdata);
   coproc_link_client_on_session(on_session);
-  (void)register_periodic_event(watch, WATCH_MS);
+  if (register_periodic_event(watch, WATCH_MS) == NULL) {
+    core_log(APP_LOG_LEVEL_ERROR, "ERROR: the BLE look did not start\n");
+  }
   cli_register("ble", cmd_ble, s_usage);
 }

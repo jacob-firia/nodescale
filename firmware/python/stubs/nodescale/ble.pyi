@@ -96,7 +96,8 @@ def listen(uuids: list[int] | tuple[int, ...] | None, *, window_ms: int = 1000, 
 def listening() -> bool:
     """Whether the coprocessor runs a listen, as the core last saw it.
 
-    While a listen is wanted or runs and the coprocessor link is up, the core
+    While the coprocessor link is up and a listen is wanted or runs, or a
+    :func:`listen` or a stop failed and no look has succeeded since, the core
     asks the coprocessor every 2 seconds whether its scanner runs one, and
     this is its answer; a :func:`listen` the coprocessor answers with success
     counts too, until the next look. A coprocessor that drops its listen (its
@@ -109,7 +110,11 @@ def listening() -> bool:
     The core does not keep a listen across a coprocessor restart. An
     application that wants one keeps it by comparing this with what it wants
     and calling :func:`listen` again, or ``listen(None)``, while they differ,
-    a few seconds apart; a repeated call is harmless. ``blesens.py`` does so.
+    a few seconds apart, and once whenever what it wants changes, even while
+    they agree: this may still show a listen whose stop never landed, which
+    the core stops at its next look unless a listen is wanted, and a listen
+    the coprocessor refused stays wanted, and looked for, until a stop. A
+    repeated call is harmless. ``blesens.py`` does so.
     """
 
 def on_service_data(

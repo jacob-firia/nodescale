@@ -24,7 +24,8 @@ _PERIOD_MS = const(1000)        # and the pass without one
 _FAULT_MS = const(10000)
 # How long after a listen or a stop it is sent again while listening() still
 # differs from listen_en. The core looks at the coprocessor every 2 s while a
-# listen is wanted or runs, and a call waits 2 s at most, so by then
+# listen is wanted or runs, or a call was not answered OK, and a call waits 2 s
+# at most, so by then
 # listening() has caught up with what the last call did; a coprocessor that
 # refuses the listen (one too old to know it) is asked every 2 s, not on
 # every pass.
@@ -32,6 +33,7 @@ _RESEND_MS = const(2000)
 
 dm.register(blesns)
 seen = {}
+wished = False          # listen_en on the last pass; the VM starts with no listen (the core stopped it)
 sent_for = None         # what the last listen or stop sent asked for; None: none since they agreed
 sent_at = 0             # when it was sent
 off_since = None        # since when listening has been off with listen_en on
@@ -70,16 +72,22 @@ def apply_listen():
     # not have been applied, and the coprocessor drops a listen its scanner
     # stops running, so each pass reads the state rather than trusting a call.
     # While the two differ, the listen or the stop is sent: at once the first
-    # time, and again every _RESEND_MS. A call's error is not acted on: the
+    # time, and again every _RESEND_MS. When listen_en changes, it is sent once
+    # even if the two agree, so the core holds what is wanted: listening() may
+    # be a stop that never landed, which the core's look would otherwise end
+    # as unwanted, or a refused listen the core would otherwise keep looking
+    # for. A call's error is not acted on: the
     # pass reads what happened. The fault alarm is listen_en on and listening
     # off for _FAULT_MS; it clears on the pass the two agree, and listen_en off
     # is never a fault.
-    global sent_for, sent_at, off_since
+    global wished, sent_for, sent_at, off_since
     now = ticks_ms()
     want = bool(dm.get(blesns, blesns.LISTEN_EN))
     if not want:
         seen.clear()
-    if ble.listening() != want and (want != sent_for or ticks_diff(now, sent_at) >= _RESEND_MS):
+    changed = want != wished
+    wished = want
+    if changed or (ble.listening() != want and (want != sent_for or ticks_diff(now, sent_at) >= _RESEND_MS)):
         sent_for = want
         sent_at = now
         try:

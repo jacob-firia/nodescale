@@ -150,8 +150,11 @@ service data under the 16-bit UUID 0xFCD2, unencrypted. It runs as a third `asyn
   `sens_age` moves in ten-second steps, so the set does not change on every poll.
 - **Keeping the listen.** Each pass compares `listen_en` with `nodescale.ble.listening()`, what
   the coprocessor runs as the core last saw it (the core asks every 2 seconds while a listen is
-  wanted or runs). While they differ it sends the listen, or the stop: at once the first time,
-  then every 2 seconds. A call that fails is not acted on, since the next pass reads what
+  wanted or runs, or a listen or a stop failed and no look has succeeded since). While they
+  differ it sends the listen, or the stop: at once the first time, then every 2 seconds. When
+  `listen_en` changes it sends once even while they agree, so the core holds what is wanted: a
+  listen whose stop never landed still reads as listening, and the core would stop it, and a
+  refused listen reads as not listening, and the core would go on looking for it. A call that fails is not acted on, since the next pass reads what
   happened; so a coprocessor that restarted, a request whose answer was lost, a listen the
   coprocessor dropped when its scanner stopped and a link that was down for a while all end with
   the listen running again, or stopped, as `listen_en` asks.
