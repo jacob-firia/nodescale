@@ -32,6 +32,19 @@
 static const uint8_t *s_core_image;
 #define FW_SLOT_CORE_IMAGE s_core_image
 
+// app_log's lines from the modules, counted as the log ring's records are.
+#include "app_log.h"
+static int s_info_lines;
+#undef app_log_level
+#define app_log_level(level, ...)            \
+  do {                                       \
+    (void)(level);                           \
+    s_info_lines++;                          \
+    if (getenv("DM_TEST_VERBOSE") != NULL) { \
+      printf(__VA_ARGS__);                   \
+    }                                        \
+  } while (0)
+
 // The modules themselves, so each case starts them from their power-on state.
 #include "../../node/app_area.c"
 #include "../../node/fw_slot.c"
@@ -593,7 +606,7 @@ static void boot(bool keep_nv)
   // fw_slot.c at power-on.
   s_armed_version = 0.0f;
   s_committing = s_check_pending = s_leased = s_held = false;
-  s_restore_again = false;
+  s_restore_again = s_restore_quiet = false;
   memset(&s_staged, 0, sizeof s_staged);
   memset(s_erased, 0, sizeof s_erased);
   memset(s_node_obj, 0, sizeof s_node_obj);
@@ -1626,7 +1639,7 @@ static void a_staged_record_whose_check_cannot_be_scheduled(void)
 
   // Still no room at the polls: refused again, the record kept, and the
   // failure, logged once, logged no more.
-  int logged = s_log_records;
+  int logged = s_log_records, info = s_info_lines;
   for (int k = 0; k < 10; k++) {
     fill_queue();
     fw_slot_poll();
@@ -1648,6 +1661,7 @@ static void a_staged_record_whose_check_cannot_be_scheduled(void)
     run_posts();
   }
   CHECK(!fw_slot_check_pending() && s_staged_len != 0 && s_restore_again && s_log_records == logged);
+  CHECK(s_info_lines == info);   // nor its "Checking" line
 
   // Not while the slot is leased, or holds a staged image: the retry waits.
   CHECK(fw_slot_lease(true));
@@ -1679,11 +1693,27 @@ static void a_staged_record_whose_check_cannot_be_scheduled(void)
   s_timer_refuse = false;
   run_posts();
   CHECK(s_restore_again && s_staged_len != 0);
-  CHECK(fw_slot_begin(FW_IMAGE_MAIN, size));
-  CHECK(!s_restore_again && s_staged_len == 0);
-  uint32_t base = s_write_base, image = s_image_size;
+  // A begin while a quiet retry waits: the retry ends, and the download's own
+  // check logs as any does.
+  fill_queue();
+  s_timer_refuse = true;
   fw_slot_poll();
-  CHECK(!fw_slot_check_pending() && s_write_base == base && s_image_size == image);
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(s_restore_quiet && s_restore_again && !fw_slot_check_pending());
+  CHECK(fw_slot_begin(FW_IMAGE_MAIN, size));
+  CHECK(!s_restore_again && !s_restore_quiet && s_staged_len == 0);
+  logged = s_log_records;
+  info = s_info_lines;
+  CHECK(fw_slot_check_start(FW_IMAGE_MAIN, 2.5f, size, crc, on_checked));
+  CHECK(s_info_lines == info + 1);   // "Checking the main image"
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  fill_queue();
+  s_timer_refuse = true;
+  check_step(NULL);
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(!fw_slot_check_pending() && s_log_records == logged + 2);   // the ERROR and the not-run warning
 }
 
 static void downloads_never_write_the_area(void)
@@ -3173,8 +3203,10 @@ static void a_staged_core_delta_whose_check_stalls_stays_refused(void)
   run_posts();
   CHECK(!fw_slot_check_pending() && fw_slot_armed_version() == 0.0f && s_staged.image_id == 0);
   CHECK(s_staged_len == 24 && s_restore_again && fw_slot_delta_refused(CD_GOAL));
+  int info = s_info_lines;
   fw_slot_poll();
   CHECK(s_staged_len == 0 && !s_restore_again && !fw_slot_check_pending());
+  CHECK(s_info_lines == info + 1);   // the record's clearing, logged
   CHECK(fw_slot_armed_version() == 0.0f && !fw_slot_delta_wanted(CD_GOAL));
 }
 
