@@ -11,7 +11,13 @@ given node lacks is refused here where the node calls it unknown; one the test g
 raises ``ValueError``, as an unknown command does. On a ``Node(secure=True)`` it refuses what a
 secure node refuses: a core command's line the mesh may not run (``OSError(EPERM)``), and a
 line too long or holding a NUL (``ValueError``). On a dev node a command runs on the line up to
-a NUL or its first 527 bytes.
+a NUL or its first 527 bytes. Inside ``dm.batch()`` it raises ``RuntimeError``. An error's text is
+the node's.
+
+``register()`` refuses a name the test gave a reply for in ``Node.core_commands``, and no other core
+name. A node refuses every core command it has, and which it has differs by board: one with ``env``
+refuses an application's ``env``, one without takes it. Give the names of the board under test a
+reply there to have them refused.
 """
 
 import errno as _errno
@@ -69,6 +75,8 @@ def _mesh_allowed(line):
 
 
 def run(line, /):
+    if _node.batch_depth > 0:
+        raise RuntimeError("not inside dm.batch()")
     raw = line if isinstance(line, bytes) else line.encode()
     if _node.secure:
         if b"\0" in raw:
@@ -84,17 +92,17 @@ def run(line, /):
     if len(words) > _MAX_ARGS:
         raise ValueError("too many arguments")
     if not words:
-        raise ValueError("an empty line")
+        raise ValueError("empty command")
     name = words[0]
     if _py_statement(whole):
-        raise ValueError("py <statement>: call the Python directly")
+        raise ValueError("a Python command: call it directly")
     if _named(_node.commands, name) is not None:
         # The node registers a Python command only under a name no C command holds.
-        raise ValueError("%s is a Python command: call it directly" % name)
+        raise ValueError("a Python command: call it directly")
     core = name.lower() in _COMMANDS or _named(_node.core_commands, name) is not None
     if _node.secure and core and not _mesh_allowed(line):
         raise OSError(_errno.EPERM, "refused: USB only in a secure build")
     reply = _named(_node.core_commands, name)
     if reply is None:
-        raise ValueError("unknown command %s" % name)
+        raise ValueError("unknown command")
     return reply(cstring[: _LINE_MAX - 1].decode(errors="replace")) if callable(reply) else reply

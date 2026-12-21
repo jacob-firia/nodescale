@@ -9,10 +9,11 @@ _node = None
 
 class Batch:
     def __enter__(self):
+        _node.batch_depth += 1
         return self
 
     def __exit__(self, exc_type, exc, tb):
-        return None
+        _node.batch_depth -= 1
 
 
 _BATCH = Batch()
