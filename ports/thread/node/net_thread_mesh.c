@@ -20,6 +20,7 @@
 #include "nv_keys.h"
 #include "nv_text.h"
 #include "nvm3_default.h"
+#include "secure_zero.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -109,6 +110,9 @@ static void ot_reply(int64_t status, QCBORDecodeContext *r, void *ctx)
     snprintf(text, sizeof text, "the coprocessor did not answer (%d)", (int)status);
   }
   cli_reply((uint32_t)(uintptr_t)ctx, text);
+  // cli_reply keeps its own copy: none of the output (the joining code from
+  // `ot pskd`, say) stays here until a longer one overwrites it.
+  secure_zero(text, sizeof text);
 }
 
 // Run one OpenThread CLI line on the coprocessor; its output answers the

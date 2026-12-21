@@ -23,7 +23,6 @@
 #include <openthread/thread_ftd.h>
 #include <openthread/udp.h>
 #include <openthread/platform/radio.h>
-#include <mbedtls/platform_util.h>
 
 #include "app.h"
 #include "app_log.h"
@@ -31,6 +30,7 @@
 #include "coproc_link.h"
 #include "link_server.h"
 #include "nvm3_default.h"
+#include "secure_zero.h"
 #include "thread_pskd.h"
 #include "net_port.h"
 #include "sl_ot_rtos_adaptation.h"
@@ -361,15 +361,17 @@ static bool pskd_make(char out[THREAD_PSKD_MAX + 1])
   lock();
   otError err = otRandomCryptoFillBuffer(random, sizeof random);
   unlock();
+  if (err == OT_ERROR_NONE) {
+    thread_pskd_make(random, out);
+  }
+  secure_zero(random, sizeof random);   // what the code is made from, or a failed fill's part of it
   if (err != OT_ERROR_NONE) {
     app_log_level(APP_LOG_LEVEL_ERROR, "Thread: no random bytes for a joining code (%d)\n", (int)err);
     return false;
   }
-  thread_pskd_make(random, out);
-  mbedtls_platform_zeroize(random, sizeof random);
   Ecode_t ec = nvm3_writeData(nvm3_defaultHandle, NV_PSKD, out, strlen(out) + 1);
   if (ec != ECODE_NVM3_OK) {
-    memset(out, 0, THREAD_PSKD_MAX + 1);
+    secure_zero(out, THREAD_PSKD_MAX + 1);
     app_log_level(APP_LOG_LEVEL_ERROR, "Thread: the joining code was not stored (0x%lx)\n", (unsigned long)ec);
     return false;
   }
@@ -478,7 +480,7 @@ static void begin_joiner(void)
                         (void *)(uintptr_t)s_discover_seq);
   }
   unlock();
-  mbedtls_platform_zeroize(pskd, sizeof pskd);
+  secure_zero(pskd, sizeof pskd);
   if (err != OT_ERROR_NONE) {
     app_log_level(APP_LOG_LEVEL_WARNING, "Thread: joiner did not start (%d), retrying\n", (int)err);
     post_event_handler_delayed(joiner_retry, (void *)(uintptr_t)s_discover_seq, COPROC_LINK_JOINER_RETRY_MS);
@@ -647,9 +649,9 @@ static bool admitted_network_stored(void)
   bool held = otDatasetGetActive(s_instance, &ds) == OT_ERROR_NONE && ds.mComponents.mIsNetworkKeyPresent &&
               ds.mComponents.mIsPanIdPresent && ds.mComponents.mIsChannelPresent;
   // The network key: no copy left on the stack. A memset of a local read no more is
-  // a dead store the compiler may drop; mbedtls_platform_zeroize it keeps, so every
+  // a dead store the compiler may drop; secure_zero's stores it keeps, so every
   // secret in this file is cleared with it.
-  mbedtls_platform_zeroize(&ds, sizeof ds);
+  secure_zero(&ds, sizeof ds);
   return held;
 }
 
@@ -671,7 +673,7 @@ static int start_thread(void)
       err = enable_thread();
     }
     unlock();
-    mbedtls_platform_zeroize(&tlvs, sizeof tlvs);  // the network key: no copy left on the stack
+    secure_zero(&tlvs, sizeof tlvs);  // the network key: no copy left on the stack
     if (err != OT_ERROR_NONE) {
       app_log_level(APP_LOG_LEVEL_ERROR, "Thread: dataset refused (%d)\n", (int)err);
       return COPROC_LINK_E_STACK;
@@ -744,12 +746,11 @@ static otError cli_pskd(void *ctx, uint8_t argc, char *argv[])
   }
   char pskd[THREAD_PSKD_MAX + 1];
   bool ok = fresh ? pskd_make(pskd) : pskd_get(pskd);
-  if (!ok) {
-    return OT_ERROR_FAILED;
+  if (ok) {
+    otCliOutputFormat("%s\r\n", pskd);   // into s_cli.out, which cli_finish clears once sent
   }
-  otCliOutputFormat("%s\r\n", pskd);
-  mbedtls_platform_zeroize(pskd, sizeof pskd);
-  return OT_ERROR_NONE;
+  secure_zero(pskd, sizeof pskd);
+  return ok ? OT_ERROR_NONE : OT_ERROR_FAILED;
 }
 
 // After `forget`, on a node that was on Thread: start again as ot_start last
@@ -857,6 +858,12 @@ static void cli_finish(void *arg)
   QCBOREncodeContext *e = link_reply_begin(s_cli.id, COPROC_LINK_OK);
   QCBOREncode_AddText(e, (UsefulBufC){ s_cli.out, s_cli.len });
   QCBOREncode_AddBool(e, s_cli.truncated);
+  // The output is in the reply now: none of it (a joining code, say) stays here.
+  // The link clears its own copies once the frame is sent (coproc_link_send).
+  secure_zero(s_cli.out, sizeof s_cli.out);
+  secure_zero(s_cli.line, sizeof s_cli.line);
+  s_cli.len = 0;
+  s_cli.line_len = 0;
   unlock();
   link_send();
 }

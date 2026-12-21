@@ -189,7 +189,12 @@ parts' secure hardware is the Secure Engine. The image targets are `main` for th
   name. The joining code is made on the coprocessor from its cryptographic random source, kept
   there, and shown only by `ot pskd` at the node's USB (`ot` is USB-only over the mesh in a
   secure build); the joiner proves it with EC-JPAKE, so no one can test guesses offline, and the
-  network key reaches the node encrypted to it alone. A secure Wi-SUN build needs the owner's certificate chain at build time and refuses the
+  network key reaches the node encrypted to it alone. Each copy of the code in RAM (the
+  coprocessor's stack, its CLI reply, the link's frames on both chips, the main SoC's reply and
+  console buffers) is cleared once used, with stores the compiler cannot drop
+  (`firmware/core/secure_zero.h`); OpenThread's own copy in its secure transport stays until the
+  next join replaces it. A secure Wi-SUN build needs the owner's certificate chain at build time
+  and refuses the
   demonstration one. `secure_build.sh` scans every secure image for those bytes and for the join
   by name's text, and the same scan finds them in every dev image. On the gateway, `gw-site-join`
   prints the lines to type at a node's USB, and warns when the network still uses the default
@@ -205,7 +210,8 @@ parts' secure hardware is the Secure Engine. The image targets are `main` for th
 - **Proof:** `firmware/tools/check_no_default_creds.py::self_test`,
   `firmware/python/tests/test_wisun_credentials.py::test_any_demo_block_is_refused`,
   `gateway/gateway-server/tests/unit/cli/site/test_join.py::test_the_default_key_is_printed_with_a_warning`,
-  `firmware/core/tests/test_thread_pskd.c::valid`, `firmware/core/tests/test_thread_pskd.c::made`
+  `firmware/core/tests/test_thread_pskd.c::valid`, `firmware/core/tests/test_thread_pskd.c::made`,
+  `firmware/core/tests/test_uart_frame.c::test_frames_cleared`
 - **Board:** `board:owner-wisun-credentials`, `board:thread-join-string`, `board:thread-joiner`
 
 ## 9. What holds the gateway, or the mesh, can still do
