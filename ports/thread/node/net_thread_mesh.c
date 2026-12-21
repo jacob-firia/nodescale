@@ -213,7 +213,7 @@ static void cmd_thread(int argc, char *argv[])
 {
 #if defined(NODESCALE_SECURE_BUILD)
   if (argc >= 2 && strcmp(argv[1], "name") == 0) {
-    printf("\r\nrefused: a secure build joins only with thread join <dataset hex>");
+    printf("\r\nrefused: a secure build never joins by name");
     return;
   }
 #else
@@ -253,7 +253,7 @@ static void cmd_thread(int argc, char *argv[])
   }
   if (argc >= 2 && strcmp(argv[1], "clear") == 0) {
     (void)nvm3_deleteObject(nvm3_defaultHandle, NV_KEY_THREAD_DATASET);
-    printf("\r\nThread dataset cleared: the node joins by name; reboot to apply");
+    printf("\r\nThread dataset cleared; reboot to apply");
     return;
   }
   if (argc >= 2) {
@@ -268,7 +268,7 @@ static void cmd_thread(int argc, char *argv[])
   if (len > 0) {
     printf("\r\nThread: a stored dataset (%u bytes), not a name", (unsigned)len);
   } else {
-    printf("\r\nThread network name: %s, with the default key", name);
+    printf("\r\nThread: no dataset; a joiner (ot pskd), or \"%s\"", name);
   }
 }
 

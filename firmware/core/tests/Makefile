@@ -82,6 +82,8 @@
 # until it is answered OK.
 # test_hex_decode: the hex decoder (node/hex_decode.h) of `port call`,
 # `site key` and `thread join`: an odd length, a bad digit, the bound.
+# test_thread_pskd: the Thread joining code (core/thread_pskd.h): Thread's
+# rules for a valid code, and that a made one is valid and even over 32 symbols.
 # test_net_mesh: net_core's mesh table (net/net_mesh.h): `net use`'s word
 # against each port's name, the NV kind, and `net`'s help and usage lines
 # built from the table, on a two-mesh table and a one-mesh one.
@@ -203,7 +205,7 @@ TESTS := $(BUILD)/test_log_ring $(BUILD)/test_node_contact $(BUILD)/test_data_mo
          $(BUILD)/test_nv_refused $(BUILD)/test_nv_text $(BUILD)/test_nv_budget $(BUILD)/test_heap_guard $(BUILD)/test_utc_s \
          $(BUILD)/test_app_area $(BUILD)/test_bundle_mgr $(BUILD)/test_bundle_mgr_secure $(BUILD)/test_fw_target \
          $(BUILD)/test_uart_frame $(BUILD)/test_uart_frame_link $(BUILD)/test_uart_frame_boot \
-         $(BUILD)/test_hex_decode $(BUILD)/test_ble_ad $(BUILD)/test_ble_core_listen \
+         $(BUILD)/test_hex_decode $(BUILD)/test_thread_pskd $(BUILD)/test_ble_ad $(BUILD)/test_ble_core_listen \
          $(BUILD)/test_net_mesh $(BUILD)/test_console_busy $(BUILD)/test_lzma_enc
 
 # The SDK's NVM3 itself, configured as the image's (host/nvm3_default_config.h
@@ -308,6 +310,9 @@ $(BUILD)/test_utc_s: test_utc_s.c $(NODE)/utc_s.h | $(BUILD)
 
 $(BUILD)/test_hex_decode: test_hex_decode.c $(NODE)/hex_decode.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote $(NODE) -o $@ $<
+
+$(BUILD)/test_thread_pskd: test_thread_pskd.c ../thread_pskd.h | $(BUILD)
+	$(CC) $(CFLAGS) $(SAN) -iquote .. -o $@ $<
 
 $(BUILD)/test_ble_ad: test_ble_ad.c ../ble_ad.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote .. -o $@ $<
