@@ -1831,12 +1831,14 @@ The peripheral and SDK names that follow are the reference node's:
    port filters the file out of the build. On the main SoC the question does not arise: the
    Wi-SUN FFN brings no power manager.
 7. **Build flags.** `py/gc.c` and `py/vm.c` at `-O3` (the rest `-Os`): the interpreter's hot
-   paths, as `py/py.mk`'s `CSUPEROPT` does for Make ports. `-fmacro-prefix-map` (not
-   `-ffile-prefix-map`, which breaks gdb's source lookup) keeps build paths out of `assert`
-   strings: MicroPython's, and the repository's for the SDK and the core, so an image's size
-   does not depend on where the repository is checked out. GCC takes the last map that matches, so MicroPython's
-   comes after the repository's. With a CMake build, `MICROPY_MODULE_FROZEN_STR` is not defined, so `freeze_as_str()`
-   produces nothing without an error; freeze `.mpy` only.
+   paths, as `py/py.mk`'s `CSUPEROPT` does for Make ports. A debug build keeps `vm.c` at `-O3`
+   and builds `gc.c` at `-Os`, for the flash: its collections run slower than a release
+   build's. `-fmacro-prefix-map` (not `-ffile-prefix-map`, which breaks gdb's source lookup)
+   keeps build paths out of `assert` strings: MicroPython's, and the repository's for the SDK
+   and the core, so an image's size does not depend on where the repository is checked out. GCC
+   takes the last map that matches, so MicroPython's comes after the repository's. With a CMake
+   build, `MICROPY_MODULE_FROZEN_STR` is not defined, so `freeze_as_str()` produces nothing
+   without an error; freeze `.mpy` only.
 8. **Read headroom from `__HeapBase`, not from `size`.** The SDK's linker script puts the general
    heap in a NOLOAD section that `arm-none-eabi-size` counts as `.bss`, so a build that looks
    500 bytes from full can have 77 KB spare. `./build.sh` prints the split.
