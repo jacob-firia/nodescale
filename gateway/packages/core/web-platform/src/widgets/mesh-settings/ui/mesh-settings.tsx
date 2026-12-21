@@ -13,7 +13,7 @@
  * saved and applied at once; and the RCP's status, with the restart that
  * recovers a mesh that stopped answering, changing no settings; on a Thread
  * mesh, the nodes its commissioner admits by joining code (Add node, for an
- * operator), and, for an owner, the join string a node joins it with. Each form has
+ * operator), and the join string a node joins it with. Each form has
  * a Cancel that puts back what is saved. A radio that is off still has a card,
  * so it can be turned on here. A radio running a protocol with no platform
  * mesh (one a module adds) shows the protocol select and its antenna only:

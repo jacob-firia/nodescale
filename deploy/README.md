@@ -250,11 +250,12 @@ it holds the code and is handed the network's credentials over the mesh.
 
 A node has joined once it registers with the gateway on that mesh from the EUI-64 it was added
 with. The list is in gateway-server's memory: a restart of the radio service stops the
-commissioner (the list's `commissioner` reads `disabled`), and a node still pending is added again.
+commissioner (the list's `commissioner` reads `disabled`), and a node still pending must be added again.
 The joining code goes to ot-daemon and nowhere else: no answer, log line, audit record or error
 carries it, and the image's ot-daemon is built without its CLI log. ot-daemon's own commissioner
-logs each joiner it adds, code included, at log level 4 (info) and above, which is off unless
-`OT_DAEMON_ARGS` raises it (`-d 4`); keep it below 4 while nodes are pending. Each node is added
+logs a joiner's code, at log level 4 (info) and above, whenever it adds or removes the joiner (its
+window ending included) and when the joiner's session starts or times out. That level is off
+unless `OT_DAEMON_ARGS` raises it (`-d 4`); keep it below 4 while any node is added. Each node is added
 by its own EUI-64, never as any joiner (`*`), and up to 16 wait at once.
 
 **Zigbee.** Zigbee runs with no mesh of the gateway's: Zigbee2MQTT drives the coordinator, and

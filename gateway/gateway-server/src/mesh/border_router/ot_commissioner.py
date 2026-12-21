@@ -161,6 +161,11 @@ class OtJoinerCommissioner(JoinerCommissioner):
         # NotFound: the daemon dropped it already (it joined, or its window
         # ended). InvalidState: the commissioner is not running, so it admits
         # no one. Either way the node is no longer admitted.
+        if _error_name(response) == "InvalidCommand":
+            raise CommissionerError(
+                "This gateway's Thread radio service has no commissioner. Update its openthread image.",
+                reason="unsupported",
+            )
         if response.error is not None and _error_name(response) not in {"NotFound", "InvalidState"}:
             raise CommissionerError(
                 f"The Thread radio would not remove the node ({_error_name(response)}).", reason="unavailable"

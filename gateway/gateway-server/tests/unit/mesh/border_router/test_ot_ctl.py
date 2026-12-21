@@ -178,6 +178,33 @@ def test_commissioner_events_are_taken_out_of_the_answer_and_reported() -> None:
     assert events == ["Commissioner: Joiner start 2a3b4c5d6e7f8091", "Commissioner: active"]
 
 
+def test_an_event_split_across_reads_is_read_whole_by_the_next_command() -> None:
+    """The daemon writes one event line in several writes; part may follow a Done in the same read."""
+    events: list[str] = []
+    session_script: dict[str, list[bytes | type[TimeoutError]]] = {
+        "commissioner start": [b"Done\r\n> Commissioner: Joiner connect 2a3b"],
+        "commissioner state": [b"4c5d6e7f8091\r\n> Commissioner: active", b"\r\nactive\r\nDone\r\n"],
+    }
+    session = FakeSession(session_script, [])
+    client = OtCtlClient("x", connect=lambda: session, on_event=events.append)
+    assert client.run_sync("commissioner start").ok
+    assert client.run_sync("commissioner state").lines == ("active",)
+    assert events == ["Commissioner: Joiner connect 2a3b4c5d6e7f8091", "Commissioner: active"]
+
+
+def test_an_event_after_done_in_the_same_read_is_reported() -> None:
+    events: list[str] = []
+    session_script: dict[str, list[bytes | type[TimeoutError]]] = {
+        "state": [b"leader\r\nDone\r\nCommissioner: Joiner end 2a3b4c5d6e7f8091\r\n"],
+        "channel": [b"25\r\nDone\r\n"],
+    }
+    session = FakeSession(session_script, [])
+    client = OtCtlClient("x", connect=lambda: session, on_event=events.append)
+    assert client.run_sync("state").lines == ("leader",)
+    assert client.run_sync("channel").lines == ("25",)
+    assert events == ["Commissioner: Joiner end 2a3b4c5d6e7f8091"]
+
+
 def test_commissioner_events_are_logged_by_default(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level("INFO")
     client, _, _ = _client({"state": [b"Commissioner: Joiner end 2a3b4c5d6e7f8091\r\nleader\r\nDone\r\n"]})

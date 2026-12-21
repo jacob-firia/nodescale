@@ -78,6 +78,9 @@ async def test_a_daemon_built_without_a_commissioner_says_so() -> None:
         await _commissioner(daemon).add_joiner(EUI64, SecretStr(CODE), 600)
     assert raised.value.reason == "unsupported"
     assert await _commissioner(daemon).state() == "unsupported"
+    with pytest.raises(CommissionerError) as raised:
+        await _commissioner(daemon).remove_joiner(EUI64)
+    assert raised.value.reason == "unsupported"
 
 
 async def test_a_full_joiner_table_is_refused_without_the_code() -> None:

@@ -31,8 +31,10 @@ Two properties of the daemon shape this client:
   commissioner the daemon writes its state changes and each joiner's progress
   (``Commissioner: active``, ``Commissioner: Joiner connect <id>``) to the
   session whenever they happen, so they arrive ahead of, or amid, the next
-  command's answer. The client takes every line that begins ``Commissioner: ``
-  out of the answer and logs it.
+  command's answer, and one line may come in several writes. The client takes
+  every line that begins ``Commissioner: `` out of the answer and logs it, and
+  keeps the start of one that follows a command's ``Done`` in the same read for
+  the next command, so a line split across reads is still read whole.
 
 A command that carries a secret (a joiner's joining code) is sent with
 ``redacted``: the text every error message and the response name it by, so the
@@ -169,6 +171,8 @@ class OtCtlClient:
         self._connect = connect if connect is not None else _unix_connector(socket_path)
         self._on_event = on_event if on_event is not None else _log_event
         self._conn: Connection | None = None
+        # What followed the last command's closing line in the same read.
+        self._pending = ""
         self._lock = threading.Lock()
 
     async def run(
@@ -231,6 +235,7 @@ class OtCtlClient:
             with contextlib.suppress(OSError):
                 self._conn.close()
             self._conn = None
+        self._pending = ""
 
     def _session(self) -> Connection:
         if self._conn is None:
@@ -267,7 +272,8 @@ class OtCtlClient:
         deadline = time.monotonic() + timeout
         conn.settimeout(timeout)
         conn.sendall(f"{command}\n".encode())
-        buffer = ""
+        buffer = self._pending
+        self._pending = ""
         lines: list[str] = []
         received_any = False
         while True:
@@ -286,7 +292,7 @@ class OtCtlClient:
             received_any = True
             buffer += chunk.decode("utf-8", errors="replace")
             *complete, buffer = buffer.split("\n")
-            for raw in complete:
+            for i, raw in enumerate(complete):
                 line = raw.rstrip("\r")
                 line = line.removeprefix(_PROMPT)
                 if line.startswith(_COMMISSIONER_EVENT):
@@ -294,8 +300,23 @@ class OtCtlClient:
                     continue
                 if _is_end(line):
                     error = None if line.startswith("Done") else line
+                    self._after_end(complete[i + 1 :], buffer)
                     return OtCtlResponse(command=label, lines=tuple(lines), error=error)
                 lines.append(line)
+
+
+    def _after_end(self, complete: list[str], partial: str) -> None:
+        # What came after a command's closing line in the same read is no
+        # command's answer: report its events now, and keep a partial line that
+        # may be the start of one for the next command to read whole. Anything
+        # else is dropped, so it can never end or join the next answer.
+        for raw in complete:
+            line = raw.rstrip("\r").removeprefix(_PROMPT)
+            if line.startswith(_COMMISSIONER_EVENT):
+                self._on_event(line)
+        text = partial.removeprefix(_PROMPT)
+        if _PROMPT.startswith(partial) or text.startswith(_COMMISSIONER_EVENT) or _COMMISSIONER_EVENT.startswith(text):
+            self._pending = partial
 
 
 def _log_event(line: str) -> None:
