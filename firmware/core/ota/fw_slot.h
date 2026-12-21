@@ -133,8 +133,9 @@ bool fw_slot_read_at(uint32_t offset, uint8_t *buf, size_t len);
 bool fw_slot_check_pending(void);
 
 /** From AppMain, about once a second (ota_mgr.c's tick): a check whose next
- *  slice the timer task could not schedule goes on, or ends as
- *  FW_SLOT_CHECK_NOT_RUN. */
+ *  slice the timer task could not schedule goes on, or ends (as
+ *  FW_SLOT_CHECK_NOT_RUN; a core delta's commit as a failed commit); and a
+ *  staged record whose boot check could not be scheduled is checked again. */
 void fw_slot_poll(void);
 
 /**

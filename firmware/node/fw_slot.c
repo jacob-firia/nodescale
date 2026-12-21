@@ -85,6 +85,10 @@ static bool s_committing;
 
 static bool s_check_pending;
 static bool s_leased;               /* a fed chip's update or a bundle install reads the slot */
+/* The staged record's boot check could not be scheduled: fw_slot_poll() runs
+ * the restore again, so the record is checked this boot once the loop has
+ * room. */
+static bool s_restore_again;
 static uint32_t s_gen;              /* fw_slot_generation() */
 static fw_image_target_t s_target;  /* the last begin's */
 static uint32_t s_image_size;       /* the last begin's, exact */
@@ -789,6 +793,10 @@ static void check_stalled(void)
 
 void fw_slot_poll(void)
 {
+  if (s_restore_again && !s_check_pending && !s_leased && s_staged.image_id == 0) {
+    s_restore_again = false;
+    fw_slot_restore_staged();
+  }
   if (!s_check_unscheduled) {
     return;
   }
@@ -1765,9 +1773,10 @@ static staged_nv_t s_restore;
 static void restore_done(fw_slot_check_result_t result)
 {
   if (result == FW_SLOT_CHECK_NOT_RUN) {
-    // Not checked, not wrong: the record stays for the next boot's check.
-    // This boot nothing is staged from it, and a download meanwhile
-    // replaces it.
+    // Not checked, not wrong: the record stays, and fw_slot_poll() checks it
+    // again. Until then nothing is staged from it, and the slot still counts
+    // as holding it (fw_slot_any_staged()).
+    s_restore_again = true;
     return;
   }
   if (result != FW_SLOT_CHECK_ARMED) {
@@ -1825,6 +1834,9 @@ void fw_slot_restore_staged(void)
   if (!fw_slot_check_start((fw_image_target_t)rec.target, rec.version, rec.size, rec.image_id, restore_done)) {
     core_log(APP_LOG_LEVEL_WARNING, "The staged record v%.1f was not re-checked: the check did not start\n",
                   (double)rec.version);
+    // Refused for want of its timer or a slice's scheduling, not a slot in
+    // use: fw_slot_poll() tries again.
+    s_restore_again = !s_check_pending && !s_leased;
   }
 }
 

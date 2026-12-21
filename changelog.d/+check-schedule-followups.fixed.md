@@ -1,0 +1,1 @@
+A staged image whose check at boot cannot be scheduled is checked again about once a second until the check runs. Before, its record held the slot for the rest of the boot, and every data file was refused until the next reboot.

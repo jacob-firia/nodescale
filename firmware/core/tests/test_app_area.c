@@ -590,6 +590,7 @@ static void boot(bool keep_nv)
   // fw_slot.c at power-on.
   s_armed_version = 0.0f;
   s_committing = s_check_pending = s_leased = s_held = false;
+  s_restore_again = false;
   memset(&s_staged, 0, sizeof s_staged);
   memset(s_erased, 0, sizeof s_erased);
   memset(s_node_obj, 0, sizeof s_node_obj);
@@ -1591,6 +1592,49 @@ static void a_check_that_cannot_be_scheduled(void)
   // Nothing holds the slot: the image comes again and arms.
   download(FW_IMAGE_MAIN, 65, false);
   CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+}
+
+// A staged record whose boot check cannot be scheduled: the record stays and
+// the slot counts as holding it, so a data file waits; AppMain's poll checks it
+// again, and once it passes the image is staged as it was.
+static void a_staged_record_whose_check_cannot_be_scheduled(void)
+{
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  uint32_t size = 65 * PAGE, crc = crc32_update(0, SLOT, size);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  fw_slot_stage_record(FW_IMAGE_MAIN, 2.5f, crc, size);
+  size_t keep = s_staged_len;
+  CHECK(keep != 0);
+  boot(true);
+  s_staged_len = keep;
+
+  // Its first slice is refused from AppMain.
+  fw_slot_restore_staged();
+  CHECK(fw_slot_check_pending() && ((fake_timer_t *)s_check_timer)->pending);
+  ((fake_timer_t *)s_check_timer)->pending = false;
+  fill_queue();
+  s_timer_refuse = true;
+  check_step(NULL);
+  run_posts();
+  CHECK(!fw_slot_check_pending() && s_staged.image_id == 0 && s_staged_len != 0);
+  CHECK(fw_slot_any_staged() && !fw_slot_begin(FW_IMAGE_DATA, PAGE));
+
+  // Still no room at the poll: refused again, the record kept.
+  fill_queue();
+  fw_slot_poll();
+  run_posts();
+  CHECK(!fw_slot_check_pending() && s_staged.image_id == 0 && s_staged_len != 0);
+  s_timer_refuse = false;
+
+  // Room at the next poll: checked, and staged from its record.
+  fw_slot_poll();
+  CHECK(fw_slot_check_pending());
+  drain_timer();
+  CHECK(!fw_slot_check_pending() && s_staged.image_id == crc && s_staged.target == FW_IMAGE_MAIN);
+  CHECK(fw_slot_armed_version() == 2.5f);
+  fw_slot_poll();
+  CHECK(!fw_slot_check_pending());
 }
 
 static void downloads_never_write_the_area(void)
@@ -3190,6 +3234,7 @@ int main(int argc, char *argv[])
   armed_refuses_every_writer();
   a_refused_commit_post_keeps_the_arm();
   a_check_that_cannot_be_scheduled();
+  a_staged_record_whose_check_cannot_be_scheduled();
   a_refused_commit_keeps_the_armed_version();
   committing_refuses_every_writer();
   the_commit_reboot_is_never_lost();
