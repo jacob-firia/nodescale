@@ -2239,6 +2239,30 @@ static void a_staged_bundle_that_fails_with_no_site_key_downloads_nothing(void)
   free(bad);
 }
 
+// The same before any gateway is heard: NO_SITE_KEY, not NET, since a
+// gateway heard later would not make the signed form installable.
+static void a_staged_bundle_that_fails_with_no_site_key_and_no_gateway_fails_as_no_site_key(void)
+{
+  uint8_t *bad = malloc(s_signed_len);
+  CHECK(bad != NULL);
+  memcpy(bad, s_signed, s_signed_len);
+  bad[s_signed_len / 2] ^= 0x01;   // in the hashed body
+  boot("meter", "meter");
+  s_gateway = false;
+  s_fetches = 0;
+  s_no_site_key = true;
+  s_bundle = bad;
+  s_bundle_len = s_signed_len;
+  s_staged = true;
+  (void)snprintf(s_app.set, sizeof s_app.set, "%s", s_vec_goal);
+  tick_for(10000);
+  CHECK(s_fetches == 0 && s_fetch_done == NULL && s_restarts == 0);
+  CHECK(s_app.sta == APP_STA_FAILED && s_app.err == APP_ERR_NO_SITE_KEY);
+  s_no_site_key = false;
+  s_staged = false;
+  free(bad);
+}
+
 static char *s_cli_argv[3];
 
 static void cli_install(void)
@@ -2408,6 +2432,8 @@ int main(int argc, char **argv)
        a_node_with_no_site_key_fails_the_goal_without_a_download, NULL},
       {"a staged bundle that fails with no site key downloads nothing",
        a_staged_bundle_that_fails_with_no_site_key_downloads_nothing, NULL},
+      {"a staged bundle that fails with no site key and no gateway fails as no site key",
+       a_staged_bundle_that_fails_with_no_site_key_and_no_gateway_fails_as_no_site_key, NULL},
       {"app install with no site key downloads nothing", app_install_with_no_site_key_downloads_nothing, NULL},
       {"a slot taken does not give up the transit file", a_slot_taken_does_not_give_up_the_transit_file, NULL},
       {"a read-back mismatch does not give up the delta", a_read_back_mismatch_does_not_give_up_the_delta, NULL},

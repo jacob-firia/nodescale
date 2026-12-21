@@ -1,1 +1,0 @@
-A secure node holding no site key, whose staged or rebuilt bundle fails its check, now fails the goal as NO_SITE_KEY at once. Before, it downloaded the whole signed bundle first, only for the signature check to refuse it for the same reason.

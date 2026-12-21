@@ -468,7 +468,9 @@ static fw_fetch_result_t s_fetch_result;   // fetch_done()'s, while the lock was
 // the signed form failing its own check ends the attempt. So is one a goal
 // finds staged (multicast's, or a download a reset cut short in its check);
 // one that fails before any gateway is heard (a goal's first tick after a
-// boot) ends the attempt as NET, retried, never latched in NV.
+// boot) ends the attempt as NET, retried, never latched in NV. On a secure
+// node holding no site key, any of these ends it at once as NO_SITE_KEY,
+// gateway or none, latched until a key is stored, as start_fetch() does.
 // A transfer that failed is tried again as it was. The bundle that runs is
 // the same in every form, and every form is checked the same way once staged
 // (verify()).
@@ -594,9 +596,11 @@ static bool refetch_signed(const char *why)
   strncpy(s_info.version, s_fetch_version, sizeof s_info.version - 1);
 #if defined(NODESCALE_SECURE_BUILD)
   // A node holding no site key refuses the signed form too, so it fails as
-  // NO_SITE_KEY without the download, as start_fetch() does.
+  // NO_SITE_KEY without the download, as start_fetch() does, gateway or none.
   if (site_key_get() == NULL) {
-    fail(APP_ERR_NO_SITE_KEY, bundle_sig_verdict_name(BUNDLE_SIG_NO_KEY));
+    char reason[96];   // the verdict, then why the slot's bundle failed
+    (void)snprintf(reason, sizeof reason, "%s (%s)", bundle_sig_verdict_name(BUNDLE_SIG_NO_KEY), why);
+    fail(APP_ERR_NO_SITE_KEY, reason);
     return true;
   }
 #endif
