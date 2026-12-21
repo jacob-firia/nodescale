@@ -291,9 +291,9 @@ macro(nodescale_core _nc_target)
     # (the RTOS setup, LEDs, NV, reset and the core port's lock) and network
     # port selection. The VM's port is below. What stays at -Og is the glue,
     # where a debugger is most wanted: each mesh's node code (ports/<mesh>/node;
-    # wp2_fg25_app builds both meshes' at -Os, in its own CMakeLists.txt),
-    # the runtime's app loop, core port and UART driver, and the project's
-    # target and mesh tables; to step through one of the
+    # wp2_fg25_app builds both meshes' and all its glue at -Os, in its own
+    # CMakeLists.txt), the runtime's app loop, core port and UART driver, and
+    # the project's target and mesh tables; to step through one of the
     # others, drop it from this list locally.
     sisdk_sources(_nc_slc_sdk_src slc)
     file(GLOB _nc_qcbor_src ${_fw}/core/cbor/src/*.c)
@@ -405,9 +405,10 @@ macro(nodescale_core_vm_ _nc_target)
         "FFCONF_H=\"${MICROPY_OOFATFS_DIR}/ffconf.h\""
     )
     # The interpreter's hot paths, as py/py.mk's CSUPEROPT does for Make ports
-    # (TheoryOfOps.md 8.4 rule 7).
-    set_property(SOURCE ${MICROPY_PY_DIR}/gc.c ${MICROPY_PY_DIR}/vm.c
-        APPEND PROPERTY COMPILE_OPTIONS "-O3")
+    # (TheoryOfOps.md 8.4 rule 7): vm.c at -O3 in every build, gc.c in a
+    # release build, and at -Os in a debug build, where the flash is the tighter.
+    set_property(SOURCE ${MICROPY_PY_DIR}/vm.c APPEND PROPERTY COMPILE_OPTIONS "-O3")
+    set_property(SOURCE ${MICROPY_PY_DIR}/gc.c APPEND PROPERTY COMPILE_OPTIONS "$<IF:$<CONFIG:debug>,-Os,-O3>")
     # The rest of the interpreter, its extension modules and its vendored
     # libraries at -Os in a debug build too: with MicroPython's own C at -Og
     # the debug image does not fit the core's region (6.1).
