@@ -189,19 +189,20 @@ parts' secure hardware is the Secure Engine. The image targets are `main` for th
   name. The joining code is made on the coprocessor from its cryptographic random source, kept
   there, and shown only by `ot pskd` at the node's USB (`ot` is USB-only over the mesh in a
   secure build); the joiner proves it with EC-JPAKE, so no one can test guesses offline, and the
-  network key reaches the node encrypted to it alone. The firmware's own copies of the code in
-  RAM are cleared once used, with stores the compiler cannot drop
+  network key reaches the node encrypted to it alone. In a secure build the firmware's own
+  copies of the code in RAM are cleared once used, with stores the compiler cannot drop
   (`firmware/core/secure_zero.h`): on the coprocessor, where it is made, read for the joiner and
   printed for `ot pskd`; the link's message and frame buffers on both chips; and the main SoC's
   `ot` reply and console reply. Other copies stay in RAM until later data overwrites them, with
-  no firm limit on how long on a quiet node: the UART driver's receive ring for the link on each
-  chip (the SDK's, never cleared on read), a link frame kept after a write that failed or timed
+  no firm limit on how long on a quiet node: the main SoC's UART driver receive ring for the link
+  (the SDK's, never cleared on read), a link frame kept after a write that failed or timed
   out, the dev-kit image's loopback ring between its two halves, the console's output stream,
   and OpenThread's own copies (a local in its joiner start, and the one in its secure transport
   until the next join replaces it). Reading any of them takes a debug cable on the chip, or code
-  running on it. A secure Wi-SUN build needs the owner's certificate chain at build time and
-  refuses the demonstration one. `secure_build.sh` scans every secure image for those bytes and for the join
-  by name's text, and the same scan finds them in every dev image. On the gateway, `gw-site-join`
+  running on it. A dev build also runs `ot pskd` from the gateway's `cmd`, which sends the answer
+  over the mesh, and from `nodescale.cli.run()`, and keeps those answers uncleared. A secure
+  Wi-SUN build needs the owner's certificate chain at build time and refuses the demonstration
+  one. `secure_build.sh` scans every secure image for those bytes and for the join by name's text, and the same scan finds them in every dev image. On the gateway, `gw-site-join`
   prints the lines to type at a node's USB, and warns when the network still uses the default
   key.
 - **Does not cover:** a captured node. Its flash holds the network's credentials (the Thread
@@ -218,7 +219,7 @@ parts' secure hardware is the Secure Engine. The image targets are `main` for th
   `firmware/core/tests/test_thread_pskd.c::valid`, `firmware/core/tests/test_thread_pskd.c::made`,
   `firmware/core/tests/test_uart_frame.c::test_frames_cleared`,
   `firmware/core/tests/test_coproc_core.c::test_a_sent_message_leaves_nothing_in_the_link_buffer`,
-  `firmware/core/tests/test_cli_vm.c::deferred_command`
+  `firmware/core/tests/test_cli_vm.c::main` (its last checks)
 - **Board:** `board:owner-wisun-credentials`, `board:thread-join-string`, `board:thread-joiner`
 
 ## 9. What holds the gateway, or the mesh, can still do
