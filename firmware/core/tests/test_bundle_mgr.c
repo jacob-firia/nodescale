@@ -2225,8 +2225,8 @@ static void a_staged_bundle_that_fails_with_no_site_key_downloads_nothing(void)
   CHECK(s_fetches == 0 && s_fetch_done == NULL && s_restarts == 0);
   CHECK(s_app.sta == APP_STA_FAILED && s_app.err == APP_ERR_NO_SITE_KEY);
   char want[160];
-  (void)snprintf(want, sizeof want, "%.*s %s failed: no site key stored", (int)(strchr(s_vec_goal, '@') - s_vec_goal),
-                 s_vec_goal, strchr(s_vec_goal, '@') + 1);
+  (void)snprintf(want, sizeof want, "%.*s %s failed: no site key stored (hash mismatch)",
+                 (int)(strchr(s_vec_goal, '@') - s_vec_goal), s_vec_goal, strchr(s_vec_goal, '@') + 1);
   CHECK(strstr(show(), want) != NULL);
   s_no_site_key = false;
   s_staged = false;
@@ -2258,6 +2258,7 @@ static void a_staged_bundle_that_fails_with_no_site_key_and_no_gateway_fails_as_
   tick_for(10000);
   CHECK(s_fetches == 0 && s_fetch_done == NULL && s_restarts == 0);
   CHECK(s_app.sta == APP_STA_FAILED && s_app.err == APP_ERR_NO_SITE_KEY);
+  CHECK(strstr(show(), "failed: no site key stored (hash mismatch)") != NULL);
   s_no_site_key = false;
   s_staged = false;
   free(bad);
