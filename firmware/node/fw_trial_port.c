@@ -82,10 +82,10 @@ static bool drop_staged(void *ctx)
 {
   (void)ctx;
   if (!fw_slot_drop_staged(s_trial.drop_version)) {
-    core_log(APP_LOG_LEVEL_ERROR, "ERROR: the staged commit of a trial taken back did not drop\n");
+    core_log(APP_LOG_LEVEL_ERROR, "ERROR: trial take-back drop failed\n");
     return false;
   }
-  core_log(APP_LOG_LEVEL_WARNING, "Self-recovery: core v%.1f takes its trial back; its staged commit is gone\n",
+  core_log(APP_LOG_LEVEL_WARNING, "Self-recovery: core v%.1f took its trial back\n",
            (double)FW_MAIN_VERSION);
   return true;
 }
