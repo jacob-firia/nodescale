@@ -1,0 +1,1 @@
+A debug build compiles MicroPython's garbage collector (`py/gc.c`) at `-Os` rather than `-O3`, which leaves the debug wp2_fg25_app image 696 bytes more flash; collections run slower on a debug image. Release builds are unchanged, and `py/vm.c` stays at `-O3` in every build.
