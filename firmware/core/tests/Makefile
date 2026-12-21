@@ -64,6 +64,8 @@
 # and move every record in, and the same trials with no reserve do not all.
 # test_nv_refused: nodescale.nv's refusal line (node/nv_refused.h): one,
 # then one a minute at most with the count since.
+# test_nv_text: a stored network name (node/nv_text.h) read back at its
+# stored length, against an NVM3 that refuses a longer read as the SDK's does.
 # test_nv_budget: nodescale.nv's write budget (node/nv_budget.h): 8 KB at
 # power-on, 1 KB an hour, kept across a reset.
 # test_heap_guard: the heap guard's floors (node/heap_guard.h), the
@@ -194,7 +196,7 @@ TESTS := $(BUILD)/test_log_ring $(BUILD)/test_node_contact $(BUILD)/test_data_mo
          $(BUILD)/test_qstr_pool \
          $(BUILD)/test_float_text $(BUILD)/test_float_text_novm $(BUILD)/test_slot_plan $(BUILD)/test_hold_plan $(BUILD)/test_trial_plan \
          $(BUILD)/test_trial_claim $(BUILD)/test_supervisor_heap $(BUILD)/test_nv_stage $(BUILD)/test_nv_reserve \
-         $(BUILD)/test_nv_refused $(BUILD)/test_nv_budget $(BUILD)/test_heap_guard $(BUILD)/test_utc_s \
+         $(BUILD)/test_nv_refused $(BUILD)/test_nv_text $(BUILD)/test_nv_budget $(BUILD)/test_heap_guard $(BUILD)/test_utc_s \
          $(BUILD)/test_app_area $(BUILD)/test_bundle_mgr $(BUILD)/test_bundle_mgr_secure $(BUILD)/test_fw_target \
          $(BUILD)/test_uart_frame $(BUILD)/test_uart_frame_link $(BUILD)/test_uart_frame_boot \
          $(BUILD)/test_hex_decode $(BUILD)/test_ble_ad $(BUILD)/test_ble_core_listen \
@@ -286,6 +288,9 @@ $(BUILD)/test_nv_reserve: test_nv_reserve.c $(NODE)/nv_stage.c $(NODE)/nv_stage.
 
 $(BUILD)/test_nv_refused: test_nv_refused.c $(NODE)/nv_refused.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote $(NODE) -o $@ $<
+
+$(BUILD)/test_nv_text: test_nv_text.c $(NODE)/nv_text.c $(NODE)/nv_text.h host/nvm3_default.h | $(BUILD)
+	$(CC) $(CFLAGS) $(SAN) -iquote host -iquote $(NODE) -o $@ test_nv_text.c $(NODE)/nv_text.c
 
 $(BUILD)/test_nv_budget: test_nv_budget.c $(NODE)/nv_budget.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote $(NODE) -o $@ $<

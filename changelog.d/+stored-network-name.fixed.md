@@ -1,0 +1,1 @@
+A node reads its stored network name at the length it was stored. Before, a Thread node with a stored name shorter than 16 characters joined the board's default network instead, and the bare `wisun name` showed the default rather than the name a Wi-SUN node joins with (which `net` showed correctly).
