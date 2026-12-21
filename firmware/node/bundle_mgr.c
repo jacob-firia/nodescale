@@ -592,6 +592,14 @@ static bool refetch_signed(const char *why)
   memset(&s_info, 0, sizeof s_info);
   strncpy(s_info.app, s_fetch_app, sizeof s_info.app - 1);
   strncpy(s_info.version, s_fetch_version, sizeof s_info.version - 1);
+#if defined(NODESCALE_SECURE_BUILD)
+  // A node holding no site key refuses the signed form too, so it fails as
+  // NO_SITE_KEY without the download, as start_fetch() does.
+  if (site_key_get() == NULL) {
+    fail(APP_ERR_NO_SITE_KEY, bundle_sig_verdict_name(BUNDLE_SIG_NO_KEY));
+    return true;
+  }
+#endif
   if (!net_core_gateway(&s_fetch_gateway)) {
     char reason[96];   // why it is not fetched signed, then why the slot's bundle failed
     (void)snprintf(reason, sizeof reason, "no gateway heard to fetch it signed (%s)", why);
