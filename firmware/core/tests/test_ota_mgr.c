@@ -5,7 +5,8 @@
 // (node/fw_trial_port.c) and policy (ota/fw_trial.c), and the slot
 // (fw_slot_owner.h) stubbed: a goal that does not name the armed image disarms
 // it, except the previous core a revert fetched, which the trial holds for its
-// install.
+// install. Then a core delta's fetch: what gives the delta up for the whole
+// image, and what tries it again.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,8 +55,9 @@ bool fw_slot_commit_if_armed(float version) { (void)version; return false; }
 void fw_slot_delta_goal_seen(float goal, float cur) { (void)goal; (void)cur; }
 void fw_slot_retire_coproc_if_running(float cur, float goal) { (void)cur; (void)goal; }
 float fw_slot_coproc_staged_version(void) { return 0.0f; }
-bool fw_slot_delta_wanted(float version) { (void)version; return false; }
-void fw_slot_delta_refuse(float version) { (void)version; }
+static bool s_delta_refused = true;   // the slot's refusal of the goal's delta
+bool fw_slot_delta_wanted(float version) { (void)version; return !s_delta_refused; }
+void fw_slot_delta_refuse(float version) { (void)version; s_delta_refused = true; }
 void fw_slot_restore_staged(void) {}
 void fw_slot_claim_commit_reset(void) {}
 uint32_t fw_slot_staged_image_id(void) { return 0; }
@@ -64,8 +66,12 @@ float fw_slot_staged_version(void) { return 0.0f; }
 bool fw_slot_drop_staged(float version) { (void)version; return true; }  // nothing staged to drop
 void fw_slot_get_stats(fw_slot_stats_t *out) { memset(out, 0, sizeof *out); }
 
-// Nothing else runs: no fetch, no DFU, no multicast, no gateway known.
-bool fw_fetch_active(void) { return false; }
+// Nothing else runs: no DFU, no multicast; a fetch only where a case knows a
+// gateway, ended by hand (fetch_ends()).
+static bool s_gateway;
+static fw_fetch_done_fn s_fetch_done;
+static fw_image_target_t s_fetching;
+bool fw_fetch_active(void) { return s_fetch_done != NULL; }
 void fw_fetch_abort(void) {}
 void fw_fetch_filename(char *buf, size_t len, fw_image_target_t target, float version)
 {
@@ -75,8 +81,10 @@ void fw_fetch_filename(char *buf, size_t len, fw_image_target_t target, float ve
 bool fw_fetch_start_file(fw_image_target_t target, const char *name, float version, const net_addr_t *gateway,
                          fw_fetch_done_fn done)
 {
-  (void)target, (void)name, (void)version, (void)gateway, (void)done;
-  return false;
+  (void)name, (void)version, (void)gateway;
+  s_fetching = target;
+  s_fetch_done = done;
+  return true;
 }
 bool coproc_dfu_active(void) { return false; }
 bool coproc_dfu_start(coproc_dfu_done_fn done) { (void)done; return false; }
@@ -87,7 +95,7 @@ void mfota_rx_get_status(mfota_rx_status_t *out) { memset(out, 0, sizeof *out); 
 void mfota_asm_get_status(mfota_asm_status_t *out) { memset(out, 0, sizeof *out); }
 static mfota_asm_stats_t s_asm_stats;
 const mfota_asm_stats_t *mfota_asm_get_stats(void) { return &s_asm_stats; }
-bool net_core_gateway(net_addr_t *out) { (void)out; return false; }
+bool net_core_gateway(net_addr_t *out) { memset(out, 0, sizeof *out); return s_gateway; }
 bool net_core_registered(void) { return false; }
 bool fw_fetch_start(fw_image_target_t target, float version, const net_addr_t *gateway, fw_fetch_done_fn done)
 {
@@ -99,7 +107,8 @@ void tftp_get_get_status(tftp_get_status_t *out) { memset(out, 0, sizeof *out); 
 const char *tftp_get_result_name(tftp_get_result_t r) { (void)r; return "?"; }
 
 // The runtime: the last tick registered is captured to be run by hand; time
-// stands still.
+// moves only by hand.
+static uint64_t s_now_ms = 1000000u;
 static PeriodicEventHandler_t s_tick;
 app_timer_t register_periodic_event(PeriodicEventHandler_t handler, uint32_t period_ms)
 {
@@ -111,7 +120,7 @@ void post_event_handler_delayed(AppEventHandler_t func, void *arg, uint32_t dela
 {
   (void)func, (void)arg, (void)delay_ms;
 }
-uint64_t get_system_time_ms(void) { return 1000000u; }
+uint64_t get_system_time_ms(void) { return s_now_ms; }
 uint64_t core_uptime_ms(void) { return 1000000u; }   // the log's timestamps
 void cli_register(const char *name, void (*fn)(int, char **), const char *help) { (void)name, (void)fn, (void)help; }
 sl_status_t commit_nv(void) { return SL_STATUS_OK; }
@@ -200,6 +209,67 @@ static void tick_with(float cur, float goal, float armed)
   s_ota_tick(NULL);
 }
 
+// The next fetch the manager starts for the goal, past the wait between
+// attempts: what it asks for.
+static fw_image_target_t next_fetch(void)
+{
+  s_now_ms += HOLDOFF_MS;
+  s_fetching = (fw_image_target_t)0;
+  s_ota_tick(NULL);
+  CHECK(s_fetch_done != NULL);
+  return s_fetching;
+}
+
+static void fetch_ends(fw_fetch_result_t result)
+{
+  fw_fetch_done_fn done = s_fetch_done;
+  s_fetch_done = NULL;
+  if (done != NULL) {
+    done(result);
+  }
+}
+
+// A delta's fetch that ends for what says nothing of the delta (the slot, or
+// an image that reads back wrong) is tried again as a delta while its attempts
+// last, then the goal is fetched whole, with all of the GBL's attempts.
+static void a_delta_outlives_a_passing_failure(fw_fetch_result_t result)
+{
+  fw_target_props_t self = fw_target_props(fw_target_applied(FW_APPLY_SELF), features_get_node());
+  fw_image_target_t whole = fw_target_applied(FW_APPLY_SELF)->target;
+  s_self_fetch = (fetch_goal_t){0};
+  *self.sta = FW_OTA_IDLE;
+  s_gateway = true;
+  s_delta_refused = false;
+  for (int i = 0; i < FETCH_ATTEMPTS; i++) {
+    CHECK(next_fetch() == FW_IMAGE_CORE_D);
+    fetch_ends(result);
+  }
+  CHECK(s_delta_refused);
+  for (int i = 0; i < FETCH_ATTEMPTS; i++) {
+    CHECK(*self.sta == FW_OTA_DOWNLOADING);
+    CHECK(next_fetch() == whole);
+    fetch_ends(result);
+  }
+  CHECK(*self.sta == FW_OTA_ERROR);
+}
+
+// One the slot refused, or a check that ended with the delta refused, is
+// given up at once.
+static void a_delta_refused_is_given_up(fw_fetch_result_t result)
+{
+  fw_target_props_t self = fw_target_props(fw_target_applied(FW_APPLY_SELF), features_get_node());
+  fw_image_target_t whole = fw_target_applied(FW_APPLY_SELF)->target;
+  s_self_fetch = (fetch_goal_t){0};
+  *self.sta = FW_OTA_IDLE;
+  s_delta_refused = false;
+  CHECK(next_fetch() == FW_IMAGE_CORE_D);
+  s_delta_refused = result == FW_FETCH_SLOT;   // as the check that stalled left it
+  fetch_ends(result);
+  CHECK(s_delta_refused && s_self_fetch.attempts == 0);
+  CHECK(next_fetch() == whole);
+  fetch_ends(FW_FETCH_OK);
+}
+
 int main(void)
 {
   ota_mgr_init();
@@ -230,6 +300,16 @@ int main(void)
   // During a revert, an image other than the previous core still follows the goal.
   tick_with(NEW, NEW, THIRD);
   CHECK(s_armed == 0.0f && s_disarms == 1);
+
+  boot_trial(false);
+  s_gateway = true;
+  tick_with(NEW, 0.0f, 0.0f);
+  *fw_target_props(fw_target_applied(FW_APPLY_SELF), features_get_node()).goal = THIRD;
+  a_delta_outlives_a_passing_failure(FW_FETCH_SLOT);
+  a_delta_outlives_a_passing_failure(FW_FETCH_CRC);
+  a_delta_refused_is_given_up(FW_FETCH_REFUSED);
+  a_delta_refused_is_given_up(FW_FETCH_NOT_FOUND);
+  a_delta_refused_is_given_up(FW_FETCH_SLOT);
 
   if (s_failures != 0) {
     printf("test_ota_mgr: %d failed\n", s_failures);

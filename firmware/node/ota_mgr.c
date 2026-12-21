@@ -260,9 +260,14 @@ static void fetch_done(fw_fetch_result_t result)
   fetch_goal_t *g = fetch_goal_of(s_fetch_target);
   s_fetch_mine = false;
   s_last_end_ms = get_system_time_ms();
-  if (s_fetch_delta && result != FW_FETCH_OK && result != FW_FETCH_NET) {
-    // Not on the gateway, refused at its first block, or not rebuilt: the
-    // goal is fetched whole, with the GBL's own attempts.
+  // A slot busy or taken, or one that reads back wrong, says nothing of the
+  // delta: it is tried again while its attempts last, unless its check has
+  // refused it (one that stalled after the base).
+  bool again = (result == FW_FETCH_SLOT || result == FW_FETCH_CRC) && g->attempts < FETCH_ATTEMPTS &&
+               fw_slot_delta_wanted(s_fetch_version);
+  if (s_fetch_delta && result != FW_FETCH_OK && result != FW_FETCH_NET && !again) {
+    // Not on the gateway, refused at its first block, not rebuilt, or out of
+    // attempts: the goal is fetched whole, with the GBL's own attempts.
     fw_slot_delta_refuse(s_fetch_version);
     g->attempts = 0;
     return;
@@ -389,6 +394,8 @@ static void tick(void *arg)
   if (s_restore_in > 0 && --s_restore_in == 0) {
     fw_slot_restore_staged();
   }
+  // Its restore may finish a check, whose outcome moves the words and the
+  // slot: nothing below may rest on what was read of either before it.
   fw_slot_poll();
   mfota_rx_tick();
   if (coproc_dfu_active()) {
