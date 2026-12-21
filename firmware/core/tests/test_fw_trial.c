@@ -21,7 +21,11 @@
 // boot, fw_trial_boot_steps() (drop the staged image of a commit the core took
 // its trial back from, then save), the policy's one copy of that order, a step
 // each, which host/trial_port_order.py holds the port to calling; each second,
-// confirm if the core can, then do what fw_trial_next() asks. As in the port, whichever core runs confirms
+// confirm if the core can, then do what fw_trial_next() asks. Ahead of that,
+// the OTA manager's tick (firmware/node/ota_mgr.c) disarms an armed image the
+// goal does not name, unless fw_trial_keeps_armed() holds it; the goal names the
+// third once the gateway rolls it out, or the new core where a scenario keeps it
+// through the revert. As in the port, whichever core runs confirms
 // once it is registered, the old core included, and a commit's reboot waits a
 // moment (fw_slot.c's COMMIT_DELAY_MS) in which the outgoing core's whole tick
 // still runs, at that core's own uptime: the old core commits long after its
@@ -93,34 +97,45 @@ typedef struct {
                            // (FW_TRIAL_ON_TRIAL, FW_TRIAL_REVERTING, FW_TRIAL_AWAITING; 0: never)
   unsigned ends;           // end_t: the end states this scenario may reach
   bool usb;                // an operator arms FIX over USB once the node awaits, for the gateway to commit
+  bool goal_new;           // the goal still names the new core through the revert
 } scenario_t;
 
 static const scenario_t SCENARIOS[] = {
-    {"a good core confirms", true, 0, 0, 0, 0.0f, 0, END_CONFIRMED, false},
-    {"a core that never registers is replaced", false, 0, 0, 0, 0.0f, 0, END_REINSTALLED, false},
-    {"a crash-looping core is replaced", false, 50000, 0, 0, 0.0f, 0, END_REINSTALLED, false},
-    {"a fetch that keeps failing awaits", false, 0, -1, 0, 0.0f, 0, END_AWAITING, false},
-    {"a crash-looping core whose fetch keeps failing awaits", false, 50000, -1, 0, 0.0f, 0, END_AWAITING, false},
-    {"the old core comes back when the gateway does", false, 0, 5, 0, 0.0f, 0, END_REINSTALLED, false},
-    {"a TFTP failure is retried", false, 0, 1, 0, 0.0f, 0, END_REINSTALLED, false},
+    {"a good core confirms", true, 0, 0, 0, 0.0f, 0, END_CONFIRMED, false, false},
+    {"a core that never registers is replaced", false, 0, 0, 0, 0.0f, 0, END_REINSTALLED, false, false},
+    {"a crash-looping core is replaced", false, 50000, 0, 0, 0.0f, 0, END_REINSTALLED, false, false},
+    {"a fetch that keeps failing awaits", false, 0, -1, 0, 0.0f, 0, END_AWAITING, false, false},
+    {"a crash-looping core whose fetch keeps failing awaits", false, 50000, -1, 0, 0.0f, 0, END_AWAITING, false,
+     false},
+    {"the old core comes back when the gateway does", false, 0, 5, 0, 0.0f, 0, END_REINSTALLED, false, false},
+    {"a TFTP failure is retried", false, 0, 1, 0, 0.0f, 0, END_REINSTALLED, false, false},
     {"a good core behind a gateway outage", true, 0, 0, 20u * 60u * 1000u, 0.0f, 0,
-     END_CONFIRMED | END_REINSTALLED, false},
-    {"a refused install leaves the old core", true, 0, 0, 0, NEW, 0, END_UNCHANGED, false},
-    {"a bad core on trial that commits a bad third is replaced", false, 0, 0, 0, 0.0f, FW_TRIAL_ON_TRIAL, END_REINSTALLED, false},
+     END_CONFIRMED | END_REINSTALLED, false, false},
+    {"a refused install leaves the old core", true, 0, 0, 0, NEW, 0, END_UNCHANGED, false, false},
+    {"a core whose goal still names it is replaced", false, 0, 0, 0, 0.0f, 0, END_REINSTALLED, false, true},
+    {"a crash-looping core whose goal still names it is replaced", false, 50000, 0, 0, 0.0f, 0, END_REINSTALLED,
+     false, true},
+    {"a bad core on trial that commits a bad third is replaced", false, 0, 0, 0, 0.0f, FW_TRIAL_ON_TRIAL,
+     END_REINSTALLED, false, false},
     // A known limit (FirmwareUpdate.md §2.3): the goal arms the dropped third
     // again, and once the node awaits, the gateway no longer commits it.
     {"a bad core on trial whose third is refused is replaced, or awaits behind the third the goal arms again", false,
-     0, 0, 0, THIRD, FW_TRIAL_ON_TRIAL, END_REINSTALLED | END_GOAL_ARMED, false},
-    {"a good core on trial that commits a bad third", true, 0, 0, 0, 0.0f, FW_TRIAL_ON_TRIAL, END_CONFIRMED | END_REINSTALLED, false},
+     0, 0, 0, THIRD, FW_TRIAL_ON_TRIAL, END_REINSTALLED | END_GOAL_ARMED, false, false},
+    {"a good core on trial that commits a bad third", true, 0, 0, 0, 0.0f, FW_TRIAL_ON_TRIAL,
+     END_CONFIRMED | END_REINSTALLED, false, false},
     {"a reverting core that commits a bad third is replaced", false, 0, 2, 0, 0.0f, FW_TRIAL_REVERTING,
-     END_REINSTALLED, false},
+     END_REINSTALLED, false, false},
     {"an awaiting core that commits a bad third is replaced", false, 0, 5, 0, 0.0f, FW_TRIAL_AWAITING,
-     END_REINSTALLED, false},
+     END_REINSTALLED, false, false},
     {"a reverting core whose third is refused is replaced", false, 0, 2, 0, THIRD, FW_TRIAL_REVERTING,
-     END_REINSTALLED, false},
-    {"a bad third behind a failing gateway awaits", false, 0, -1, 0, 0.0f, FW_TRIAL_ON_TRIAL, END_AWAITING, false},
-    {"an awaiting node keeps a core armed over USB for its commit", false, 0, -1, 0, 0.0f, 0, END_RESCUED,
-     true},
+     END_REINSTALLED, false, false},
+    {"a bad third behind a failing gateway awaits", false, 0, -1, 0, 0.0f, FW_TRIAL_ON_TRIAL, END_AWAITING, false,
+     false},
+    // The goal is 0 here: a goal naming another version would disarm the core
+    // armed over USB, as it disarms any image but the previous core a revert
+    // holds (FirmwareUpdate.md §2.3).
+    {"an awaiting node keeps a core armed over USB for its commit", false, 0, -1, 0, 0.0f, 0, END_RESCUED, true,
+     false},
 };
 
 // ------------------------------------------------------------------ the node
@@ -132,7 +147,7 @@ typedef struct {
   float running;
   float slot_staged;       // the slot's image with its staged record: armed again after a reboot's restore
   float to_bootload;       // installed at the commit's reboot (cleared by any reset)
-  bool goal_third;         // the goal names the third, until the running core changes (the stale goal dropped)
+  bool goal_third;         // the goal names the third, until a core it does not name runs (the stale goal dropped)
   bool third_from_goal;    // the staged third is the goal's download, not a commit's
   // This boot's.
   fw_trial_t t;
@@ -249,8 +264,8 @@ static void boot(node_t *n, const scenario_t *sc)
   n->staged_since_boot = false;
   n->usb_held = false;  // a session a reset cuts short wrote nothing that stays staged
   n->goal_fetching = false;
-  if (n->running != NEW) {
-    n->goal_third = false;  // the running core changed: the goal is dropped (ota_mgr.c)
+  if (n->running != NEW && n->running != THIRD) {
+    n->goal_third = false;  // a core the goal does not name runs: the goal is dropped (ota_mgr.c)
   }
   fw_trial_boot(&n->t, n->nv_present ? &n->nv : NULL, n->running);
   see_state(n);
@@ -301,6 +316,18 @@ static void save(node_t *n)
 static bool gateway_up(const node_t *n, const scenario_t *sc)
 {
   return n->now_ms >= sc->gateway_down_ms;
+}
+
+// The goal the node holds for its own core (ota_mgr.c's): the third once the
+// gateway rolls it out, else the new core while it runs where the scenario keeps
+// the goal naming it through the revert; 0 once a core the goal does not name
+// runs (drop_stale_goal()).
+static float goal_of(const node_t *n, const scenario_t *sc)
+{
+  if (n->goal_third) {
+    return THIRD;
+  }
+  return sc->goal_new && n->running == NEW ? NEW : 0.0f;
 }
 
 // The running core has heard the coprocessor link and the gateway has acknowledged its
@@ -405,6 +432,15 @@ static bool tick(node_t *n, const scenario_t *sc)
     if (step(n, sc)) {
       return true;
     }
+  }
+  // The OTA manager's tick (firmware/node/ota_mgr.c), ahead of the trial's: a
+  // goal that does not name the armed image disarms it and forgets its staged
+  // record (fw_slot_disarm_for()), unless the trial keeps it, the previous core
+  // held for the revert's install.
+  float goal = goal_of(n, sc);
+  if (goal != 0.0f && n->slot_armed > 0.0f && n->slot_armed != goal && !fw_trial_keeps_armed(&n->t, n->slot_armed)) {
+    n->slot_armed = 0.0f;
+    n->slot_staged = 0.0f;
   }
   confirm_if_registered(n, sc);
 
@@ -656,6 +692,32 @@ static void test_goal_after_revert(void)
     FAIL("a goal for another version does not release the record");
   }
   printf("  ok: the reverted version is refused until the goal names another\n");
+}
+
+// The previous core a revert holds armed is the trial's: kept while reverting
+// or awaiting, and only that image; with no revert, nothing is.
+static void test_keeps_armed(void)
+{
+  snprintf(g_run, sizeof g_run, "the image a revert keeps armed");
+  const struct {
+    uint8_t state;
+    float armed;
+    bool kept;
+  } cases[] = {
+      {FW_TRIAL_REVERTING, OLD, true},   {FW_TRIAL_AWAITING, OLD, true},  {FW_TRIAL_REVERTING, NEW, false},
+      {FW_TRIAL_AWAITING, THIRD, false}, {FW_TRIAL_REVERTING, 0.0f, false}, {FW_TRIAL_ON_TRIAL, OLD, false},
+      {FW_TRIAL_REVERTED, OLD, false},   {FW_TRIAL_NONE, OLD, false},
+  };
+  for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    fw_trial_t t;
+    memset(&t, 0, sizeof t);
+    t.rec = (fw_trial_record_t){FW_TRIAL_MAGIC, cases[i].state, 0, 0, 0, NEW, OLD};
+    if (fw_trial_keeps_armed(&t, cases[i].armed) != cases[i].kept) {
+      FAIL("%s with v%.1f armed: kept %d, not %d", fw_trial_state_name((fw_trial_state_t)cases[i].state),
+           (double)cases[i].armed, !cases[i].kept, cases[i].kept);
+    }
+  }
+  printf("  ok: a revert keeps the previous core armed, and nothing else\n");
 }
 
 static void test_records(void)
@@ -1003,6 +1065,7 @@ int main(void)
     }
   }
   test_goal_after_revert();
+  test_keeps_armed();
   test_records();
   test_outgoing_core();
   test_reset_before_install();
