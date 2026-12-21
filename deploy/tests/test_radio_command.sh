@@ -27,7 +27,8 @@ cat > "$TMP/bin/docker" <<'STUB'
 shift 5
 case "$1" in
     ps) cat "$RADIO_TEST/running" ;;
-    *) echo "docker $*" >> "$RADIO_TEST/log" ;;
+    *) echo "docker $*" >> "$RADIO_TEST/log"
+       [ "$*" != "stop openthread" ] || [ ! -e "$RADIO_TEST/slow" ] || sleep 1 ;;
 esac
 STUB
 cat > "$TMP/bin/nodescale-radio" <<'STUB'
@@ -73,6 +74,24 @@ for sig in INT HUP TERM; do
         '[ $RC != 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\ndocker start wisun-br'"'"' ]'
 done
 : > "$TMP/signal"
+
+# Ctrl-C while the second service stops: the first is started again, and the tool not run.
+printf 'wisun-br\nopenthread\n' > "$TMP/running"; echo 0 > "$TMP/rc"; : > "$TMP/log"; touch "$TMP/slow"
+set -m   # else a background job starts with SIGINT ignored
+"$CMD" radio convert --relay r.gbl 2> /dev/null &
+pid=$!
+set +m
+sleep 0.4; kill -INT "$pid"; wait "$pid"; RC=$?
+rm -f "$TMP/slow"; LOG="$(cat "$TMP/log")"
+expect "Ctrl-C while stopping: no tool, and both services start again" \
+    '[ $RC != 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\ndocker stop openthread\ndocker start wisun-br\ndocker start openthread'"'"' ]'
+
+# A dropped SSH session with no terminal: stderr is a pipe no one reads.
+printf 'wisun-br\n' > "$TMP/running"; : > "$TMP/log"
+{ "$CMD" radio flash subghz /x.gbl 2>&1 > /dev/null; echo $? > "$TMP/piperc"; } | true
+LOG="$(cat "$TMP/log")"
+expect "a closed stderr pipe: wisun-br still starts again" \
+    '[ "$(cat "$TMP/piperc")" = 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\ndocker start wisun-br'"'"' ]'
 
 run '' 0 flash
 expect "a missing radio is usage, and nothing is stopped" '[ $RC = 2 ] && [ -z "$LOG" ]'

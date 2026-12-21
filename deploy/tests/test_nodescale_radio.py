@@ -19,6 +19,8 @@ import importlib.util
 import os
 import pty
 import select
+import signal
+import subprocess
 import struct
 import sys
 import tempfile
@@ -107,11 +109,12 @@ class FakeXmodem(threading.Thread):
             head = self.tty.read(1)
             if head == bytes([nr.EOT]):
                 ok = self.verify
+                # Recorded before the answer, which the tool may return on at once.
+                if ok:
+                    self.uploads.append(data)
                 self.tty.write(bytes([nr.ACK if ok else nr.CAN]))
                 self.tty.write(b"\r\nSerial upload complete\r\n" if ok else b"\r\nSerial upload aborted\r\n")
                 self.tty.write(MENU)
-                if ok:
-                    self.uploads.append(data)
                 return
             rest = self.tty.read(132)
             block = head + rest
@@ -158,8 +161,8 @@ class FakeNodeLink(threading.Thread):
             if name == "hello":
                 self._reply("re", [args[0], 0, 1, 2])
             elif name == "bootloader":
-                self._reply("re", [args[0], 0])
                 self.in_bootloader = True
+                self._reply("re", [args[0], 0])
             return
         if name == "get":
             self._reply("ret", [args[0], -102, 0, 0])
@@ -212,6 +215,7 @@ class Base(unittest.TestCase):
             f"open({str(self.log)!r}, 'a').write('input ' + ' '.join(sys.argv[1:]) + '\\n')\n"
         )
         get.chmod(0o755)
+        self.gpioset, self.gpioget = str(fake), str(get)
         self.lines = nr.Lines(str(fake), str(get))
         self.ttys: list[Pty] = []
         self.fakes: list[threading.Thread] = []
@@ -281,6 +285,24 @@ class Flash(Base):
         self.assertEqual(calls[0], "GPIO25=1")          # boot line held ...
         self.assertEqual(calls[1], "--toggle 100ms,0 GPIO23=0")   # ... through the reset
         self.assertEqual(calls[2:], ["input GPIO23", "input GPIO25"])   # and both let go as inputs
+
+    def test_a_hangup_or_term_lets_the_held_boot_line_go(self) -> None:
+        # As a dropped SSH session ends the job: the signal goes to the tool and its gpioset.
+        image = Path(self.tmp.name) / "x.gbl"
+        image.write_bytes(gbl(b"rcp", 500))
+        env = {**os.environ, "NODESCALE_RADIO_GPIOSET": self.gpioset, "NODESCALE_RADIO_GPIOGET": self.gpioget}
+        for sig in (signal.SIGHUP, signal.SIGTERM):
+            with self.subTest(sig=sig.name):
+                self.log.unlink(missing_ok=True)
+                t = self.pty()   # a bootloader that never answers: the tool waits with the line held
+                proc = subprocess.Popen([sys.executable, str(TOOL), "flash", "subghz", str(image), "--port", t.path],
+                                        env=env, stderr=subprocess.DEVNULL, start_new_session=True)
+                time.sleep(1.0)
+                os.killpg(proc.pid, sig)
+                self.assertEqual(proc.wait(10), 1)
+                calls = self.gpio_calls()
+                self.assertIn("GPIO12=1", calls)
+                self.assertIn("input GPIO12", calls[calls.index("GPIO12=1") :])
 
     def test_a_refused_block_fails_and_does_not_run(self) -> None:
         t = self.pty()
@@ -386,9 +408,16 @@ class NodeCalls(Base):
         tty_ = self.pty()
         port = nr.Port(tty_.path, nr.RELAY_BAUD)
         try:
-            tty_.write(nr.frame("re", [1, 0, 1, 2]))   # a late answer to hello 1
-            tty_.write(nr.frame("re", [10, 0]))
-            self.assertEqual(nr.NodeLink(port).call("bootloader", [10], "re"), [10, 0])
+            # A late answer to hello 1 waiting before the call is dropped; one arriving after it
+            # is passed over for the answer with the call's id.
+            tty_.write(nr.frame("re", [10, 1]))
+            time.sleep(0.1)
+            later = threading.Timer(0.2, lambda: tty_.write(nr.frame("re", [1, 0, 1, 2]) + nr.frame("re", [10, 0])))
+            later.start()
+            try:
+                self.assertEqual(nr.NodeLink(port).call("bootloader", [10], "re"), [10, 0])
+            finally:
+                later.join()
         finally:
             port.close()
 

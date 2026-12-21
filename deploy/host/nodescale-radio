@@ -93,6 +93,14 @@ class RadioError(Exception):
     pass
 
 
+class Interrupted(RadioError):
+    """A hangup or TERM, raised where the tool is so that its lines are let go."""
+
+
+def interrupted(signum: int, _frame: object) -> None:
+    raise Interrupted(f"interrupted ({signal.Signals(signum).name})")
+
+
 def say(msg: str) -> None:
     # A terminal lost mid-run (a dropped SSH session) makes every write to it fail;
     # what the command is doing must go on, since stopping part-way strands a radio.
@@ -136,7 +144,9 @@ class Lines:
     def release(self, line: str) -> None:
         proc = self._held.pop(line, None)
         if proc is not None:
-            proc.terminate()
+            # KILL, not TERM: under convert, which ignores TERM, gpioset inherits that. How
+            # it ends does not matter, since gpioget then makes the line an input.
+            proc.kill()
             proc.wait(5)
             self._input(line)
 
@@ -395,6 +405,11 @@ class NodeLink:
         self._buffer = b""
 
     def call(self, name: str, args: list[object], reply: str, timeout: float = 1.0) -> list[object] | None:
+        # A late reply to an earlier call, which the node bootloader's (all to slot 1) cannot
+        # be told from by their id, is dropped before this one is sent.
+        while self.port.read(0):
+            pass
+        self._buffer = b""
         self.port.write(frame(name, args))
         deadline = time.monotonic() + timeout
         while True:
@@ -472,14 +487,14 @@ def gbl_bootloader_version(image: bytes) -> int | None:
 
 def convert(images: dict[str, bytes], lines: Lines, ports: dict[str, str] | None = None) -> None:
     # The node bootloader stages the new bootloader over the node application: a convert
-    # stopped part-way leaves an MG24 that only J9 brings back. Neither a lost terminal nor
-    # Ctrl-C stops it (say() outlives the terminal); a power cut is the one thing that can.
+    # stopped part-way can leave an MG24 that only J9 brings back. Neither a lost terminal,
+    # Ctrl-C nor a TERM stops it (say() outlives the terminal); a power cut or a KILL can.
     version = gbl_bootloader_version(images["bootloader"])
     if version is None or version <= NODE_BOOTLOADER_GECKO:
         raise RadioError(f"--bootloader is not a bootloader GBL of a version above {NODE_BOOTLOADER_GECKO:#010x}"
                          " (wp2_mg24_boot_rcp, `commander gbl create --bootloader`)")
-    signal.signal(signal.SIGHUP, signal.SIG_IGN)
-    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, signal.SIG_IGN)
     ports = ports or {}
     fg, mg = RADIOS["subghz"], RADIOS["2p4ghz"]
     try:
@@ -516,10 +531,22 @@ def convert(images: dict[str, bytes], lines: Lines, ports: dict[str, str] | None
 # ------------------------------------------------------------------ the command
 
 
-def read_gbl(path: str) -> bytes:
+def gbl_tags(image: bytes) -> list[int]:
+    tags, offset = [], 0
+    while offset + 8 <= len(image):
+        tag, length = struct.unpack_from("<II", image, offset)
+        tags.append(tag)
+        offset += 8 + length
+    return tags
+
+
+def read_gbl(path: str, application: bool = False) -> bytes:
+    """A GBL file's bytes; with `application`, refused unless it carries an application."""
     data = Path(path).read_bytes()
     if data[:4] != b"\xeb\x17\xa6\x03":
         raise RadioError(f"{path} is not a GBL image")
+    if application and GBL_TAG_APPLICATION not in gbl_tags(data):
+        raise RadioError(f"{path} carries no application image")
     return data
 
 
@@ -539,6 +566,10 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--ports", help=argparse.SUPPRESS)   # subghz=...,2p4ghz=...,relay=... (tests)
     args = parser.parse_args(argv)
 
+    # A hangup or TERM (a dropped SSH session takes the whole job) raises, so that every
+    # line driven is let go as an input; convert ignores both.
+    signal.signal(signal.SIGHUP, interrupted)
+    signal.signal(signal.SIGTERM, interrupted)
     lines = Lines()
     try:
         if args.cmd == "probe":
@@ -548,11 +579,12 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "flash":
             flash(RADIOS[args.radio], read_gbl(args.image), lines, args.port)
         else:
-            images = {name: read_gbl(getattr(args, name)) for name in ("relay", "bootloader", "rcp", "subghz")}
+            images = {name: read_gbl(getattr(args, name), application=name != "bootloader")
+                      for name in ("relay", "bootloader", "rcp", "subghz")}
             ports = dict(kv.split("=", 1) for kv in args.ports.split(",")) if args.ports else None
             convert(images, lines, ports)
-    except (RadioError, OSError, subprocess.CalledProcessError) as exc:
-        say(f"failed: {exc}")
+    except (RadioError, OSError, subprocess.CalledProcessError, KeyboardInterrupt) as exc:
+        say(f"failed: {exc or 'interrupted'}")
         return 1
     finally:
         lines.release_all()
