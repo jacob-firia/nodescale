@@ -18,6 +18,7 @@
 #include "net_core.h"
 #include "net_mesh.h"
 #include "nv_keys.h"
+#include "nv_text.h"
 #include "nvm3_default.h"
 #include <stdio.h>
 #include <string.h>
@@ -186,9 +187,7 @@ static void thread_neighbors(void)
 // The stored Thread name, or the default.
 static void thread_name(char name[COPROC_LINK_THREAD_NAME_MAX + 1])
 {
-  memset(name, 0, COPROC_LINK_THREAD_NAME_MAX + 1);
-  if (nvm3_readData(nvm3_defaultHandle, NV_KEY_THREAD_NAME, name, COPROC_LINK_THREAD_NAME_MAX) != ECODE_NVM3_OK ||
-      name[0] == '\0') {
+  if (!nv_read_text(NV_KEY_THREAD_NAME, name, COPROC_LINK_THREAD_NAME_MAX + 1)) {
     strcpy(name, THREAD_DEFAULT_NAME);
   }
 }
