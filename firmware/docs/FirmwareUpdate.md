@@ -125,7 +125,7 @@ same chip, which would run and drive the wrong pins, is never installed.
 A checked image is **armed**: `fwMainArm` names it and `fwMainSta` is ARMED, and the node holds it
 without rebooting. The hold survives a reboot: a staged record in NV (`NV_KEY_FW_STAGED_IMAGE`)
 names the image, and 5 s after boot the slot is checked again and the image re-armed
-(`fw_slot_restore_staged()`). The one exception is a commit cut short on a core that takes its
+(`fw_slot_restore_staged()`). One exception is a commit cut short on a core that takes its
 trial back (§2.3), whose boot deletes the staged record first. A check that cannot be scheduled
 (the event queue full and its timer refused) leaves the record holding the slot, and
 `fw_slot_poll()` checks it again each second until the check runs; a core delta whose check
@@ -151,9 +151,18 @@ whenever the event queue is full, and where the timer cannot run the node reboot
 `fwMainCmt` is not NV, so it is 0 again in the image that boots. The bootloader installs the image
 only at that reboot: setting it to bootload writes nothing, so any other reset before it boots
 the running core again. A reset mid-install installs again only when the bootloader's boot check
-rejects the half-written application, as a secure build's signature check does. The staged record
+rejects the half-written application, as a secure build's signature check does. What a power loss
+in the middle of an install leaves, by build, is in `Security.md` §7. The staged record
 is deleted once the new version runs. The application and `/data` survive in LittleFS, unless the
 new core took the file system's room (§4.5).
+
+A commit refused before its reboot, because the bootloader does not take the image or the trial's
+record does not write (§2.3), leaves the running core running: the node reports `ERROR` with the
+reason (`VERIFY` or `WRITE`) and sets `fwMainCmt` back to 0. The image is still whole in the slot, so
+60 s later the node arms it again and reports ARMED, with no reboot, and the gateway's next commit
+tries again. A refusal that lasts is therefore paced by the gateway's own retries. In those 60 s
+the slot takes any writer, which ends the wait: what it held is gone. A goal that has moved on
+disarms the image as soon as it is armed again.
 
 ### 2.3 Self-recovery: a new core on trial
 
@@ -183,7 +192,8 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   runs the same steps again; the drop deletes the record only while it is still the commit's (a
   core image of that version, with nothing staged since the boot), and otherwise gives up and
   keeps it, as does a commit or a confirm made meanwhile. A drop that lands only after the boot's
-  restore has read the record leaves that image armed, and one that never lands holds the trial
+  restore has checked the record leaves that image armed (one that lands while the restore waits to
+  check it again leaves nothing to arm), and one that never lands holds the trial
   before its window: a known limit, which needs NV reads or deletes failing for seconds. A goal that still names that core downloads and arms it again while the
   core is on trial, and the gateway's commit of it installs it on trial against the last confirmed
   core. If the revert starts first (the window passes, or a reset takes the bad core past its
@@ -193,8 +203,11 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   pending. The revert then waits behind that image until the goal changes, a known limit.
 - **A record that does not write** refuses the commit: no reboot into a core with no trial to
   replace it. The running core stays, its trial as it was, and the node reports `FW_OTA_ERROR`
-  with `FW_OTA_ERR_WRITE` until a reboot, which arms the staged image again for the gateway's next
-  commit, or a new goal. A core delta's commit gives back the application's place it took.
+  with `FW_OTA_ERR_WRITE`, then arms the image again for the gateway's next commit (§2.2). A
+  core delta's commit gives back the application's place it took. The exception is a commit made
+  while a take-back's drop is still owed: a refused one leaves that drop owed, so the tick's next try
+  deletes the staged record and a reboot arms nothing from it. A revert's own install refused this way
+  is asked for again by the trial, once the image is armed again or fetched again.
 - **At boot**, before the coprocessor link and the network (`app_init.c`), the record counts the
   boot of a core on trial. The fourth boot starts the revert.
 - **The confirm** clears the record. A confirm that comes late, while the revert is still
@@ -253,9 +266,11 @@ installs it as any GBL, through the same checks and the same commit (§2.2).
 **The fetch.** `ota_mgr.c` asks for the delta first while the core's own target's `cur` property
 (`fwMainCur` on the reference node) names a version, the
 bootloader enforces neither signed nor encrypted upgrades (the node writes no signature), and the
-goal is not refused as a delta. Any failure of the delta but the network's (no such file, a header
-refused at its first block, a check that fails) refuses it, in NV (`NV_KEY_CORE_DELTA`), and the goal
-fetches the GBL with the GBL's own attempts. The refusal is kept until the goal changes or is met.
+goal is not refused as a delta. A failure that says nothing of the delta (the network's, a slot busy
+or taken, a slot that does not read back what arrived) is tried again as a delta while the goal's
+attempts last. Any other (no such file, a header refused at its first block, a check that fails), or
+a slot's that outlasts them, refuses it, in NV (`NV_KEY_CORE_DELTA`), and the goal fetches the GBL with
+the GBL's own attempts. The refusal is kept until the goal changes or is met.
 
 **The gateway** keeps each GBL of a self-applied target (the pack's `ImageApply.SELF`) in `bases/`
 by version, so the version a node reports names its base, and before it writes the goal writes the

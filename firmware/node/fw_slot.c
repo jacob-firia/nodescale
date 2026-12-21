@@ -54,6 +54,7 @@
 
 /* The commit's reboot waits this long for its log line to reach a host. */
 #define COMMIT_DELAY_MS  200
+#define REARM_MS         60000u   /* a refused commit's image, before it is armed again */
 
 /* GBL tags (btl_gbl_format.h): the header comes first, the application tag
  * after it and before any program data. */
@@ -114,6 +115,12 @@ typedef struct {
   uint32_t at;          /* a core delta: its offset in the slot; else 0 */
 } staged_nv_t;
 static staged_nv_t s_staged;
+/* The image of a commit refused before its reboot, still whole in the slot:
+ * fw_slot_poll() arms it again REARM_MS after. version 0: none. */
+static struct {
+  float version;
+  uint64_t since_ms;
+} s_rearm;
 /* A writer has staged an image this boot (fw_slot_stage_record()). */
 static bool s_staged_since_boot;
 
@@ -219,8 +226,11 @@ void fw_slot_forget_staged(void)
     *p.sta = FW_OTA_IDLE;
   }
   memset(&s_staged, 0, sizeof s_staged);
-  s_restore_again = s_restore_quiet = false;
-  (void)nvm3_deleteObject(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE);
+  s_rearm.version = 0.0f;
+  Ecode_t ec = nvm3_deleteObject(nvm3_defaultHandle, NV_KEY_FW_STAGED_IMAGE);
+  if (ec == ECODE_NVM3_OK || ec == ECODE_NVM3_ERR_KEY_NOT_FOUND) {
+    s_restore_again = s_restore_quiet = false;   // a record that stays keeps its retry (fw_slot_poll())
+  }
 }
 
 bool fw_slot_drop_staged(float version)
@@ -412,6 +422,7 @@ static bool begin(fw_image_target_t target, uint32_t image_size)
   s_gen++;
   s_target = target;
   fw_slot_forget_staged();
+  s_restore_again = s_restore_quiet = false;   // the slot is this writer's, whatever the record says
   report(target, 1, FW_OTA_DOWNLOADING, FW_OTA_ERR_NONE);
   return true;
 }
@@ -838,6 +849,13 @@ void fw_slot_poll(void)
     s_restore_again = false;
     s_restore_quiet = true;
     fw_slot_restore_staged();
+  }
+  if (s_rearm.version > 0.0f && !s_check_pending && !s_leased && !s_held &&
+      get_system_time_ms() - s_rearm.since_ms >= REARM_MS) {
+    s_armed_version = s_rearm.version;
+    s_rearm.version = 0.0f;
+    report_self(100, FW_OTA_ARMED, FW_OTA_ERR_NONE);
+    app_log_info("%s image v%.1f armed again after its refused commit\n", self_name(), (double)s_armed_version);
   }
   if (!s_check_unscheduled) {
     return;
@@ -1955,9 +1973,13 @@ static void commit_reboot_later(void)
 }
 
 // A commit refused before its reboot: the running core stays, and the node
-// reports ERROR with @p err until a reboot (which arms the staged image again
-// for the gateway's next commit) or a new goal. A core delta's commit that took
-// the application's place gives it back, so an application can be installed.
+// reports ERROR with @p err. The image is whole, so fw_slot_poll() arms it
+// again after REARM_MS, unless another writer takes the slot first; a goal
+// that has moved on disarms it then, as any. The commit property is spent:
+// only the gateway's next commit tries again, so a refusal that lasts is paced
+// by the gateway's retries (a revert's own install, by REARM_MS). A core
+// delta's commit that took the application's place gives it back, so an
+// application can be installed.
 static void commit_refused(fw_ota_err_t err)
 {
   s_committing = false;
@@ -1967,6 +1989,14 @@ static void commit_refused(fw_ota_err_t err)
     s_cd.took = false;
   }
 #endif
+  fw_target_props_t self = self_props();
+  if (self.cmt != NULL) {
+    *self.cmt = 0.0f;
+  }
+  if (self.arm != NULL) {
+    s_rearm.version = *self.arm;
+    s_rearm.since_ms = get_system_time_ms();
+  }
   report_self(0, FW_OTA_ERROR, err);
 }
 
