@@ -61,6 +61,7 @@ void fw_slot_claim_commit_reset(void) {}
 uint32_t fw_slot_staged_image_id(void) { return 0; }
 fw_image_target_t fw_slot_staged_target(void) { return (fw_image_target_t)0; }
 float fw_slot_staged_version(void) { return 0.0f; }
+bool fw_slot_drop_staged(float version) { (void)version; return true; }  // nothing staged to drop
 void fw_slot_get_stats(fw_slot_stats_t *out) { memset(out, 0, sizeof *out); }
 
 // Nothing else runs: no fetch, no DFU, no multicast, no gateway known.
