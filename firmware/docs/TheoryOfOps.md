@@ -1492,6 +1492,51 @@ gateway's mesh-local prefix) that the leader completes. Detached 3 minutes after
 name, it looks again: the gateway may have re-formed. A secure build has none of the join by
 name, so its image never holds the default key (5.6): with no dataset it is only a joiner.
 
+**Asking again (`core/thread_rejoin.h`, `rejoin_net.c`).** A node a commissioner admitted keeps
+that network for good, so if the gateway forms a new one (a new key, new PAN IDs) the node would
+never hear it. When it has heard nothing from the gateway for 20 minutes, it asks a commissioner
+to admit it again, and between asks it stays on the old network.
+
+- *The signal* is a datagram only the gateway sends: one to the advertisement port (2112: the
+  advertisement goes to ff03::1, which every Thread device hears, and the coprocessor always runs
+  as a router-capable device with its receiver on), or any datagram from the address the
+  advertisements come from (the gateway's RPCs and replies). Datagrams from other nodes do not
+  count: two old nodes in range of each other look attached with no gateway at all. A node whose
+  main SoC has not opened the advertisement port counts as hearing the gateway, so it never asks.
+  The 20 minutes run from the last such datagram, and the first one heard again stops the asking.
+- *The schedule.* A gateway reboot or update silences it for a few minutes, well under 20. The
+  first ask comes 20 to 25 minutes after the last datagram (a random part of 5), so a site's
+  nodes leave their mesh one by one; then one ask every 4 to 6 minutes for two hours, then one
+  every 25 to 35 minutes for as long as the gateway stays silent.
+- *The add window.* An ask admits the node only to a commissioner that holds its joining code,
+  while a person has its add window open, so no one else can admit it. In the first two hours of
+  asking, the default 10-minute window catches every node in range; after that, a window of 36
+  minutes or more (the commissioner allows an hour). A node out of the new gateway's range joins
+  through one already on the new network, so a chain of nodes needs a window long enough for one
+  ask per hop.
+- *An ask.* It never clears the network the node holds. The coprocessor keeps a copy of
+  OpenThread's active dataset in its NVM3, then writes the same dataset back with the broadcast PAN
+  ID, which the joiner discovers on, and runs one joiner attempt. The key does not change, so
+  OpenThread keeps its key sequence and its neighbors' frame counters (a new key would start both
+  over), and its own counters only go up. When no commissioner admits it, the copy goes back
+  (the same dataset, byte for byte, and Thread is turned on again as a router-capable device) and
+  the copy is deleted. The attempt is a discovery scan of the 16 channels at 300 ms each, about
+  5 s, plus a handshake of a few seconds with any router whose steering data matches the node;
+  then the node attaches to the old network again in a few seconds. Not yet measured on boards.
+- *Admitted.* The node attaches to the new network and keeps the old copy until it hears the
+  gateway there; after 5 minutes without that, the old network goes back. That return changes the
+  key, so the key sequence starts at 0 and the node takes the old network's again from the first
+  MLE message it hears.
+- *A reset* in the middle of an ask finds the copy at the next start: with the broadcast PAN or
+  no dataset, the old network goes back; with the old dataset, the copy is just deleted; with a
+  commissioner's new network, the node waits for the gateway there as if just admitted.
+  `core/tests/test_rejoin_net.c` resets before every write of each path.
+- *The cost.* The coprocessor's receiver is on all the time anyway, so an ask adds 16 discovery
+  frames sent and a few for the reattach: well under a millicoulomb, against the 4 to 5 mA the
+  receiver draws. The flash is the limit: each ask writes the dataset twice (with the key, in
+  secure storage), a few hundred bytes. At one ask every 5 minutes for good, the 40 KB NVM3 would
+  wear out in about six years; with the slower asks after two hours it lasts decades.
+
 **The frame counter.** When the network key changes, `svc_net.c` raises the radio's MAC frame
 counter to OpenThread's (`sync_radio_frame_counter`): a new key zeroes the radio's counter
 (`sli_ot_radio_security_set_mac_key`) but not OpenThread's, which MLE reports, so a node that held

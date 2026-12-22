@@ -1,0 +1,1 @@
+A Thread node a commissioner admitted asks to be admitted again when it has heard nothing from its gateway for 20 minutes, so a gateway that forms a new network can take its nodes back through an add window, and stays on its old network between asks: every 5 minutes for two hours, then every 30.

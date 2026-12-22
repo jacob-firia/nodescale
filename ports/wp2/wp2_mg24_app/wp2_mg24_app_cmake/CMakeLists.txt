@@ -124,6 +124,7 @@ add_executable(wp2_mg24_app
     ../ot_aes_radio.c
     ../svc_ble.c
     ../svc_net.c
+    ../rejoin_net.c
     ../svc_port.c
     # The NodeScale runtime
     ../../../../firmware/runtime/app.c

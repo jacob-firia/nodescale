@@ -86,6 +86,15 @@
 # `site key` and `thread join`: an odd length, a bad digit, the bound.
 # test_thread_pskd: the Thread joining code (core/thread_pskd.h): Thread's
 # rules for a valid code, and that a made one is valid and even over 32 symbols.
+# test_thread_rejoin: when an admitted Thread node asks to be admitted again
+# (core/thread_rejoin.h): an outage shorter than the limit asks nothing, the old
+# gateway coming back stops the asking, a new network keeps the old copy until
+# the gateway is heard there, and a site's nodes in a chain all end back on the
+# old network after a long gateway outage.
+# test_rejoin_net: the old network across such an ask (the Thread coprocessor's
+# rejoin_net.c), with a reset before every write: the old dataset byte for byte
+# or the new one with the copy beside it, and the key never changed by an ask
+# no one answers.
 # test_net_mesh: net_core's mesh table (net/net_mesh.h): `net use`'s word
 # against each port's name, the NV kind, and `net`'s help and usage lines
 # built from the table, on a two-mesh table and a one-mesh one.
@@ -209,7 +218,7 @@ TESTS := $(BUILD)/test_log_ring $(BUILD)/test_node_contact $(BUILD)/test_data_mo
          $(BUILD)/test_nv_refused $(BUILD)/test_nv_text $(BUILD)/test_nv_budget $(BUILD)/test_heap_guard $(BUILD)/test_utc_s \
          $(BUILD)/test_app_area $(BUILD)/test_bundle_mgr $(BUILD)/test_bundle_mgr_secure $(BUILD)/test_fw_target \
          $(BUILD)/test_uart_frame $(BUILD)/test_uart_frame_link $(BUILD)/test_uart_frame_boot \
-         $(BUILD)/test_hex_decode $(BUILD)/test_thread_pskd $(BUILD)/test_ble_ad $(BUILD)/test_ble_core_listen \
+         $(BUILD)/test_hex_decode $(BUILD)/test_thread_pskd $(BUILD)/test_thread_rejoin $(BUILD)/test_rejoin_net $(BUILD)/test_ble_ad $(BUILD)/test_ble_core_listen \
          $(BUILD)/test_net_mesh $(BUILD)/test_console_busy $(BUILD)/test_lzma_enc
 
 # The SDK's NVM3 itself, configured as the image's (host/nvm3_default_config.h
@@ -317,6 +326,14 @@ $(BUILD)/test_hex_decode: test_hex_decode.c $(NODE)/hex_decode.h | $(BUILD)
 
 $(BUILD)/test_thread_pskd: test_thread_pskd.c ../thread_pskd.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote .. -o $@ $<
+
+$(BUILD)/test_thread_rejoin: test_thread_rejoin.c ../thread_rejoin.h | $(BUILD)
+	$(CC) $(CFLAGS) $(SAN) -iquote .. -o $@ $<
+
+MG24_APP := ../../../ports/wp2/wp2_mg24_app
+$(BUILD)/test_rejoin_net: test_rejoin_net.c $(MG24_APP)/rejoin_net.c $(MG24_APP)/rejoin_net.h host/openthread/dataset.h \
+                          host/openthread/instance.h host/nvm3_default.h | $(BUILD)
+	$(CC) $(CFLAGS) $(SAN) -iquote .. -iquote $(MG24_APP) -iquote host -I host -o $@ test_rejoin_net.c $(MG24_APP)/rejoin_net.c
 
 $(BUILD)/test_ble_ad: test_ble_ad.c ../ble_ad.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote .. -o $@ $<

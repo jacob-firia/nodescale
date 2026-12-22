@@ -17,6 +17,7 @@
 #include <openthread/ip6.h>
 #include <openthread/joiner.h>
 #include <openthread/random_crypto.h>
+#include <openthread/random_noncrypto.h>
 #include <openthread/link.h>
 #include <openthread/message.h>
 #include <openthread/thread.h>
@@ -32,6 +33,9 @@
 #include "nvm3_default.h"
 #include "secure_zero.h"
 #include "thread_pskd.h"
+#include "thread_rejoin.h"
+#include "rejoin_net.h"
+#include "node_proto.h"
 #include "net_port.h"
 #include "sl_ot_rtos_adaptation.h"
 
@@ -111,6 +115,8 @@ static otActiveScanResult s_best;
 #endif
 static uint64_t s_detached_since_ms;
 static uint64_t s_off_since_ms;      // Thread off, out of diagnostics, while attaching
+static thread_rejoin_t s_rejoin;     // an admitted node off its network asking again (thread_rejoin.h)
+static bool s_rejoining;             // the joiner attempt running is such an ask
 
 // --- the link as the FG25 last heard it (AppMain)
 static net_link_state_t s_link = NET_LINK_DOWN;
@@ -226,6 +232,9 @@ static void begin_discovery(bool all);
 #endif
 static void begin_join(void);
 static otError enable_thread(void);
+static void rejoin_act(thread_rejoin_action_t action);
+static bool gateway_heard(void);
+static bool gw_listening(void);
 
 static void link_check(void *arg)
 {
@@ -262,6 +271,23 @@ static void link_check(void *arg)
     }
   } else {
     s_detached_since_ms = 0;
+  }
+  // A node a commissioner admitted asks again after a long time without its gateway.
+  lock();
+  bool heard = gateway_heard();
+  bool listening = gw_listening();
+  uint32_t rnd = otRandomNonCryptoGetUint32();
+  unlock();
+  if (s_admitted && s_dataset_len == 0 && s_join != JOIN_IDLE) {
+    // Not listening holds the clock on the old network; only the gateway heard
+    // confirms a new one.
+    if (heard || (!listening && s_rejoin.phase == THREAD_REJOIN_IDLE)) {
+      rejoin_act(thread_rejoin_heard(&s_rejoin, now));
+    }
+    rejoin_act(thread_rejoin_tick(&s_rejoin, now, rnd));
+    if (s_join != JOIN_ATTACHING) {
+      state = NET_LINK_JOINING;
+    }
   }
 
   bool rejoined = false;
@@ -350,6 +376,9 @@ static otError enable_thread(void)
 // admitted this node to, so a start without a dataset rejoins it.
 #define NV_PSKD    0x00001U
 #define NV_JOINED  0x00002U
+// NV_OLD_NET (0x00003, rejoin_net.h): the network an admitted node held before it
+// asked to be admitted again, with its network key, as OpenThread's own record
+// of the same dataset has it.
 
 // The joining code: the stored one, else one made now from OpenThread's
 // cryptographic random source and stored. False, @p out empty, when there is
@@ -398,7 +427,139 @@ static void set_admitted(bool admitted)
     (void)nvm3_writeData(nvm3_defaultHandle, NV_JOINED, &one, sizeof one);
   } else {
     (void)nvm3_deleteObject(nvm3_defaultHandle, NV_JOINED);
+    rejoin_net_drop();   // no admitted network to go back to
+    thread_rejoin_init(&s_rejoin, get_system_time_ms());
+    s_rejoining = false;
   }
+}
+
+// --- asking again (thread_rejoin.h; rejoin_net.h keeps the old network).
+
+// Back to the old network: its dataset from the copy, and Thread on to attach to
+// it. AppMain.
+static void old_net_rejoin(void)
+{
+  lock();
+  otJoinerStop(s_instance);
+  (void)otThreadSetEnabled(s_instance, false);
+  bool ok = rejoin_net_put_back(s_instance);
+  otError err = OT_ERROR_FAILED;
+  if (ok) {
+    sync_radio_frame_counter();
+    err = enable_thread();
+  }
+  unlock();
+  if (ok && err == OT_ERROR_NONE) {
+    app_log_info("Thread: back on the network it held\n");
+    s_join = JOIN_ATTACHING;
+    s_detached_since_ms = 0;
+  } else {
+    // No old network to go back to: ask as a node with no network does, until admitted.
+    app_log_level(APP_LOG_LEVEL_ERROR, "Thread: the network it held was not put back (%d); joining\n", (int)err);
+    rejoin_net_drop();
+    thread_rejoin_init(&s_rejoin, get_system_time_ms());
+    begin_join();
+  }
+  post_link_check();
+}
+
+static void begin_joiner(void);
+
+// AppMain: what thread_rejoin says to do.
+static void rejoin_act(thread_rejoin_action_t action)
+{
+  switch (action) {
+    case THREAD_REJOIN_NONE:
+      break;
+    case THREAD_REJOIN_ASK: {
+      lock();
+      otJoinerStop(s_instance);
+      (void)otThreadSetEnabled(s_instance, false);
+      bool left = rejoin_net_leave(s_instance);
+      if (!left) {
+        rejoin_net_drop();   // a copy of the dataset unchanged, if step 1 was all
+        (void)enable_thread();
+      }
+      unlock();
+      if (!left) {
+        app_log_level(APP_LOG_LEVEL_WARNING, "Thread: the network it holds was not kept; not asking\n");
+        thread_rejoin_cancel(&s_rejoin);
+        break;
+      }
+      app_log_info("Thread: nothing from the gateway for %lu min; asking a commissioner to admit it again\n",
+                   (unsigned long)((get_system_time_ms() - s_rejoin.heard_ms) / 60000U));
+      s_rejoining = true;
+      begin_joiner();
+      break;
+    }
+    case THREAD_REJOIN_RESTORE:
+      old_net_rejoin();
+      break;
+    case THREAD_REJOIN_DROP_OLD:
+      rejoin_net_drop();
+      app_log_info("Thread: the gateway heard on the new network; the old network's copy is gone\n");
+      break;
+  }
+}
+
+// Leaving or replacing the network while an ask runs, or before an admission is
+// confirmed: the old network goes back into OpenThread, so the next start
+// rejoins it, and the copy goes. AppMain.
+static void rejoin_abandon(void)
+{
+  if (thread_rejoin_holds_old(&s_rejoin)) {
+    lock();
+    otJoinerStop(s_instance);
+    (void)otThreadSetEnabled(s_instance, false);
+    (void)rejoin_net_put_back(s_instance);
+    unlock();
+  }
+  thread_rejoin_init(&s_rejoin, get_system_time_ms());
+  s_rejoining = false;
+}
+
+// --- hearing the gateway. Only a datagram that can come from the gateway alone
+// counts: one to the advertisement port, which only the gateway sends to (the
+// advertisement, to ff03::1, which every Thread device listens to), or one from
+// the address the advertisements come from (the gateway's RPCs and replies). A
+// datagram from any other node says the mesh is there, not the gateway. Stack
+// task (ot_udp_rx) writes, AppMain reads, both under the stack lock.
+static uint8_t s_gw_addr[16];
+static bool s_gw_known;
+static uint64_t s_gw_heard_ms;   // 0: nothing heard since the last look
+
+// Stack lock held.
+static void gw_note(const udp_t *udp, const otMessageInfo *info)
+{
+  const uint8_t *src = info->mPeerAddr.mFields.m8;
+  if (udp->port == NODE_PROTO_ADVERTISE_PORT) {
+    memcpy(s_gw_addr, src, sizeof s_gw_addr);
+    s_gw_known = true;
+  } else if (!s_gw_known || memcmp(s_gw_addr, src, sizeof s_gw_addr) != 0) {
+    return;
+  }
+  s_gw_heard_ms = get_system_time_ms();
+}
+
+// Stack lock held. Whether the host listens for the advertisements. A node
+// whose host does not hears no gateway whatever the network does: its clock
+// holds, so it never asks (link_check).
+static bool gw_listening(void)
+{
+  for (unsigned i = 0; i < COPROC_LINK_MAX_UDP; i++) {
+    if (s_udp[i].in_use && s_udp[i].open && s_udp[i].port == NODE_PROTO_ADVERTISE_PORT) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Stack lock held. Whether the gateway has been heard since the last look.
+static bool gateway_heard(void)
+{
+  bool heard = s_gw_heard_ms != 0;
+  s_gw_heard_ms = 0;
+  return heard;
 }
 
 static void joiner_retry(void *arg)
@@ -415,6 +576,8 @@ static void joiner_done(void *arg)
     return;   // stopped or restarted since
   }
   otError result = (otError)atomic_load(&s_joiner_result);
+  bool asked_again = s_rejoining;
+  s_rejoining = false;
   if (result == OT_ERROR_NONE) {
     lock();
     sync_radio_frame_counter();
@@ -425,6 +588,9 @@ static void joiner_done(void *arg)
       set_admitted(true);
       s_join = JOIN_ATTACHING;
       s_detached_since_ms = 0;
+      if (asked_again) {
+        (void)thread_rejoin_result(&s_rejoin, get_system_time_ms(), true);   // the copy stays until the gateway is heard
+      }
       post_link_check();
       return;
     }
@@ -434,6 +600,10 @@ static void joiner_done(void *arg)
   } else {
     // OT_ERROR_SECURITY: a commissioner answered and the joining code did not match.
     app_log_level(APP_LOG_LEVEL_WARNING, "Thread: joiner attempt failed (%d)\n", (int)result);
+  }
+  if (asked_again) {
+    rejoin_act(thread_rejoin_result(&s_rejoin, get_system_time_ms(), false));   // back to the old network
+    return;
   }
 #if !defined(NODESCALE_SECURE_BUILD)
   if (s_name[0] != '\0') {
@@ -465,11 +635,12 @@ static void begin_joiner(void)
   otJoinerStop(s_instance);
   // The joiner's discovery keeps only answers from the PAN ID the MAC holds. A dataset
   // left from an earlier network (or a discovery by name) sets one, and the commissioner's
-  // network would never be heard; broadcast hears every network. Setting the PAN ID also
-  // erases OpenThread's stored active and pending datasets: a joiner runs only on a node
-  // with no network to keep (start_thread, and a node joined by name that has been
-  // detached for REDISCOVER_AFTER_MS).
-  if (err == OT_ERROR_NONE) {
+  // network would never be heard; broadcast hears every network. Setting the PAN ID this
+  // way also erases OpenThread's stored active and pending datasets, which only a node
+  // with no network to keep may lose (start_thread, and a node joined by name that has
+  // been detached for REDISCOVER_AFTER_MS). An admitted node asking again keeps its
+  // network: rejoin_net_leave gave its dataset the broadcast PAN instead (rejoin_act).
+  if (err == OT_ERROR_NONE && !s_rejoining) {
     err = otLinkSetPanId(s_instance, OT_PANID_BROADCAST);
   }
   if (err == OT_ERROR_NONE && !otIp6IsEnabled(s_instance)) {
@@ -481,6 +652,12 @@ static void begin_joiner(void)
   }
   unlock();
   secure_zero(pskd, sizeof pskd);
+  if (err != OT_ERROR_NONE && s_rejoining) {
+    app_log_level(APP_LOG_LEVEL_WARNING, "Thread: joiner did not start (%d)\n", (int)err);
+    s_rejoining = false;
+    rejoin_act(thread_rejoin_result(&s_rejoin, get_system_time_ms(), false));   // back to the old network
+    return;
+  }
   if (err != OT_ERROR_NONE) {
     app_log_level(APP_LOG_LEVEL_WARNING, "Thread: joiner did not start (%d), retrying\n", (int)err);
     post_event_handler_delayed(joiner_retry, (void *)(uintptr_t)s_discover_seq, COPROC_LINK_JOINER_RETRY_MS);
@@ -630,6 +807,7 @@ static void begin_join(void)
 // Stop joining and leave the network. AppMain.
 static void stop_thread(void)
 {
+  rejoin_abandon();
   s_join = JOIN_IDLE;
   s_discover_seq++;
   lock();
@@ -656,6 +834,7 @@ static bool admitted_network_stored(void)
 
 static int start_thread(void)
 {
+  rejoin_abandon();
   s_discover_seq++;
   lock();
   otJoinerStop(s_instance);
@@ -1084,6 +1263,7 @@ static void rx_drain(void *arg)
 static void ot_udp_rx(void *ctx, otMessage *msg, const otMessageInfo *info)
 {
   udp_t *udp = ctx;
+  gw_note(udp, info);   // heard, even when the ring has no room for it
   uint16_t offset = otMessageGetOffset(msg);
   uint16_t len = otMessageGetLength(msg) - offset;
   unsigned tail = atomic_load(&s_rx_tail);
@@ -1344,6 +1524,23 @@ void svc_net_init(void)
 {
   uint8_t admitted = 0;
   s_admitted = nvm3_readData(nvm3_defaultHandle, NV_JOINED, &admitted, sizeof admitted) == ECODE_NVM3_OK && admitted == 1;
+  uint64_t now = get_system_time_ms();
+  thread_rejoin_init(&s_rejoin, now);
+  // A reset in the middle of an ask (rejoin_net.h): the old network goes back, or
+  // a commissioner's new one waits for the gateway as at the admission.
+  lock();
+  rejoin_net_boot_t left = s_admitted ? rejoin_net_boot(s_instance) : REJOIN_NET_NONE;
+  unlock();
+  if (!s_admitted) {
+    rejoin_net_drop();
+  } else if (left == REJOIN_NET_OLD) {
+    app_log_info("Thread: an ask to be admitted again was cut short; the network it held is back\n");
+  } else if (left == REJOIN_NET_NEW) {
+    app_log_info("Thread: admitted to a new network before a reset; waiting to hear the gateway there\n");
+    thread_rejoin_init_confirming(&s_rejoin, now);
+  } else if (left == REJOIN_NET_FAILED) {
+    app_log_level(APP_LOG_LEVEL_ERROR, "Thread: the network it held before asking again was not put back\n");
+  }
   lock();
   otError err = otSetStateChangedCallback(s_instance, ot_state_changed, NULL);
   unlock();
