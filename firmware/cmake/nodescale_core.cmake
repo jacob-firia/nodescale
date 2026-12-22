@@ -191,6 +191,12 @@ macro(nodescale_core _nc_target)
             $<$<BOOL:${_nc_ONECHIP}>:${_ports}/thread/node/thread_radio_ot.c>
             ${_ports}/thread/node/net_thread_mesh.c
         )
+        # NET_THREAD_ON_CHIP leaves `ot` out of net_thread_mesh.c, its one
+        # reader. A source property, for the reason NET_WISUN_RF_TEST is one.
+        if(_nc_ONECHIP)
+            set_property(SOURCE ${_ports}/thread/node/net_thread_mesh.c APPEND PROPERTY COMPILE_DEFINITIONS
+                NET_THREAD_ON_CHIP=1)
+        endif()
     endif()
     if("wisun" IN_LIST _nc_NETS)
         set(_nc_sdk_copy ${CMAKE_CURRENT_LIST_DIR}/../${COPIED_SDK_PATH})

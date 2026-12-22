@@ -46,7 +46,7 @@ target_compile_definitions(slc PUBLIC
     FW_SLOT_RAW_SIZE=0x80000UL
 )
 
-# OpenThread's message pool, child table, transmit power and `ot macfilter`.
+# OpenThread's message pool, child table, transmit power and MAC filter.
 # A router with 64 message buffers and 10 children: the WP2's coprocessor
 # keeps 256 and 32, which with the node core beside them do not fit the
 # kit's 256 KB of RAM. 64 holds a firmware multicast at the gateway's default

@@ -16,6 +16,7 @@
 #include "net_thread_ot.h"
 
 #include <stdatomic.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <openthread/dataset.h>
@@ -344,6 +345,7 @@ static void discover_done(void *arg)
   }
   unlock();
   if (err != OT_ERROR_NONE) {
+    app_log_level(APP_LOG_LEVEL_WARNING, "Thread: \"%s\" found but did not start (%d), retrying\n", s_name, (int)err);
     post_event_handler_delayed(discover_retry, (void *)(uintptr_t)s_discover_seq, DISCOVER_RETRY_MS);
     return;
   }
@@ -432,7 +434,18 @@ static void rx_drain(void *arg)
   }
 }
 
+// Have the application task empty the ring, unless it is already asked to.
+static void post_rx_drain(void)
+{
+  if (!atomic_exchange(&s_rx_drain_posted, true)) {
+    if (!post_event_handler(rx_drain, NULL)) {
+      atomic_store(&s_rx_drain_posted, false);
+    }
+  }
+}
+
 // Stack task, lock held: copy the datagram out; OpenThread frees it after.
+// One that is dropped asks for the drain too, in case an earlier post failed.
 static void ot_udp_rx(void *ctx, otMessage *msg, const otMessageInfo *info)
 {
   struct net_udp *udp = ctx;
@@ -441,6 +454,7 @@ static void ot_udp_rx(void *ctx, otMessage *msg, const otMessageInfo *info)
   unsigned tail = atomic_load(&s_rx_tail);
   if (len > NET_THREAD_OT_MAX_DATAGRAM || tail - atomic_load(&s_rx_head) == NET_THREAD_OT_RX_SLOTS) {
     atomic_fetch_add(&s_rx_dropped, 1);
+    post_rx_drain();
     return;
   }
   rx_slot_t *slot = &s_rx[tail % NET_THREAD_OT_RX_SLOTS];
@@ -451,11 +465,7 @@ static void ot_udp_rx(void *ctx, otMessage *msg, const otMessageInfo *info)
   slot->hop_limit = info->mHopLimit;
   slot->len = otMessageRead(msg, offset, slot->data, len);
   atomic_store(&s_rx_tail, tail + 1);
-  if (!atomic_exchange(&s_rx_drain_posted, true)) {
-    if (!post_event_handler(rx_drain, NULL)) {
-      atomic_store(&s_rx_drain_posted, false);
-    }
-  }
+  post_rx_drain();
 }
 
 static int open_socket(struct net_udp *udp)
@@ -757,6 +767,30 @@ void net_thread_link_read_state(const net_addr_t *gateway, net_thread_link_state
   st.tx_failed = s_tx_failed;
   st.valid = true;
   cb(&st, ctx);
+}
+
+// -------------------------------------------------------------- neighbours
+
+void net_thread_ot_neighbors(void)
+{
+  printf("\r\n| Role | RLOC16 | Age | Avg RSSI | Last RSSI | LQ In |R|D|N| Extended MAC     | Version |"
+         "\r\n+------+--------+-----+----------+-----------+-------+-+-+-+------------------+---------+");
+  otNeighborInfoIterator it = OT_NEIGHBOR_INFO_ITERATOR_INIT;
+  for (;;) {
+    // The lock for each row, not for the printing: the console may be slow.
+    otNeighborInfo n;
+    lock();
+    otError err = otThreadGetNextNeighborInfo(s_instance, &it, &n);
+    unlock();
+    if (err != OT_ERROR_NONE) {
+      return;
+    }
+    const uint8_t *mac = n.mExtAddress.m8;
+    printf("\r\n| %3c  | 0x%04x | %3lu | %8d | %9d | %5u |%d|%d|%d| %02x%02x%02x%02x%02x%02x%02x%02x | %7u |",
+           n.mIsChild ? 'C' : 'R', n.mRloc16, (unsigned long)n.mAge, n.mAverageRssi, n.mLastRssi, n.mLinkQualityIn,
+           n.mRxOnWhenIdle, n.mFullThreadDevice, n.mFullNetworkData, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
+           mac[6], mac[7], n.mVersion);
+  }
 }
 
 // ------------------------------------------------------------- the radio

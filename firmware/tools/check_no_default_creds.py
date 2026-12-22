@@ -70,11 +70,37 @@ NAME_JOIN_SOURCES = (
 )
 
 
+# A string literal (its body the group), a character literal or a comment: the
+# last two are matched so that a quote inside one starts no string.
+C_TOKEN = re.compile(r'"((?:\\.|[^"\\\n])*)"|\'(?:\\.|[^\'\\\n])*\'|/\*.*?\*/|//(?:\\\n|[^\n])*', re.S)
+
+
+def without_if_0(text: str) -> str:
+    """`text` without what its `#if 0` blocks leave out; an #else or #elif of one is kept."""
+    out: list[str] = []
+    depth = 0  # of the conditionals open since an `#if 0`, itself the first
+    for line in text.split("\n"):
+        word = re.match(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b\s*(.*)", line)
+        if depth == 0:
+            if word and word[1] == "if" and word[2].strip() == "0":
+                depth = 1
+            else:
+                out.append(line)
+        elif word and word[1].startswith("if"):
+            depth += 1
+        elif word and (word[1] == "endif" or depth == 1):
+            depth -= 1
+    return "\n".join(out)
+
+
 def c_strings(path: str) -> list[bytes]:
-    """Every string literal in the C file at `path`, with \\" and \\\\ undone."""
+    """Every string literal the C file at `path` compiles, with \\" and \\\\ undone: none from a
+    comment or an `#if 0` block, so an old log line quoted or left in one does not count as
+    the line."""
     with open(path, encoding="utf-8") as f:
         text = f.read()
-    return [re.sub(r"\\([\\\"])", r"\1", m).encode() for m in re.findall(r'"((?:[^"\\\n]|\\.)*)"', text)]
+    text = without_if_0(C_TOKEN.sub(lambda m: m[0] if m[0][0] in "\"'" else " ", text))
+    return [re.sub(r"\\([\\\"])", r"\1", m[1]).encode() for m in C_TOKEN.finditer(text) if m[1] is not None]
 
 
 def thread_default_key(header: str = COPROC_LINK_H) -> bytes:
@@ -154,6 +180,17 @@ def self_test() -> int:
     for what, text in NAME_JOIN:
         got = bool(scan(clean + text + clean, demo=chain))
         print(f"  {'ok' if got else 'FAIL'}: {what} fails")
+        fails += not got
+    # A text only a comment or an `#if 0` block holds is not logged; a quote as a
+    # character starts no string.
+    with tempfile.TemporaryDirectory() as tmp:
+        probe = os.path.join(tmp, "probe.c")
+        with open(probe, "w", encoding="utf-8") as f:
+            f.write('// was: "a line comment"\n/* "a\nblock" */ char q = \'"\'; log("one \\"%s\\"");\n'
+                    '#if 0 // "off"\n#ifdef X\nlog("in");\n#else\nlog("in too");\n#endif\nlog("out");\n'
+                    '#else\nlog("two");\n#endif\nlog("three");\n')
+        got = c_strings(probe) == [b'one "%s"', b"two", b"three"]
+        print(f"  {'ok' if got else 'FAIL'}: a text in a comment or an #if 0 block is not read as a string")
         fails += not got
     # Each text is still what its sources log, so the scan would find it in their image.
     repo = os.path.dirname(FIRMWARE)
