@@ -74,7 +74,7 @@ static void fetch_done(fw_fetch_result_t result)
   }
   if (result == FW_FETCH_OK) {
     app_log_info("Data: %s in the slot, %lu B\n", s.name, (unsigned long)s.size);
-  } else if (result == FW_FETCH_SLOT || result == FW_FETCH_REFUSED) {
+  } else if (result == FW_FETCH_SLOT) {
     fail(ask, "the slot is busy");
   } else {
     fail(ask, fw_fetch_result_name(result));

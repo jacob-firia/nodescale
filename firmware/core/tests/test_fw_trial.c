@@ -62,6 +62,7 @@
 #define THIRD_MS 30000u              // the new core's uptime when it commits the third
 #define RESTORE_MS 5000u             // the boot's staged-record restore starts (ota_mgr.c)
 #define CHECK_MS 3000u               // ... and its check, in slices, arms the image again
+#define REARM_MS 60000u              // a refused commit's image, before the slot arms it again (fw_slot.c)
 #define USB_WRITE_MS 60000u          // a USB session's write and verify, holding the slot
 #define USB_COMMIT_MS 60000u         // after it, the gateway's commit of the armed USB core
 #define RECOMMIT_MS 240000u          // the gateway's rollout commits again a node it finds armed with its goal,
@@ -175,6 +176,9 @@ typedef struct {
   uint32_t usb_armed_ms;   // node time the USB core was armed (0: not yet); the gateway commits it later
   uint32_t gw_commit_ms;   // node time of the gateway's last commit of the third
   float confirmed;         // the core running when a confirm last cleared a record (0: none)
+  int commits;             // commits that reached the trial's record
+  float rearm;             // the image of a commit refused this boot, armed again at rearm_ms (0: none)
+  uint32_t rearm_ms;
   bool drop_failed;        // this boot's drop of a staged commit failed once (g_drop_fails)
   int steps;
   int reset_after[2];      // inject a reset after these steps (-1: none)
@@ -182,6 +186,7 @@ typedef struct {
 } node_t;
 
 static unsigned g_states_seen, g_actions_seen;
+static long g_commits_refused;   // commits whose trial record did not write (g_commit_fails)
 static long g_known_limit_runs;  // runs that ended behind the third the goal armed again (run())
 
 static void see_state(const node_t *n)
@@ -193,6 +198,7 @@ static bool step(node_t *n, const scenario_t *sc);
 static void save(node_t *n);
 
 static bool g_drop_fails;  // the runs in which each boot's first drop of a staged commit fails
+static int g_commit_fails;  // the runs in which this commit's trial record does not write (1: the first; 0: none)
 
 // The port's drop (fw_slot_drop_staged()): the staged image gone, as NV keeps
 // it, if it is still the take-back's, of its version and nothing staged since
@@ -261,6 +267,7 @@ static void boot(node_t *n, const scenario_t *sc)
   n->fetch_running = false;
   n->started_this_boot = false;
   n->slot_armed = 0.0f;
+  n->rearm = 0.0f;
   n->staged_since_boot = false;
   n->usb_held = false;  // a session a reset cuts short wrote nothing that stays staged
   n->goal_fetching = false;
@@ -286,11 +293,22 @@ static bool slot_free(const node_t *n)
   return n->slot_armed == 0.0f && !n->slot_checking && !n->usb_held && !n->fetch_running && !n->goal_fetching;
 }
 
+// A writer begins: whatever a refused commit left staged is gone (fw_slot.c's begin()).
+static void begin(node_t *n)
+{
+  if (n->slot_staged == FIX) {
+    n->usb_armed_ms = 0;  // the operator writes it again
+  }
+  n->slot_staged = 0.0f;
+  n->rearm = 0.0f;
+}
+
 // A writer arms @p version with its staged record (a check that passed).
 static void arm(node_t *n, float version)
 {
   n->slot_armed = version;
   n->slot_staged = version;
+  n->rearm = 0.0f;
   n->staged_since_boot = true;
 }
 
@@ -381,12 +399,26 @@ static void delay_tick(node_t *n, const scenario_t *sc)
 // bootloader after a moment in which the outgoing core's tick may still run.
 // The bootloader installs only at that reboot: a reset before it (after either
 // step) boots the running core again. Two steps. True if the reboot was reached.
+// A record that does not write refuses the commit (fw_trial_port_committing()):
+// the trial is as it was, an owed drop included, and the slot checks the image
+// and arms it again later. The slot here is a model of that, for the policy to
+// recover beside: the slot's own is test_app_area's.
 static bool commit(node_t *n, const scenario_t *sc, float version)
 {
   if (step(n, sc)) {
     return false;  // set to bootload, which writes nothing: the running core again, its record as it was
   }
+  fw_trial_t before = n->t;
   fw_trial_commit(&n->t, version, n->running);
+  if (n->t.dirty && ++n->commits == g_commit_fails) {
+    n->t = before;
+    n->slot_armed = 0.0f;
+    n->rearm = version;
+    n->rearm_ms = n->uptime_ms + REARM_MS;
+    g_commits_refused++;
+    (void)step(n, sc);
+    return false;
+  }
   see_state(n);
   if (n->t.dirty) {
     save(n);
@@ -418,6 +450,10 @@ static bool tick(node_t *n, const scenario_t *sc)
   if (n->slot_checking && n->uptime_ms >= RESTORE_MS + CHECK_MS) {
     n->slot_checking = false;
     n->slot_armed = n->slot_staged;
+  }
+  if (n->rearm > 0.0f && n->uptime_ms >= n->rearm_ms && slot_free(n)) {
+    n->slot_armed = n->rearm;
+    n->rearm = 0.0f;
   }
   if (n->fetch_running && n->uptime_ms >= n->fetch_end_ms) {
     n->fetch_running = false;
@@ -472,6 +508,7 @@ static bool tick(node_t *n, const scenario_t *sc)
   if (n->goal_third && n->third_committed && n->running == NEW && gateway_up(n, sc) && slot_free(n) &&
       !fw_trial_owns_goal(&n->t, THIRD)) {
     see_state(n);
+    begin(n);
     n->goal_fetching = true;
     n->goal_end_ms = n->uptime_ms + FETCH_MS;
   }
@@ -486,6 +523,7 @@ static bool tick(node_t *n, const scenario_t *sc)
   // and verifies FIX, holding the slot, and leaves it armed for the gateway to
   // commit a minute later. Nothing may drop it meanwhile.
   if (sc->usb && n->usb_armed_ms == 0 && !n->usb_held && n->t.rec.state == FW_TRIAL_AWAITING && slot_free(n)) {
+    begin(n);
     n->usb_held = true;
     n->usb_end_ms = n->uptime_ms + USB_WRITE_MS;
   }
@@ -498,7 +536,7 @@ static bool tick(node_t *n, const scenario_t *sc)
     }
   }
   if (n->usb_armed_ms != 0 && n->running != FIX) {
-    if (n->slot_armed != FIX && !n->slot_checking) {
+    if (n->slot_armed != FIX && n->rearm != FIX && !n->slot_checking) {
       FAIL("the core armed over USB was dropped (v%.1f armed)", (double)n->slot_armed);
     }
     if (n->slot_armed == FIX && n->now_ms - n->usb_armed_ms >= USB_COMMIT_MS) {
@@ -540,6 +578,7 @@ static bool tick(node_t *n, const scenario_t *sc)
         see_state(n);
         return false;
       }
+      begin(n);
       n->fetch_running = true;
       n->fetch_end_ms = n->uptime_ms + FETCH_MS;
       n->fetch_version = n->t.rec.prev_version;
@@ -605,6 +644,17 @@ static const char *end_name(end_t e)
   }
 }
 
+// What fails in this pass over the scenarios.
+static const char *mode_name(void)
+{
+  static char name[48];
+  if (g_commit_fails != 0) {
+    snprintf(name, sizeof name, ", commit %d's trial record not writing", g_commit_fails);
+    return name;
+  }
+  return g_drop_fails ? ", each boot's first drop failing" : "";
+}
+
 // Run a scenario with resets after steps r0 and r1; return its step count.
 static int run(const scenario_t *sc, int r0, int r1)
 {
@@ -612,8 +662,7 @@ static int run(const scenario_t *sc, int r0, int r1)
   memset(&n, 0, sizeof n);
   n.reset_after[0] = r0;
   n.reset_after[1] = r1;
-  snprintf(g_run, sizeof g_run, "%s, resets after steps %d and %d%s", sc->name, r0, r1,
-           g_drop_fails ? ", each boot's first drop failing" : "");
+  snprintf(g_run, sizeof g_run, "%s, resets after steps %d and %d%s", sc->name, r0, r1, mode_name());
   n.running = OLD;
   boot(&n, sc);
   n.resets = 0;
@@ -651,7 +700,9 @@ static int run(const scenario_t *sc, int r0, int r1)
   if (sc->crash_ms != 0 && e == END_REINSTALLED && n.new_boots > (int)FW_TRIAL_MAX_BOOTS + 2 + n.injected) {
     FAIL("the new core booted %d times before it was replaced", n.new_boots);
   }
-  if (n.policy_reboots > 1 + n.injected) {
+  // An install refused at its record is asked again: no reboot came of it.
+  int refused = g_commit_fails != 0 && n.commits >= g_commit_fails;
+  if (n.policy_reboots > 1 + n.injected + refused) {
     FAIL("the policy rebooted the node %d times with %d resets injected", n.policy_reboots, n.injected);
   }
   if (e == END_AWAITING) {
@@ -1043,8 +1094,9 @@ int main(void)
 {
   printf("fw_trial:\n");
   long runs = 0;
-  for (int fails = 0; fails < 2; fails++) {
-    g_drop_fails = fails != 0;
+  for (int fails = 0; fails < 5; fails++) {
+    g_drop_fails = fails == 1;
+    g_commit_fails = fails > 1 ? fails - 1 : 0;   // the rollout's commit, the next, the one after
     for (size_t s = 0; s < sizeof SCENARIOS / sizeof SCENARIOS[0]; s++) {
       const scenario_t *sc = &SCENARIOS[s];
       int steps = run(sc, -1, -1);
@@ -1061,7 +1113,7 @@ int main(void)
         }
       }
       printf("  ok: %s (%d steps; a reset after each, and after each pair of the first %d)%s\n", sc->name, steps,
-             pairs, g_drop_fails ? ", each boot's first drop failing" : "");
+             pairs, mode_name());
     }
   }
   test_goal_after_revert();
@@ -1083,8 +1135,12 @@ int main(void)
       FAIL("no run asked for action %u", a);
     }
   }
-  printf("  ok: %ld runs reached every state and every action; %ld ended behind the third the goal armed again, "
-         "a known limit\n",
-         runs, g_known_limit_runs);
+  if (g_commits_refused == 0) {
+    snprintf(g_run, sizeof g_run, "coverage");
+    FAIL("no run refused a commit");
+  }
+  printf("  ok: %ld runs reached every state and every action; %ld commits refused at their record; %ld ended behind "
+         "the third the goal armed again, a known limit\n",
+         runs, g_commits_refused, g_known_limit_runs);
   return 0;
 }

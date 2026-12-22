@@ -121,10 +121,12 @@ uint32_t fw_slot_generation(void);
 bool fw_slot_write_at(uint32_t offset, const uint8_t *buf, size_t len);
 
 /** Whether the last begin, or the first block written after it, was refused
- *  for the image itself: too big for the slot, no room for it in the
- *  application's area, or (a bundle in transit, a core delta) a first block
- *  this core does not take. False when the slot was held or busy, or a write
- *  failed: the same image may be admitted on another try. */
+ *  for the image itself: too big for the slot, no room for it beside the
+ *  application's area as the area stands, or (a bundle in transit, a core
+ *  delta) a first block this core does not take. The area's room can be a
+ *  refusal for now only: an application still stopping, or a bundle's trial or
+ *  install, holds pages it gives up later. False when the slot was held or
+ *  busy, or a write failed: the same image may be admitted on another try. */
 bool fw_slot_refused_image(void);
 
 /** Read back part of the image in the slot. */

@@ -66,24 +66,38 @@ static void resolve_targets(void)
   }
 }
 
+// The waits here are minutes: 32 bits of milliseconds hold them, and at a wrap
+// (49 days) one long past may be waited out once more. Never 0, which is no time
+// (s_last_end_ms).
+static uint32_t now_ms(void)
+{
+  return (uint32_t)get_system_time_ms() | 1u;
+}
+
 // A terminal error latched against one goal (fw*set): the same goal waits out
-// ERROR_HOLDOFF_MS; another goal releases it at once.
+// ERROR_HOLDOFF_MS; another goal releases it at once. Each error waits from its
+// own start: a tick that finds no error, and a download begun, end the last one's.
 typedef struct {
   float goal;
-  uint64_t at_ms;
+  uint32_t at_ms;
 } holdoff_t;
 
-static holdoff_t s_self_holdoff;
-static holdoff_t s_fed_holdoff;
-static uint64_t s_last_end_ms;      // the last fed DFU attempt's or download's end
+static uint32_t s_last_end_ms;      // the last fed DFU attempt's or download's end
+
+static bool ended_within(uint32_t ms)
+{
+  return s_last_end_ms != 0 && now_ms() - s_last_end_ms < ms;
+}
+
 static uint32_t s_fed_attempts;     // DFU attempts toward s_fed_goal
 static float s_fed_goal;
 
 // The unicast download (fw_fetch.h): what it is fetching, and the attempts
-// toward each chip's goal.
+// toward each chip's goal, with its error's wait.
 typedef struct {
   float goal;
   uint32_t attempts;
+  holdoff_t error;
 } fetch_goal_t;
 
 static fetch_goal_t s_self_fetch;
@@ -147,6 +161,7 @@ static void drop_stale_goal(boot_record_t *rec, float cur, float *goal)
   rec->version = cur;
 }
 
+// Asked each tick, so a state that is no longer an error ends its wait.
 static bool holdoff_active(holdoff_t *h, fw_ota_state_t sta, float goal)
 {
   if (sta != FW_OTA_ERROR) {
@@ -155,17 +170,17 @@ static bool holdoff_active(holdoff_t *h, fw_ota_state_t sta, float goal)
   }
   if (h->goal == 0.0f || !fw_version_eq(h->goal, goal)) {
     h->goal = goal;
-    h->at_ms = get_system_time_ms();
+    h->at_ms = now_ms();
     return true;
   }
-  return get_system_time_ms() - h->at_ms < ERROR_HOLDOFF_MS;
+  return now_ms() - h->at_ms < ERROR_HOLDOFF_MS;
 }
 
 static void fed_dfu_done(coproc_dfu_result_t result)
 {
   node_properties_t *w = features_get_node();
   fw_target_props_t fed = fw_target_props(s_fed, w);
-  s_last_end_ms = get_system_time_ms();
+  s_last_end_ms = now_ms();
   if (result == COPROC_DFU_OK) {
     // Not presumed: the link's hello reports the new version (coproc_core.c).
     *fed.pct = 100;
@@ -189,7 +204,7 @@ static void local_dfu_done(coproc_dfu_result_t result)
 {
   node_properties_t *w = features_get_node();
   fw_target_props_t fed = fw_target_props(s_fed, w);
-  s_last_end_ms = get_system_time_ms();
+  s_last_end_ms = now_ms();
   if (result == COPROC_DFU_OK) {
     // As for a goal: the link's hello reports the new version, and the goal
     // that version does not meet is dropped (drop_stale_goal()).
@@ -259,10 +274,16 @@ static void fetch_done(fw_fetch_result_t result)
   fw_target_props_t p = fw_target_props(fw_target_find(s_fetch_target), w);
   fetch_goal_t *g = fetch_goal_of(s_fetch_target);
   s_fetch_mine = false;
-  s_last_end_ms = get_system_time_ms();
-  if (s_fetch_delta && result != FW_FETCH_OK && result != FW_FETCH_NET) {
-    // Not on the gateway, refused at its first block, or not rebuilt: the
-    // goal is fetched whole, with the GBL's own attempts.
+  s_last_end_ms = now_ms();
+  // A slot busy or taken, or one that reads back wrong, says nothing of the
+  // delta: it is tried again while its attempts last, unless its check has
+  // refused it (one that stalled after the base). A slot that does not write or
+  // erase has reported ERROR: the whole image lies on other pages.
+  bool again = (result == FW_FETCH_SLOT || result == FW_FETCH_CRC) && *p.sta != FW_OTA_ERROR &&
+               g->attempts < FETCH_ATTEMPTS && fw_slot_delta_wanted(s_fetch_version);
+  if (s_fetch_delta && result != FW_FETCH_OK && result != FW_FETCH_NET && !again) {
+    // Not on the gateway, refused at its first block, not rebuilt, or out of
+    // attempts: the goal is fetched whole, with the GBL's own attempts.
     fw_slot_delta_refuse(s_fetch_version);
     g->attempts = 0;
     return;
@@ -332,6 +353,7 @@ static void fetch(node_properties_t *w, fw_image_target_t target, float version,
   *p.pct = 0;
   *p.sta = FW_OTA_DOWNLOADING;
   *p.err = FW_OTA_ERR_NONE;
+  g->error.goal = 0.0f;   // one that fails before the next tick waits from its own start
 }
 
 // A download whose goal was withdrawn or changed is ended.
@@ -346,13 +368,13 @@ static void fetch_watch(node_properties_t *w)
 }
 
 // The coprocessor's goal: positive, reported, and not met.
-static void fed_apply(node_properties_t *w)
+static void fed_apply(node_properties_t *w, bool error_waits)
 {
   fw_target_props_t fed = fw_target_props(s_fed, w);
-  if (*fed.sta == FW_OTA_COMMITTING && get_system_time_ms() - s_last_end_ms < FED_COMMIT_GRACE_MS) {
+  if (*fed.sta == FW_OTA_COMMITTING && ended_within(FED_COMMIT_GRACE_MS)) {
     return;
   }
-  if (holdoff_active(&s_fed_holdoff, *fed.sta, *fed.goal)) {
+  if (error_waits) {
     return;
   }
   if (!fw_version_eq(s_fed_goal, *fed.goal) || *fed.sta == FW_OTA_ERROR || *fed.sta == FW_OTA_COMMITTING) {
@@ -389,7 +411,11 @@ static void tick(void *arg)
   if (s_restore_in > 0 && --s_restore_in == 0) {
     fw_slot_restore_staged();
   }
+  // Its restore may finish a check, whose outcome moves the words and the
+  // slot: nothing below may rest on what was read of either before it.
   fw_slot_poll();
+  bool self_waits = holdoff_active(&s_self_fetch.error, *self.sta, *self.goal);
+  bool fed_waits = holdoff_active(&s_fed_fetch.error, *fed.sta, *fed.goal);
   mfota_rx_tick();
   if (coproc_dfu_active()) {
     return;
@@ -410,7 +436,7 @@ static void tick(void *arg)
     return;
   }
   if (s_local_fed > 0.0f) {
-    if (get_system_time_ms() - s_last_end_ms >= HOLDOFF_MS) {
+    if (!ended_within(HOLDOFF_MS)) {
       local_apply(w);
     }
     return;
@@ -421,7 +447,7 @@ static void tick(void *arg)
   fw_slot_delta_goal_seen(*self.goal, *self.cur);
   fw_slot_retire_coproc_if_running(*fed.cur, *fed.goal);
 
-  if (s_last_end_ms != 0 && get_system_time_ms() - s_last_end_ms < HOLDOFF_MS) {
+  if (ended_within(HOLDOFF_MS)) {
     return;
   }
 
@@ -442,7 +468,7 @@ static void tick(void *arg)
   // The coprocessor before the core's own image, whose commit reboots the
   // node. The coprocessor's cur is 0 until the link's first hello.
   if (*fed.goal > 0.0f && *fed.cur != 0.0f && !fw_version_eq(*fed.goal, *fed.cur)) {
-    fed_apply(w);
+    fed_apply(w, fed_waits);
     return;
   }
   // The coprocessor's goal met or withdrawn: COMMITTING or ERROR goes back to
@@ -460,7 +486,7 @@ static void tick(void *arg)
   // A positive goal for the core's own image the slot does not hold armed or checking.
   if (*self.goal > 0.0f && !fw_version_eq(*self.goal, *self.cur) && !fw_version_eq(*self.arm, *self.goal) &&
       !fw_slot_check_pending()) {
-    if (!holdoff_active(&s_self_holdoff, *self.sta, *self.goal)) {
+    if (!self_waits) {
       fetch(w, s_self->target, *self.goal, (fw_ota_state_t)*self.sta);
     }
     return;

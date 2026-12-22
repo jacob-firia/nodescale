@@ -617,6 +617,7 @@ static void boot(bool keep_nv)
   s_armed_version = 0.0f;
   s_committing = s_check_pending = s_leased = s_held = false;
   s_restore_again = s_restore_quiet = false;
+  s_refused_ms = 0;
   memset(&s_staged, 0, sizeof s_staged);
   s_staged_since_boot = false;
   s_staged_delete_fails = false;
@@ -1085,7 +1086,10 @@ int32_t fw_fetch_data_pct(void) { return 50; }
 
 const char *fw_fetch_result_name(fw_fetch_result_t result)
 {
-  return result == FW_FETCH_NET ? "transfer" : result == FW_FETCH_CRC ? "CRC" : "other";
+  return result == FW_FETCH_NET       ? "transfer"
+         : result == FW_FETCH_CRC     ? "CRC"
+         : result == FW_FETCH_REFUSED ? "refused by the slot"
+                                      : "other";
 }
 
 // As ota_mgr.c composes them: busy is the USB session's hold or an update.
@@ -1204,7 +1208,7 @@ static void a_data_file_waits_for_everything_else(void)
   install(13, false, 0xA1);
   CHECK(install(13, true, 0xB2) == APP_AREA_OK);
   a_file_of((P - 26 + 1) * PAGE, 5);
-  CHECK(data_fetch_start("big.bin") && fetch_state("slot is busy") == DATA_FETCH_FAILED);
+  CHECK(data_fetch_start("big.bin") && fetch_state("refused by the slot") == DATA_FETCH_FAILED);
   slot_area_t a = area();
   CHECK(area_eq(&a, 13, 13, 13));
   a_file_of((P - 26) * PAGE, 5);
@@ -1507,8 +1511,7 @@ static void committing_refuses_every_writer(void)
 
 // A commit whose trial record does not write is refused: no reboot into a core
 // with no trial to replace it. The running core stays and the node reports
-// why, as for a refused bootload. Once the record writes, the image armed
-// again (at the next boot, from the staged record) commits.
+// why, as for a refused bootload, with the slot free for another writer.
 static void a_commit_whose_trial_does_not_save_is_refused(void)
 {
   boot(false);
@@ -1526,12 +1529,112 @@ static void a_commit_whose_trial_does_not_save_is_refused(void)
   CHECK(!fw_slot_committing());
   CHECK(w->fwMainSta == FW_OTA_ERROR && w->fwMainErr == FW_OTA_ERR_WRITE);
   CHECK(fw_slot_begin(FW_IMAGE_APP, PAGE));   // not committing: the slot is free again
-  boot(false);
+  s_now_ms += REARM_MS;
+  fw_slot_poll();
+  CHECK(fw_slot_armed_version() == 0.0f);     // the writer's now: nothing is armed again
+}
+
+// An image in the slot, checked, armed and staged as a download leaves it.
+static void stage_a_download(void)
+{
   download(FW_IMAGE_MAIN, 65, false);
   CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  fw_slot_stage_record(FW_IMAGE_MAIN, 2.5f, crc32_update(0, SLOT, 65 * PAGE), 65 * PAGE);
+}
+
+static void arm_and_stage(void)
+{
+  boot(false);
+  stage_a_download();
+}
+
+static void refuse_the_commit(bool bootload)
+{
+  s_trial_unsaved = !bootload;
+  s_set_bootload = bootload ? -1 : BOOTLOADER_OK;
+  CHECK(fw_slot_commit_if_armed(2.5f));
+  drain_timer();
+  s_trial_unsaved = false;
+  s_set_bootload = BOOTLOADER_OK;
+}
+
+// A minute's tick or more: the poll, and any check it starts.
+static void poll_after(uint32_t ms)
+{
+  s_now_ms += ms;
+  fw_slot_poll();
+  drain_timer();
+}
+
+// The image of a refused commit is still in the slot: it is checked and armed
+// again after REARM_MS without a reboot, and the gateway's next commit installs
+// it. The refused commit is spent, so nothing commits until then, and a commit
+// refused again waits as long again.
+static void a_refused_commits_image_is_armed_again(bool bootload)
+{
+  arm_and_stage();
+  node_properties_t *w = features_get_node();
+  int reboots = s_reboots;
+  for (int i = 0; i < 2; i++) {
+    w->fwMainCmt = 2.5f;
+    refuse_the_commit(bootload);
+    CHECK(w->fwMainSta == FW_OTA_ERROR && w->fwMainErr == (bootload ? FW_OTA_ERR_VERIFY : FW_OTA_ERR_WRITE));
+    CHECK(w->fwMainArm == 0.0f && w->fwMainCmt == 0.0f);
+    poll_after(0);
+    CHECK(fw_slot_armed_version() == 0.0f);   // nor in the refusal's own millisecond
+    CHECK(fw_slot_low_pages() == 65);   // its pages stay held meanwhile
+    poll_after(REARM_MS - 1u);
+    CHECK(fw_slot_armed_version() == 0.0f && w->fwMainSta == FW_OTA_ERROR);
+    poll_after(2u);   // the refusal's time is kept to 2 ms
+    CHECK(fw_slot_armed_version() == 2.5f && w->fwMainArm == 2.5f);
+    CHECK(w->fwMainSta == FW_OTA_ARMED && w->fwMainErr == FW_OTA_ERR_NONE && w->fwMainPct == 100);
+    CHECK(s_staged_len != 0 && !fw_slot_begin(FW_IMAGE_APP, PAGE));   // held, and staged for a reboot
+  }
+  CHECK(s_reboots == reboots);
   CHECK(fw_slot_commit_if_armed(2.5f));
   drain_timer();
   CHECK(s_reboots == reboots + 1);
+}
+
+// While a USB session has the slot the image waits; a goal that moved on
+// disarms it once it is armed. An image that no longer checks, or has no record
+// left, is not armed, and nothing names it, so its goal fetches it again.
+static void a_refused_commits_image_that_is_not_armed(void)
+{
+  node_properties_t *w = features_get_node();
+  arm_and_stage();
+  refuse_the_commit(false);
+  fw_slot_hold(true);
+  poll_after(REARM_MS + 1u);
+  CHECK(fw_slot_armed_version() == 0.0f);
+  fw_slot_hold(false);
+  poll_after(0);
+  CHECK(fw_slot_armed_version() == 2.5f);
+  fw_slot_disarm_for(2.6f);
+  CHECK(fw_slot_armed_version() == 0.0f && w->fwMainArm == 0.0f && s_staged_len == 0);
+  poll_after(REARM_MS + 1u);
+  CHECK(fw_slot_armed_version() == 0.0f);
+
+  // Another writer's image, armed meanwhile, is not checked again.
+  arm_and_stage();
+  refuse_the_commit(false);
+  stage_a_download();
+  s_now_ms += REARM_MS + 1u;
+  fw_slot_poll();
+  CHECK(!fw_slot_check_pending() && !s_restore_again && s_staged.image_id != 0);
+  CHECK(fw_slot_armed_version() == 2.5f);
+
+  arm_and_stage();
+  refuse_the_commit(false);
+  SLOT[3 * PAGE] ^= 0x01;
+  poll_after(REARM_MS + 1u);
+  CHECK(fw_slot_armed_version() == 0.0f && w->fwMainArm == 0.0f && s_staged_len == 0 && !fw_slot_any_staged());
+
+  arm_and_stage();
+  s_staged_len = 0;   // its record never wrote
+  refuse_the_commit(false);
+  poll_after(REARM_MS + 1u);
+  CHECK(fw_slot_armed_version() == 0.0f && w->fwMainArm == 0.0f && !fw_slot_any_staged());
 }
 
 // The reboot waits for the commit's log line, then runs in AppMain. A queue
@@ -2483,6 +2586,43 @@ static void a_take_back_drops_only_its_own_commit(void)
   CHECK(!fw_slot_drop_staged(2.5f) && s_staged_len == len);   // not deleted: asked again
   s_staged_delete_fails = false;
   CHECK(fw_slot_drop_staged(2.5f) && s_staged_len == 0);
+}
+
+// The drop runs while the boot's restore waits to check the record again (its
+// check could not be scheduled). A delete that fails keeps that retry: with no
+// drop after it (a confirm gives the drop up), the poll checks the record and
+// arms it. A drop that lands leaves the retry nothing, so nothing is armed.
+static void a_failed_drop_keeps_the_restores_retry(bool deletes)
+{
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  fw_slot_stage_record(FW_IMAGE_MAIN, 2.5f, crc32_update(0, SLOT, 65 * PAGE), 65 * PAGE);
+  size_t len = s_staged_len;
+  boot(true);
+  s_staged_len = len;
+  fill_queue();
+  s_timer_refuse = true;
+  fw_slot_restore_staged();
+  s_timer_refuse = false;
+  run_posts();
+  CHECK(s_restore_again && !fw_slot_check_pending());
+  s_staged_delete_fails = !deletes;
+  CHECK(fw_slot_drop_staged(2.5f) == deletes);
+  CHECK(s_restore_again == !deletes && s_staged_len == (deletes ? 0 : len));
+  s_staged_delete_fails = false;
+  fw_slot_poll();
+  drain_timer();
+  CHECK(fw_slot_armed_version() == (deletes ? 0.0f : 2.5f) && !fw_slot_check_pending());
+  // Another writer takes the slot from a record that will not go: the retry
+  // ends, and never checks what that writer is writing.
+  boot(true);
+  s_staged_len = len;
+  s_restore_again = true;
+  s_staged_delete_fails = true;
+  CHECK(fw_slot_begin(FW_IMAGE_MAIN, 65 * PAGE));
+  fw_slot_poll();
+  CHECK(!fw_slot_check_pending() && !s_restore_again);
 }
 
 // ----------------------------------------- a core as a delta (core_z.c)
@@ -3455,6 +3595,9 @@ int main(int argc, char *argv[])
   a_refused_commit_keeps_the_armed_version();
   committing_refuses_every_writer();
   a_commit_whose_trial_does_not_save_is_refused();
+  a_refused_commits_image_is_armed_again(false);
+  a_refused_commits_image_is_armed_again(true);
+  a_refused_commits_image_that_is_not_armed();
   the_commit_reboot_is_never_lost();
   downloads_never_write_the_area();
   the_usb_session_holds_the_slot();
@@ -3468,6 +3611,8 @@ int main(int argc, char *argv[])
   a_usb_data_file_is_refused_only_by_others();
   a_record_before_transit_files_is_read();
   a_take_back_drops_only_its_own_commit();
+  a_failed_drop_keeps_the_restores_retry(false);
+  a_failed_drop_keeps_the_restores_retry(true);
   if (argc >= 3) {
     s_fpk_len = read_file(argv[1], s_fpk, sizeof s_fpk);
     s_fpz_len = read_file(argv[2], s_fpz, sizeof s_fpz);
