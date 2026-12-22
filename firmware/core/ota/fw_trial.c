@@ -26,6 +26,11 @@ static bool reverting(const fw_trial_t *t)
   return t->rec.state == FW_TRIAL_REVERTING || t->rec.state == FW_TRIAL_AWAITING;
 }
 
+bool fw_trial_gave_up(const fw_trial_t *t)
+{
+  return reverting(t) && t->rec.from_boots > FW_TRIAL_MAX_INSTALLS;
+}
+
 // An awaiting node's boots per fetch made at once after boot: 1 at first,
 // doubling with each failure past the ones that made it wait, up to 64.
 static uint8_t boots_between(uint8_t fails)
@@ -94,9 +99,21 @@ void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running)
       if (on_prev) {
         t->rec.boots = 0;
         t->rec.fetch_fails = 0;
+        t->rec.from_boots = 0;
         set_state(t, FW_TRIAL_REVERTED);
       } else if (!on_new) {
         clear(t);
+      } else if (fw_trial_gave_up(t)) {
+        return;  // nothing to count: no fetch and no install follows
+      } else if (t->rec.from_boots == FW_TRIAL_MAX_INSTALLS) {
+        // Every install booted this core again: the bootloader refuses the
+        // previous one. Its staged image would be armed and installed again at
+        // each boot, for good, so it goes, and the node stays as it is.
+        t->drop_version = t->rec.prev_version;
+        t->drop_staged = true;
+        t->rec.from_boots++;
+        t->rec.boots = 0;
+        set_state(t, FW_TRIAL_AWAITING);
       } else if (t->rec.state == FW_TRIAL_REVERTING && t->rec.fetch_fails >= FW_TRIAL_FETCH_FAILS) {
         t->rec.boots = 0;
         set_state(t, FW_TRIAL_AWAITING);  // its fetches were cut short by resets
@@ -140,7 +157,14 @@ void fw_trial_commit(fw_trial_t *t, float version, float running)
   t->committed = true;
   t->drop_staged = false;  // the slot's image now is the one committed: nothing of the take-back's to drop
   if (reverting(t) && fw_version_eq(version, t->rec.prev_version)) {
-    return;  // the revert's own install: its record stands until the previous core runs
+    // The revert's own install: its record stands until the previous core
+    // runs, with the install counted before the reboot, as one the bootloader
+    // refuses boots this core again.
+    if (t->rec.from_boots < FW_TRIAL_MAX_INSTALLS) {
+      t->rec.from_boots++;
+      t->dirty = true;
+    }
+    return;
   }
   if (reverting(t) && fw_version_eq(version, running)) {
     return;  // the same core again: the revert goes on when it boots
@@ -200,7 +224,7 @@ fw_trial_do_t fw_trial_next(fw_trial_t *t, uint32_t now_ms, bool can_fetch, bool
     set_state(t, FW_TRIAL_REVERTING);
     return FW_TRIAL_DO_SAVE;
   }
-  if (!reverting(t)) {
+  if (!reverting(t) || fw_trial_gave_up(t)) {
     return FW_TRIAL_DO_NOTHING;
   }
   if (prev_armed && !t->fetching) {
@@ -242,8 +266,10 @@ void fw_trial_fetched(fw_trial_t *t, bool ok, uint32_t now_ms)
     return;  // confirmed while it ran
   }
   if (ok) {
-    // The slot now holds it armed (prev_armed); should it not, wait a backoff before the next.
-    t->next_fetch_ms = now_ms + fw_trial_backoff_ms(0);
+    // The slot now holds it armed (prev_armed) and its install reboots the
+    // node. Should the slot not, or refuse the commit, the next fetch waits the
+    // backoff that the fetches so far have earned.
+    t->next_fetch_ms = now_ms + fw_trial_backoff_ms(t->rec.fetch_fails);
     return;
   }
   // Counted when it started; the next waits the backoff that count has earned.

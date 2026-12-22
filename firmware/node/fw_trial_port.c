@@ -75,7 +75,7 @@ static void report(node_properties_t *w)
   }
 }
 
-// The take-back's drop: the commit this core made never installed, and its
+// The drop of a take-back, or of a revert given up: the commit this core made never installed, and its
 // image, still staged, goes before the boot's restore arms it again, so a
 // revert can fetch the previous core. True once there is nothing of that
 // commit's to drop (a record that is not its, or one staged since the boot, is
@@ -87,8 +87,10 @@ static bool drop_staged(void *ctx)
     core_log(APP_LOG_LEVEL_ERROR, "ERROR: trial take-back drop failed\n");
     return false;
   }
-  core_log(APP_LOG_LEVEL_WARNING, "Self-recovery: core v%.1f took its trial back\n",
-           (double)FW_MAIN_VERSION);
+  if (!fw_trial_gave_up(&s_trial)) {  // the boot says that a revert was given up
+    core_log(APP_LOG_LEVEL_WARNING, "Self-recovery: core v%.1f took its trial back\n",
+             (double)FW_MAIN_VERSION);
+  }
   return true;
 }
 
@@ -181,6 +183,11 @@ void fw_trial_port_init(void)
       break;
     case FW_TRIAL_REVERTING:
     case FW_TRIAL_AWAITING:
+      if (fw_trial_gave_up(&s_trial)) {
+        core_log(APP_LOG_LEVEL_ERROR, "ERROR: v%.1f stays: v%.1f not installed in %u tries\n",
+                 (double)FW_MAIN_VERSION, (double)s_trial.rec.prev_version, (unsigned)FW_TRIAL_MAX_INSTALLS);
+        break;
+      }
       core_log(APP_LOG_LEVEL_WARNING, "Self-recovery: core v%.1f never confirmed; putting back v%.1f\n",
                (double)FW_MAIN_VERSION, (double)s_trial.rec.prev_version);
       break;
@@ -219,7 +226,7 @@ void fw_trial_port_show(void)
   printf("\r\ntrial: %s, v%.1f (previous v%.1f), boot %u, %u fetches (%lu this boot)%s",
          fw_trial_state_name((fw_trial_state_t)r->state), (double)r->new_version, (double)r->prev_version,
          (unsigned)r->boots, (unsigned)r->fetch_fails, (unsigned long)s_trial.fetches,
-         s_trial.fetching ? ", fetching" : "");
+         s_trial.fetching ? ", fetching" : fw_trial_gave_up(&s_trial) ? ", given up" : "");
 }
 
 bool fw_trial_port_owns_goal(float goal)

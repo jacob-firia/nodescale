@@ -236,6 +236,13 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   revert, so it never boot-loops, and it keeps fetching: within a boot on the backoff, and across
   the boots of a core that keeps crashing, at once on one boot in 1, 2, 4 ... up to 64. A gateway
   outage that clears still recovers it.
+- **A previous core the bootloader refuses.** Each install of the previous core is counted in NV
+  before its reboot. When 5 have booted the new core again, the bootloader does not take that image:
+  the boot deletes its staged record, so that nothing arms and installs it again, and the node stays
+  on the new core, reporting `ERROR`/`REVERT_PENDING`, with no more fetches or installs of its own
+  (`trial: awaiting-previous ... given up` in the console). A confirm still clears the record, and
+  a core written over USB (§7) or a cable still replaces it; if that core's own commit is cut short,
+  the take-back (above) starts the revert again, with 5 more installs.
 - **Reinstalled.** With the previous core running again, the node reports `ERROR`/`REVERTED`, and
   the goal is dropped (§1: the running version changed to one the goal does not name). While the
   goal is 0 or names the reverted version, no core goal is acted on, so a gateway that sends it
