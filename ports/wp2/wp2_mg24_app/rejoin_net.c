@@ -8,6 +8,9 @@
 
 #include <openthread/dataset.h>
 #include <openthread/platform/crypto.h>
+#include <openthread/platform/settings.h>
+
+#include "openthread-core-efr32-config.h"
 
 #include "nvm3_default.h"
 #include "secure_zero.h"
@@ -132,6 +135,23 @@ static bool is_ours(const otOperationalDatasetTlvs *ds, const otOperationalDatas
   return same;
 }
 
+// Whether @p ds holds a network key that reads as zeros: one a reset tore
+// inside OpenThread's write (a missing key reads as its record's cleared
+// value), never a network's real key.
+static bool key_torn(otOperationalDatasetTlvs *ds)
+{
+  uint8_t len;
+  const uint8_t *key = tlv_find(ds, TLV_NETWORK_KEY, &len);
+  if (key == NULL) {
+    return false;
+  }
+  uint8_t any = 0;
+  for (uint8_t i = 0; i < len; i++) {
+    any |= key[i];
+  }
+  return any == 0;
+}
+
 thread_rejoin_left_t rejoin_net_boot(otInstance *ot)
 {
   otOperationalDatasetTlvs copy;
@@ -144,7 +164,8 @@ thread_rejoin_left_t rejoin_net_boot(otInstance *ot)
   bool have_copy = copy_read(&copy);
   bool have_now = otDatasetGetActiveTlvs(ot, &now) == OT_ERROR_NONE && now.mLength > 0 && !pan_is_broadcast(&now);
   thread_rejoin_left_t what;
-  if (have_now && have_copy && !is_ours(&now, &copy)) {
+  // A new network with its key torn is no network to confirm: the copy goes back.
+  if (have_now && have_copy && !is_ours(&now, &copy) && !key_torn(&now)) {
     what = THREAD_REJOIN_LEFT_NEW;   // a commissioner's network, written at the admission
   } else if (have_now && have_copy &&
              now.mLength == copy.mLength && memcmp(now.mTlvs, copy.mTlvs, now.mLength) == 0) {
@@ -165,17 +186,15 @@ thread_rejoin_left_t rejoin_net_boot(otInstance *ot)
 }
 
 // OpenThread's key references for the active dataset's network key and PSKc:
-// its KeyRefManager numbers them OPENTHREAD_CONFIG_PSA_ITS_NVM_OFFSET (0x20000
-// in the platform's configuration) plus 3 and 4. Its own NVM3 record of the
-// active dataset (the platform's settings: domain 0x20000, the key
-// OT_SETTINGS_KEY_ACTIVE_DATASET in bits 8 to 15, index 0) holds the dataset's
-// TLVs with the values of those two cleared.
+// its KeyRefManager numbers them OPENTHREAD_CONFIG_PSA_ITS_NVM_OFFSET (the
+// platform's configuration) plus 3 and 4. Its own NVM3 record of the active
+// dataset (the platform's settings: domain 0x20000, the settings key in bits 8
+// to 15, index 0) holds the dataset's TLVs with the values of those two
+// cleared.
 #define KEY_REF_ACTIVE_NETWORK_KEY  (0x20000U + 3U)
 #define KEY_REF_ACTIVE_PSKC         (0x20000U + 4U)
-#define NV_OT_ACTIVE_DATASET        (0x20000U | (1U << 8))
-#if defined(OPENTHREAD_CONFIG_PSA_ITS_NVM_OFFSET)
+#define NV_OT_ACTIVE_DATASET        (0x20000U | ((uint32_t)OT_SETTINGS_KEY_ACTIVE_DATASET << 8))
 _Static_assert(OPENTHREAD_CONFIG_PSA_ITS_NVM_OFFSET == 0x20000U, "OpenThread's key references moved");
-#endif
 
 void rejoin_net_repair_keys(void)
 {
@@ -205,10 +224,17 @@ void rejoin_net_repair_keys(void)
     any_stored = any_stored || stored[i];
     any_missing = any_missing || (held[i] && !stored[i]);
   }
+  // A missing key is imported as the record holds it (cleared), with
+  // OpenThread's own attributes for these keys: its read then finds both and
+  // imports nothing, keeping the stored one, as a build without asserts does.
   if (any_stored && any_missing) {
     for (unsigned i = 0; i < 2; i++) {
-      if (stored[i]) {
-        (void)otPlatCryptoDestroyKey(pair[i].ref);
+      uint8_t tlv_len;
+      const uint8_t *value = tlv_find(&ds, pair[i].tlv, &tlv_len);
+      if (held[i] && !stored[i]) {
+        otCryptoKeyRef ref = pair[i].ref;
+        (void)otPlatCryptoImportKey(&ref, OT_CRYPTO_KEY_TYPE_RAW, OT_CRYPTO_KEY_ALG_VENDOR, OT_CRYPTO_KEY_USAGE_EXPORT,
+                                    OT_CRYPTO_KEY_STORAGE_PERSISTENT, value, tlv_len);
       }
     }
   }

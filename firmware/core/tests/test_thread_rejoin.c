@@ -13,9 +13,9 @@
 // The coprocessor (core/thread_rejoin_link.h, as svc_net.c drives it): the
 // host's start and stop and a reset of the chip, each while settled, asking
 // and confirming, in every order, with what the node stores kept across a
-// reset; and each fault found in review: a start after a reset that dropped a
-// confirming admission, a look while stopped that turned Thread on, a start
-// that left the gateway clock stale, so the node asked again at once.
+// reset. A start after a reset keeps an admission being confirmed; no look
+// while stopped turns Thread on; a start keeping one restarts the gateway
+// clock, so the old network's return is not followed by an ask at once.
 //
 // A site: several nodes, a second at a time, in a chain from the gateway (each
 // hears it only through the nodes before it, which an ask takes off the mesh
@@ -580,10 +580,10 @@ static void test_copro_reset(void)
   CHECK(!c.copy && !c.on_new && c.admitted);
 }
 
-// Round 3's fault: a reset while confirming, the host's start a minute on, a
-// stop, and the start an hour later. The gateway never heard, the old network
-// goes back 5 minutes after that start, and the next ask is 20 minutes from
-// that start (the gateway clock's), not at the next look.
+// A reset while confirming, the host's start a minute on, a stop, and the
+// start an hour later. The gateway never heard, the old network goes back 5
+// minutes after that start, and the next ask is 20 minutes from that start
+// (the gateway clock's), not at the next look.
 static void test_copro_stale_clock(void)
 {
   copro_t c;

@@ -51,11 +51,12 @@ thread_rejoin_left_t rejoin_net_boot(otInstance *ot);
  * PSKc, imports each again, then saves the rest) can leave one key the dataset
  * holds stored and another not. OpenThread's read then imports them all, the
  * one still there fails as already present, and a build with asserts stops
- * there at every start. In that case the stored one goes too, so the read
- * finds none and the dataset reads with its keys unreadable (rejoin_net_boot
- * then puts the old network back from the copy, which this leaves alone). Keys
- * all stored or all gone are left as they are, and so is a key the dataset
- * holds no TLV for. */
+ * there at every start; one without keeps the stored key and imports the other
+ * as its record's cleared value. This imports the missing one the same way
+ * first, so both builds read the same dataset: the stored key kept, the other
+ * zeros (rejoin_net_boot puts the old network back from the copy when an ask
+ * holds one, and takes a zero network key for a torn one). Keys all stored or
+ * all gone, a key the dataset holds no TLV for, and the copy are left alone. */
 void rejoin_net_repair_keys(void);
 
 #endif /* REJOIN_NET_H */

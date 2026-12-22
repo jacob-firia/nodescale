@@ -333,7 +333,8 @@ $(BUILD)/test_thread_rejoin: test_thread_rejoin.c ../thread_rejoin.h ../thread_r
 MG24_APP := ../../../ports/wp2/wp2_mg24_app
 $(BUILD)/test_rejoin_net: test_rejoin_net.c $(MG24_APP)/rejoin_net.c $(MG24_APP)/rejoin_net.h ../thread_rejoin_link.h \
                           ../thread_rejoin.h host/openthread/dataset.h host/openthread/instance.h \
-                          host/openthread/platform/crypto.h host/nvm3_default.h | $(BUILD)
+                          host/openthread/platform/crypto.h host/openthread/platform/settings.h \
+                          host/openthread-core-efr32-config.h host/nvm3_default.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SAN) -iquote .. -iquote $(MG24_APP) -iquote host -I host -o $@ test_rejoin_net.c $(MG24_APP)/rejoin_net.c
 
 $(BUILD)/test_ble_ad: test_ble_ad.c ../ble_ad.h | $(BUILD)

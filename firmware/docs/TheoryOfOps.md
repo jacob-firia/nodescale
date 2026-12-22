@@ -1549,14 +1549,17 @@ to admit it again, and between asks it stays on the old network.
   one, so a reset while confirming it loses the admission, never the old network.
 - *A torn key pair.* OpenThread's write of a dataset destroys the stored network key and PSKc,
   imports the new ones and then saves the rest of the dataset. A reset between leaves one key of
-  the pair stored and the other gone, and OpenThread's first read of the dataset, at its start,
-  then imports both again and fails on the one still there: a debug build halts at that assert.
-  Before OpenThread starts, `rejoin_net_repair_keys()` reads which of the two the stored dataset
-  holds and destroys the stored one only when another it holds is missing, so the read finds both
-  gone and starts from the dataset as saved (the old network's copy then puts it right). It never
-  touches a complete pair, a network key stored alone for a dataset with no PSKc (a
-  commissioner's first one), or the copy. `core/tests/test_rejoin_net.c` resets before every
-  write of each path, inside each of OpenThread's, and at each step of the repair.
+  the pair stored and the other gone. OpenThread's first read of the dataset, at its start, then
+  imports both again: a build with asserts halts on the one still there, and one without keeps it
+  and reads the other as zeros. Before OpenThread starts, `rejoin_net_repair_keys()` reads which
+  of the two the stored dataset holds and, when one it holds is stored and another missing,
+  imports the missing one as the dataset's record holds it (zeros), so both builds read the same
+  dataset with the stored key kept. When an ask holds the copy, the old network then goes back;
+  a commissioner's network whose network key reads as zeros is taken for a torn one, never for a
+  network to confirm. It never touches a complete pair, a network key stored alone for a dataset
+  with no PSKc (a commissioner's first one), or the copy. `core/tests/test_rejoin_net.c` resets
+  before every write of each path, inside each of OpenThread's, and at each step of the repair,
+  with the start's read as each build makes it.
 - *The cost.* The coprocessor's receiver is on all the time anyway, so an ask adds 16 discovery
   frames sent and a few for the reattach: well under a millicoulomb, against the 4 to 5 mA the
   receiver draws. The flash is the limit: each ask writes OpenThread's dataset twice (each write

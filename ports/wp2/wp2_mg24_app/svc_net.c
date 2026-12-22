@@ -1004,6 +1004,10 @@ static otError cli_forget(void *ctx, uint8_t argc, char *argv[])
   }
   bool was_on_thread = s_join != JOIN_IDLE;
   stop_thread();
+  // The old network's copy goes first, so a reset after the erase finds none to
+  // put back.
+  rejoin_net_drop();
+  thread_rejoin_init(&s_rejoin, get_system_time_ms());
   otError err = otInstanceErasePersistentInfo(s_instance);
   if (err == OT_ERROR_NONE) {
     set_admitted(false);

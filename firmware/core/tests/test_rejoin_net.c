@@ -145,19 +145,29 @@ bool otPlatCryptoHasKey(otCryptoKeyRef ref)
   return s_has[ref - KEY_REF_BASE];
 }
 
-otError otPlatCryptoDestroyKey(otCryptoKeyRef ref)
+otError otPlatCryptoImportKey(otCryptoKeyRef *ref, otCryptoKeyType type, otCryptoKeyAlgorithm alg, int usage,
+                              otCryptoKeyStorage storage, const uint8_t *key, size_t len)
 {
-  assert(ref == KEY_REF_BASE || ref == KEY_REF_BASE + 1U);
+  // As OpenThread imports the dataset's keys (SaveTlvInSecureStorageAndClearValue).
+  assert(type == OT_CRYPTO_KEY_TYPE_RAW && alg == OT_CRYPTO_KEY_ALG_VENDOR && usage == OT_CRYPTO_KEY_USAGE_EXPORT &&
+         storage == OT_CRYPTO_KEY_STORAGE_PERSISTENT && len == 16);
+  assert(*ref == KEY_REF_BASE || *ref == KEY_REF_BASE + 1U);
+  unsigned i = *ref - KEY_REF_BASE;
+  assert(!s_has[i]);   // PSA refuses a key id already stored
   step();
-  s_has[ref - KEY_REF_BASE] = false;
+  memcpy(s_slot[i], key, 16);
+  s_has[i] = true;
   return OT_ERROR_NONE;
 }
 
 // A start of the coprocessor: rejoin_net's repair, then the instance, which
 // reads the active dataset (EmplaceSecurelyStoredKeys): a key the record holds
-// a TLV for and that is not stored makes it import them all again, which
-// asserts on one still stored, and else imports the record's cleared values.
-// KeyManager then takes the dataset's key.
+// a TLV for and that is not stored makes it import them all again from the
+// record (cleared values). In a build with asserts, the import of one still
+// stored stops it there (s_hung); in one without (s_release), that import
+// fails and the stored key stays. KeyManager then takes the dataset's key.
+static bool s_release;
+
 static void ot_start(void)
 {
   rejoin_net_repair_keys();
@@ -172,7 +182,7 @@ static void ot_start(void)
       any_missing = any_missing || !s_has[i];
     }
   }
-  if (any_has && any_missing) {
+  if (any_has && any_missing && !s_release) {
     s_hung = true;
     return;
   }
@@ -340,6 +350,8 @@ static void run_path(path_t path)
   otOperationalDatasetTlvs ds;
   entrusted(&ds);
   CHECK(otDatasetSetActiveTlvs(NULL, &ds) == OT_ERROR_NONE);
+  dataset(&ds, 0x1234, 0x77, "new");   // the leader's full dataset, at the attach
+  CHECK(otDatasetSetActiveTlvs(NULL, &ds) == OT_ERROR_NONE);
   if (path == CONFIRMED) {
     rejoin_net_drop();
   } else {
@@ -391,6 +403,14 @@ static int reset_at(path_t path, int at, int repair_at, int *repairs)
     CHECK(key_of(&now)[0] == 0x77);   // the commissioner's key, as it gave it
   }
   if (what == THREAD_REJOIN_LEFT_NEW) {
+    // Never a torn (zero) key taken for a network. A reset in the put back
+    // over the new network, after the old key's import, leaves the new
+    // dataset with the old key: unconfirmed, the old network goes back.
+    otOperationalDatasetTlvs now = active();
+    static const uint8_t zero[16];
+    CHECK(memcmp(key_of(&now), zero, 16) != 0);
+  }
+  if (what == THREAD_REJOIN_LEFT_NEW) {
     // A commissioner's network, with the old copy beside it, as at the admission
     // (or one torn by a reset in the old network's put back over it). Never
     // confirmed, it goes back to the old one.
@@ -428,6 +448,43 @@ static void test_each_reset(path_t path, int expect_writes)
   }
 }
 
+// OpenThread's write of @p ds with a reset before its step @p at.
+static void write_reset_at(const otOperationalDatasetTlvs *ds, int at)
+{
+  s_crash_at = at;
+  if (setjmp(s_reset) == 0) {
+    (void)otDatasetSetActiveTlvs(NULL, ds);
+  }
+  s_crash_at = 0;
+}
+
+// A leader's update of a settled node's dataset (no ask, no copy), with a
+// reset before each of its steps: the start reads the same dataset in either
+// build, and a reset between the two keys' imports keeps the network key.
+static void test_leader_update(void)
+{
+  for (int at = 1; at <= 5; at++) {
+    otOperationalDatasetTlvs reads[2];
+    for (int release = 0; release < 2; release++) {
+      fresh();
+      bool was = s_release;
+      s_release = release != 0;
+      otOperationalDatasetTlvs ds = s_old;
+      ds.mTlvs[4] = 20;   // channel 20
+      write_reset_at(&ds, at);
+      ot_start();
+      CHECK(!s_hung);
+      reads[release] = active();
+      CHECK(rejoin_net_boot(NULL) == THREAD_REJOIN_LEFT_NONE);
+      s_release = was;
+    }
+    CHECK(reads[0].mLength == reads[1].mLength && memcmp(reads[0].mTlvs, reads[1].mTlvs, reads[0].mLength) == 0);
+    if (at == 4) {   // the network key imported, the PSKc not
+      CHECK(key_of(&reads[0])[0] == 0x11);
+    }
+  }
+}
+
 // What a joiner's admission writes holds no PSKc, so OpenThread stores the
 // network key alone: the repair leaves it.
 static void test_repair_leaves_a_lone_key(void)
@@ -451,14 +508,16 @@ static void test_repair_leaves_a_whole_pair(void)
   s_copy_len = s_old.mLength;
   ot_start();
   CHECK(!s_hung && s_step == 0 && s_has[0] && s_has[1] && on_old() && copy_is_old());
-  // The same with only the network key held and the PSKc's TLV present: the
-  // repair destroys the key, and the copy stays to go back to.
+  // The same with only the network key stored and the PSKc's TLV present: the
+  // repair imports the PSKc as the record holds it, the key stays, and the
+  // copy stays to go back to.
   fresh();
   memcpy(s_copy, s_old.mTlvs, s_old.mLength);
   s_copy_len = s_old.mLength;
   s_has[1] = false;
   ot_start();
-  CHECK(!s_hung && s_step == 1 && copy_is_old());
+  CHECK(!s_hung && s_step == 1 && s_has[1] && copy_is_old());
+  CHECK(memcmp(s_key, key_of(&s_old), 16) == 0);
   CHECK(rejoin_net_boot(NULL) == THREAD_REJOIN_LEFT_OLD);
   CHECK(on_old() && s_copy_len == 0);
 }
@@ -550,10 +609,18 @@ static void test_torn_old_is_ours(void)
 
 int main(void)
 {
-  // Each OpenThread write is 5 steps.
-  test_each_reset(NO_ONE, 1 + 5 + 5 + 1);            // the copy, the broadcast PAN, the old dataset, the delete
-  test_each_reset(CONFIRMED, 1 + 5 + 5 + 1);         // the copy, the broadcast PAN, the admission, the delete
-  test_each_reset(NEVER_CONFIRMED, 1 + 5 + 5 + 5 + 1);   // ... the admission, the old dataset, the delete
+  // Each OpenThread write is 5 steps; each path runs with a start's read as a
+  // build with asserts makes it, then as one without.
+  for (int release = 0; release < 2; release++) {
+    s_release = release != 0;
+    test_each_reset(NO_ONE, 1 + 5 + 5 + 1);   // the copy, the broadcast PAN, the old dataset, the delete
+    // ... the broadcast PAN, the admission, the leader's dataset, the delete
+    test_each_reset(CONFIRMED, 1 + 5 + 5 + 5 + 1);
+    // ... the admission, the leader's dataset, the old dataset, the delete
+    test_each_reset(NEVER_CONFIRMED, 1 + 5 + 5 + 5 + 5 + 1);
+    test_leader_update();
+  }
+  s_release = false;
   test_refuses_without_a_network();
   test_unreadable_copy();
   test_torn_old_is_ours();
