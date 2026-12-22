@@ -69,8 +69,9 @@
 #           the restore. A KILL or a power cut can leave radio-stopped behind (status reports
 #           it), and the next radio command, or `radio restore` on its own, restores first. A radio whose
 #           flash was cut short is in its bootloader with part of an image: flash it again.
-#           One radio command at a time. Exit 0 done, 1 failed, 2 usage. NODESCALE_RADIO names
-#           another nodescale-radio.
+#           A radio whose restore fails keeps its services stopped, for the next restore. One
+#           radio command at a time; update and zigbee-coordinator do not yet wait for one.
+#           Exit 0 done, 1 failed, 2 usage. NODESCALE_RADIO names another nodescale-radio.
 #
 # update moves the gateway's services to a release, one service at a time, with no hosted
 # service involved. A release is a manifest: a version and, for each image, a digest. It is
@@ -1181,8 +1182,6 @@ run_job() {
     JSON="$(config_json)" || finish_failed drift "cannot resolve the compose files in $DIR"
     CTR="$(container_name "$JSON" "$SERVICE")"
     is_mesh "$CTR" && finish_failed mesh_service "$SERVICE runs as $CTR, a mesh-forming container"
-    grep -qw "$SERVICE" <<< "$(radio_services both)" && radio_busy \
-        && finish_failed radio_busy "a radio command holds the radio $SERVICE uses: update it when that is done"
     info="$(docker container inspect "$CTR" 2> /dev/null | jq -c '.[0]')" && [ "$info" != null ] \
         || finish_failed not_running "no container $CTR: start the gateway (docker compose up -d) first"
     PREV_REF="$(jq -r .Config.Image <<< "$info")" PREV_ID="$(jq -r .Image <<< "$info")"
@@ -1622,10 +1621,6 @@ cmd_zigbee_coordinator() {
         { say "ZIGBEE_START_TRIES must be 1 or more and ZIGBEE_START_WAIT_S a whole number"; exit 2; }
     port="$(zigbee_port)"
     zigbee_rule_check >&2 || true
-    if radio_busy; then
-        say "a radio command holds the HAT's radios: $ZIGBEE_CONTAINER left as it is (that command starts it again)"
-        return 0
-    fi
     # Docker's answers are read on stdout alone and its errors from errf: the docker CLI may warn
     # on stderr when it succeeds.
     errf="$(mktemp)" || { say "cannot make a temporary file"; return 1; }
@@ -1701,14 +1696,6 @@ radio_services() {
 }
 
 radio_tool() { echo "${NODESCALE_RADIO:-$(dirname "$0")/nodescale-radio}"; }
-
-# radio_busy: a radio command is running, or one was cut short and its restore is pending. A
-# service that holds a HAT radio is left alone then: the radio command starts it again.
-radio_busy() {
-    [ -f "$DIR/radio-stopped" ] && return 0
-    [ -e "$DIR/radio.lock" ] || return 1
-    ! flock -n "$DIR/radio.lock" true 2> /dev/null
-}
 
 # The one restore step, after every radio command however it ended, and before the next one
 # when a previous one ran none. Safe at any time and more than once. radio-stopped names the

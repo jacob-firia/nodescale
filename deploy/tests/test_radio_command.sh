@@ -189,12 +189,4 @@ expect "a radio.pid left by a killed supervisor is cleared before anything can s
     '[ ! -e "$G/radio.pid" ] && kill -0 "$STALE"'
 kill "$STALE"
 
-setup 'wisun-br' 0
-printf 'radio subghz\nservice wisun-br\n' > "$G/radio-stopped"
-"$CMD" zigbee-coordinator 2> "$TMP/err"; RC=$?
-LOG="$(cat "$TMP/log")"
-expect "zigbee-coordinator leaves zigbee2mqtt alone while a radio restore is pending" \
-    '[ $RC = 0 ] && [ -z "$LOG" ] && grep -q "a radio command holds" "$TMP/err"'
-rm -f "$G/radio-stopped"
-
 if [ "$fails" = 0 ]; then echo "test_radio_command: all passed"; else echo "test_radio_command: $fails failed"; exit 1; fi
