@@ -211,10 +211,9 @@ parts' secure hardware is the Secure Engine. The image targets are `main` for th
   also keeps a copy of its old network, key included, in the coprocessor's NVM3 until it is back
   on that network or hears the gateway on a new one (`ports/wp2/wp2_mg24_app/rejoin_net.h`).
   The Wi-SUN credentials are built into the image, so every node flashed with one secure image
-  holds the same device key, and Wi-SUN nodes
-  also share the mesh's group keys, so one node's credentials read every node's frames. This
-  release has no per-node certificates, no way to revoke one, and no way to rotate the Thread key
-  across a site: recovering from a captured node means new credentials, and a new image, for the
+  holds the same device key, and Wi-SUN nodes also share the mesh's group keys, so one node's
+  credentials read every node's frames. This release has no per-node certificates, no way to
+  revoke one, and no way to rotate the Thread key across a site: recovering from a captured node means new credentials, and a new image, for the
   whole network.
 - **Proof:** `firmware/tools/check_no_default_creds.py::self_test`,
   `firmware/python/tests/test_wisun_credentials.py::test_any_demo_block_is_refused`,

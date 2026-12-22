@@ -251,15 +251,25 @@ static void test_start_and_stop(void)
   heard(&n);
   CHECK(!n.copy && n.on_new);
 
-  // A stop while confirming keeps it too; the start after goes on.
+  // A stop while confirming keeps it too, with no look while stopped (an hour
+  // here, as svc_net.c's link_check runs it); the start after goes on.
   start(&n);
   until_asking(&n);
   apply(&n, thread_rejoin_result(&n.r, n.now, true));
   n.on_new = true;
   apply(&n, thread_rejoin_stopping(&n.r));
   CHECK(n.copy && n.r.phase == THREAD_REJOIN_CONFIRMING);
+  for (int i = 0; i < 720; i++) {
+    n.now += 5U * SEC;
+    if (thread_rejoin_looks(&n.r, false, false)) {
+      apply(&n, thread_rejoin_tick(&n.r, n.now, rnd()));
+    }
+  }
+  CHECK(n.copy && n.on_new && n.r.phase == THREAD_REJOIN_CONFIRMING);
   apply(&n, thread_rejoin_starting(&n.r, n.now, false));
   CHECK(n.copy && n.r.phase == THREAD_REJOIN_CONFIRMING);
+  CHECK(n.r.confirm_by_ms == n.now + THREAD_REJOIN_CONFIRM_MS);
+  CHECK(thread_rejoin_looks(&n.r, true, false));   // started on the new network: looks again
   // A start with a typed dataset replaces it: the old copy goes back first.
   apply(&n, thread_rejoin_starting(&n.r, n.now, true));
   CHECK(!n.copy && !n.on_new && n.r.phase == THREAD_REJOIN_IDLE);
@@ -277,6 +287,12 @@ static void test_start_and_stop(void)
   CHECK(!n.copy && n.r.phase == THREAD_REJOIN_IDLE);
   run(&n, 19U * MIN);   // and the clock from the start
   CHECK(n.asks == asks);
+
+  // A node joining as one with no network (started, not on an admitted
+  // network, no copy) never looks, so never asks.
+  start(&n);
+  CHECK(!thread_rejoin_looks(&n.r, true, false));
+  CHECK(thread_rejoin_looks(&n.r, true, true) && !thread_rejoin_looks(&n.r, false, true));
 
   // A start on the old network: nothing, the clock from the start.
   start(&n);

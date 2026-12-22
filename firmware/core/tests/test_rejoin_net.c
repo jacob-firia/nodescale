@@ -25,9 +25,9 @@ static int s_checks;
 #define CHECK(c) do { assert(c); s_checks++; } while (0)
 
 // --- the stand-ins: every write a step, and a reset before step s_crash_at.
-// OpenThread's dataset write is three (it stores keys by reference): the
-// stored key destroyed, the new key imported, the rest saved. A reset between
-// them is a torn write.
+// OpenThread's dataset write is four (it stores keys by reference): the stored
+// network key and PSKc destroyed, the new key imported, the new PSKc imported,
+// the rest saved. A reset between them is a torn write.
 
 static jmp_buf s_reset;
 static int s_step;
@@ -55,16 +55,23 @@ static otOperationalDatasetTlvs s_active;
 static uint8_t s_key[16];
 static int s_key_changes;
 
+#define TLV_PSKC        4U
 #define TLV_NETWORK_KEY 5U
 
-static const uint8_t *key_of(const otOperationalDatasetTlvs *ds)
+// The 16-byte value of the TLV of @p type, or NULL.
+static const uint8_t *tlv_of(const otOperationalDatasetTlvs *ds, uint8_t type)
 {
   for (unsigned at = 0; at + 2U <= ds->mLength; at += 2U + ds->mTlvs[at + 1U]) {
-    if (ds->mTlvs[at] == TLV_NETWORK_KEY && ds->mTlvs[at + 1U] == 16U) {
+    if (ds->mTlvs[at] == type && ds->mTlvs[at + 1U] == 16U) {
       return &ds->mTlvs[at + 2U];
     }
   }
   return NULL;
+}
+
+static const uint8_t *key_of(const otOperationalDatasetTlvs *ds)
+{
+  return tlv_of(ds, TLV_NETWORK_KEY);
 }
 
 otError otDatasetGetActiveTlvs(otInstance *ot, otOperationalDatasetTlvs *ds)
@@ -84,16 +91,26 @@ otError otDatasetSetActiveTlvs(otInstance *ot, const otOperationalDatasetTlvs *d
   if (key == NULL) {
     return OT_ERROR_INVALID_ARGS;
   }
-  // What the next start reads at each point: the earlier dataset with its key
-  // unreadable (zeros here), then with the new key, then the new dataset.
-  uint8_t *stored_key = (uint8_t *)key_of(&s_active);
+  // What the next start reads at each point: the earlier dataset with both
+  // keys unreadable (zeros here), then with the new network key, then with the
+  // new PSKc too, then the new dataset.
+  uint8_t *stored_key = (uint8_t *)tlv_of(&s_active, TLV_NETWORK_KEY);
+  uint8_t *stored_pskc = (uint8_t *)tlv_of(&s_active, TLV_PSKC);
+  const uint8_t *pskc = tlv_of(ds, TLV_PSKC);
   step();
   if (stored_key != NULL) {
     memset(stored_key, 0, 16);
   }
+  if (stored_pskc != NULL) {
+    memset(stored_pskc, 0, 16);
+  }
   step_inside(true);
   if (stored_key != NULL) {
     memcpy(stored_key, key, 16);
+  }
+  step_inside(true);
+  if (stored_pskc != NULL && pskc != NULL) {
+    memcpy(stored_pskc, pskc, 16);
   }
   step_inside(true);
   s_active = *ds;
@@ -177,6 +194,7 @@ static void dataset(otOperationalDatasetTlvs *ds, uint16_t pan, uint8_t key_byte
   *p++ = 2; *p++ = 8; memset(p, 0xE0 | key_byte, 8); p += 8;              // extended PAN ID
   size_t n = strlen(name);
   *p++ = 3; *p++ = (uint8_t)n; memcpy(p, name, n); p += n;               // network name
+  *p++ = 4; *p++ = 16; memset(p, key_byte ^ 0x5A, 16); p += 16;          // PSKc
   *p++ = 5; *p++ = 16; memset(p, key_byte, 16); p += 16;                  // network key
   *p++ = 7; *p++ = 8; memset(p, 0xFD, 8); p += 8;                         // mesh-local prefix
   *p++ = 14; *p++ = 8; memset(p, 0, 7); p += 7; *p++ = 1;                 // active timestamp
@@ -352,6 +370,14 @@ static void test_torn_old_is_ours(void)
   memcpy(s_copy, s_old.mTlvs, s_old.mLength);
   s_copy_len = s_old.mLength;
   memset((uint8_t *)key_of(&s_active), 0, 16);
+  memset((uint8_t *)tlv_of(&s_active, TLV_PSKC), 0, 16);
+  CHECK(rejoin_net_boot(NULL) == REJOIN_NET_OLD);
+  CHECK(on_old() && s_copy_len == 0);
+  // The PSKc alone unreadable (a reset between the two imports).
+  fresh();
+  memcpy(s_copy, s_old.mTlvs, s_old.mLength);
+  s_copy_len = s_old.mLength;
+  memset((uint8_t *)tlv_of(&s_active, TLV_PSKC), 0, 16);
   CHECK(rejoin_net_boot(NULL) == REJOIN_NET_OLD);
   CHECK(on_old() && s_copy_len == 0);
   // A new network that differs from the old in its key and PAN alone is taken
@@ -361,17 +387,17 @@ static void test_torn_old_is_ours(void)
   memcpy(s_copy, s_old.mTlvs, s_old.mLength);
   s_copy_len = s_old.mLength;
   dataset(&s_active, 0x1234, 0x22, "old");
-  memcpy(s_active.mTlvs + 11, s_old.mTlvs + 11, 8);   // the same extended PAN ID
+  memcpy(s_active.mTlvs + 11, s_old.mTlvs + 11, 8);   // the same extended PAN ID (PSKc, key and PAN differ)
   CHECK(rejoin_net_boot(NULL) == REJOIN_NET_OLD);
   CHECK(on_old());
 }
 
 int main(void)
 {
-  // Each OpenThread write is 3 steps.
-  test_each_reset(NO_ONE, 1 + 3 + 3 + 1);            // the copy, the broadcast PAN, the old dataset, the delete
-  test_each_reset(CONFIRMED, 1 + 3 + 3 + 1);         // the copy, the broadcast PAN, the admission, the delete
-  test_each_reset(NEVER_CONFIRMED, 1 + 3 + 3 + 3 + 1);   // ... the admission, the old dataset, the delete
+  // Each OpenThread write is 4 steps.
+  test_each_reset(NO_ONE, 1 + 4 + 4 + 1);            // the copy, the broadcast PAN, the old dataset, the delete
+  test_each_reset(CONFIRMED, 1 + 4 + 4 + 1);         // the copy, the broadcast PAN, the admission, the delete
+  test_each_reset(NEVER_CONFIRMED, 1 + 4 + 4 + 4 + 1);   // ... the admission, the old dataset, the delete
   test_refuses_without_a_network();
   test_unreadable_copy();
   test_torn_old_is_ours();

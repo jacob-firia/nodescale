@@ -15,6 +15,7 @@
 // type, length, value; a dataset is at most 254 bytes, so no TLV uses the
 // extended length.
 #define TLV_PAN_ID       1U
+#define TLV_PSKC         4U
 #define TLV_NETWORK_KEY  5U
 #define PAN_BROADCAST    0xFFFFU
 
@@ -93,10 +94,12 @@ void rejoin_net_drop(void)
 }
 
 // Whether @p ds is the old network's dataset as an ask or a put back writes it:
-// the copy's TLVs with only the PAN ID's and the network key's values free.
-// OpenThread's own write is not atomic (it destroys the stored key, imports the
-// new one, then saves the rest), so a reset inside one leaves the earlier
-// dataset with its key unreadable; the key is not compared for that reason. A
+// the copy's TLVs with only the values of the PAN ID and the two keys free.
+// OpenThread's own write is not atomic (it destroys the stored network key and
+// PSKc, imports the new ones, then saves the rest), so a reset inside one leaves
+// the earlier dataset with either key unreadable (zeros); the keys are not
+// compared for that reason, and a TLV either dataset lacks must be absent in
+// both. A
 // commissioner's dataset never matches: its write holds only the key, channel
 // and PAN ID, and the leader's full one a new extended PAN ID and timestamp.
 static bool is_ours(const otOperationalDatasetTlvs *ds, const otOperationalDatasetTlvs *copy)
@@ -106,19 +109,21 @@ static bool is_ours(const otOperationalDatasetTlvs *ds, const otOperationalDatas
   }
   otOperationalDatasetTlvs a = *ds;
   otOperationalDatasetTlvs b = *copy;
-  static const uint8_t free_types[] = { TLV_PAN_ID, TLV_NETWORK_KEY };
+  static const uint8_t free_types[] = { TLV_PAN_ID, TLV_PSKC, TLV_NETWORK_KEY };
   uint8_t len_a;
   uint8_t len_b;
   for (unsigned i = 0; i < sizeof free_types; i++) {
     uint8_t *va = tlv_find(&a, free_types[i], &len_a);
     uint8_t *vb = tlv_find(&b, free_types[i], &len_b);
-    if (va == NULL || vb == NULL || len_a != len_b) {
+    if ((va == NULL) != (vb == NULL) || (va != NULL && len_a != len_b)) {
       secure_zero(&a, sizeof a);
       secure_zero(&b, sizeof b);
       return false;
     }
-    memset(va, 0, len_a);
-    memset(vb, 0, len_b);
+    if (va != NULL) {
+      memset(va, 0, len_a);
+      memset(vb, 0, len_b);
+    }
   }
   bool same = memcmp(a.mTlvs, b.mTlvs, a.mLength) == 0;
   secure_zero(&a, sizeof a);

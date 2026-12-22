@@ -1514,13 +1514,14 @@ to admit it again, and between asks it stays on the old network.
   minutes or more. A node out of the new gateway's range joins
   through one already on the new network, so a chain of nodes needs a window long enough for one
   ask per hop.
-- *An ask.* It never clears the ne- *An ask.* It never clears the network the node holds. The coprocessor keeps a copy of
+- *An ask.* It never clears the network the node holds. The coprocessor keeps a copy of
   OpenThread's active dataset in its NVM3, then writes the same dataset back with the broadcast PAN
   ID, which the joiner discovers on, and runs one joiner attempt. The key does not change, so
   OpenThread keeps its key sequence and its neighbors' frame counters (a new key would start both
   over), and its own counters only go up. When no commissioner admits it, the copy goes back
-  (the same dataset, byte for byte), with the extended address the node had (a failed attempt
-  leaves the joiner ID in its place), Thread is turned on again as a router-capable device, and
+  (the same dataset, byte for byte), with the extended address the node had when the ask ran
+  since its last start (a failed attempt leaves the joiner ID in its place; after a reset it keeps
+  the one it has, and old neighbors have long dropped it by then), Thread is turned on again as a router-capable device, and
   the copy is deleted. The attempt is a discovery scan of the 16 channels at 300 ms each, about
   5 s, plus a handshake of a few seconds with any router whose steering data matches the node;
   then the node attaches to the old network again in a few seconds. Not yet measured on boards.
@@ -1532,22 +1533,25 @@ to admit it again, and between asks it stays on the old network.
   MLE message it hears.
 - *A reset* in the middle of an ask finds the copy at the next start: with the broadcast PAN, no
   dataset, or the old dataset torn by a reset inside OpenThread's own write (which destroys the
-  stored key, imports the new one and saves the rest, so a reset between leaves the earlier
-  dataset with an unreadable key), the old network goes back; with the old dataset, the copy is
+  stored network key and PSKc, imports the new ones and saves the rest, so a reset between leaves
+  the earlier dataset with one or both unreadable), the old network goes back; with the old dataset, the copy is
   just deleted; with a commissioner's new network, the node waits for the gateway there as if just
   admitted, and the main SoC's `ot_start`, which it sends again after every reset of either chip,
-  keeps it waiting. An `ot_stop` or `ot_start` while an ask runs puts the old network back first.
+  keeps it waiting. An `ot_stop` keeps it too, with nothing acting on it until the next start;
+  an `ot_stop`, or an `ot_start` for another network, while an ask runs puts the old network back
+  first.
   A copy that cannot be read beside no usable network, or one OpenThread refuses, leaves the node
-  joining as one with no network. A new network that differs from the old only in its key and PAN
-  ID is taken for the old one, so a reset while confirming it loses the admission, never the old
+  joining as one with no network. A new network that differs from the old only in its key, PSKc
+  and PAN ID is taken for the old one, so a reset while confirming it loses the admission, never the old
   network. `core/tests/test_rejoin_net.c` resets before every write of each path, and inside each
   of OpenThread's.
 - *The cost.* The coprocessor's receiver is on all the time anyway, so an ask adds 16 discovery
   frames sent and a few for the reattach: well under a millicoulomb, against the 4 to 5 mA the
-  receiver draws. The flash is the limit: each ask writes OpenThread's dataset twice and the copy
-  once, a few hundred bytes. At one ask every 5 minutes for good, the 40 KB NVM3 would wear out in
+  receiver draws. The flash is the limit: each ask writes OpenThread's dataset twice (each write
+  also deletes and imports its network key and PSKc) and the copy once, a few hundred bytes. At one ask every 5 minutes for good, the 40 KB NVM3 would wear out in
   about six years; with the slower asks after two hours it lasts decades.
-etwork key changes, `svc_net.c` raises the radio's MAC frame
+
+**The frame counter.** When the network key changes, `svc_net.c` raises the radio's MAC frame
 counter to OpenThread's (`sync_radio_frame_counter`): a new key zeroes the radio's counter
 (`sli_ot_radio_security_set_mac_key`) but not OpenThread's, which MLE reports, so a node that held
 another network's dataset would otherwise send from 0 to a parent expecting thousands, and every

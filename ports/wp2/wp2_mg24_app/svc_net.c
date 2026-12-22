@@ -278,9 +278,8 @@ static void link_check(void *arg)
   bool listening = gw_listening();
   uint32_t rnd = otRandomNonCryptoGetUint32();
   unlock();
-  // Only on the old network (attaching or attached) or with its copy held: never
-  // while the node joins as one with no network.
-  if (s_admitted && s_dataset_len == 0 && (s_join == JOIN_ATTACHING || thread_rejoin_holds_old(&s_rejoin))) {
+  if (s_admitted && s_dataset_len == 0 &&
+      thread_rejoin_looks(&s_rejoin, s_join != JOIN_IDLE, s_join == JOIN_ATTACHING)) {
     // Not listening holds the clock on the old network; only the gateway heard
     // confirms a new one.
     if (heard || (!listening && s_rejoin.phase == THREAD_REJOIN_IDLE)) {

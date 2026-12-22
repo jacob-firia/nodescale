@@ -45,7 +45,8 @@
  *   that asks in it.
  *
  *   THREAD_REJOIN_SLOW_MS, 30 minutes (25 to 35, random): the spacing after
- *   that. Each ask writes the node's stored network twice and its copy once;
+ *   that. Each ask writes the node's stored network twice (with its keys)
+ *   and its copy once;
  *   at one ask every 5 minutes for good, that wears its NVM out in about six
  *   years, so after two hours it asks less often. A node added later needs an
  *   add window of 36 minutes or more.
@@ -191,9 +192,20 @@ static inline bool thread_rejoin_holds_old(const thread_rejoin_t *r)
   return r->phase != THREAD_REJOIN_IDLE;
 }
 
+/* Whether the caller looks now (thread_rejoin_heard, thread_rejoin_tick).
+ * @p started: Thread started (not stopped by the host); @p on_old: the node is
+ * on its admitted network's dataset (attaching or attached). Never while
+ * stopped, which keeps an admission being confirmed as it is until the next
+ * start, and never while the node joins as one with no network. */
+static inline bool thread_rejoin_looks(const thread_rejoin_t *r, bool started, bool on_old)
+{
+  return started && (on_old || thread_rejoin_holds_old(r));
+}
+
 /* Thread stopped (the host's `ot_stop`). An ask running ends with the old
  * network put back (RESTORE, without attaching: Thread stays off); an
- * admission being confirmed stays, its new network kept for the next start. */
+ * admission being confirmed stays, its new network kept for the next start
+ * (thread_rejoin_looks says no look while stopped). */
 static inline thread_rejoin_action_t thread_rejoin_stopping(thread_rejoin_t *r)
 {
   if (r->phase != THREAD_REJOIN_ASKING) {
