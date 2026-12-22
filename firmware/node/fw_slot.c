@@ -28,6 +28,7 @@
 #include "em_msc.h"
 #else
 #include "app_area.h"
+#include "bundle_mgr.h"
 #include "bundle_z.h"
 #include "core_delta.h"
 #include "core_z.h"
@@ -35,7 +36,6 @@
 #include "sha256.h"
 #endif
 #include "bundle.h"
-#include "bundle_mgr.h"
 #include "crc32.h"
 #include "features.h"
 #include "fw_target.h"
