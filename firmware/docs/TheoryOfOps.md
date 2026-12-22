@@ -1520,7 +1520,7 @@ to admit it again, and between asks it stays on the old network.
   OpenThread keeps its key sequence and its neighbors' frame counters (a new key would start both
   over), and its own counters only go up. When no commissioner admits it, the copy goes back (the
   same dataset, byte for byte), with the extended address the node had when the ask ran since its
-  last start (a failed attempt leaves the joiner ID in its place; after a reset it keeps the one
+  last reset (a failed attempt leaves the joiner ID in its place; after a reset it keeps the one
   it has, and old neighbors have long dropped it by then), Thread is turned on again as a
   router-capable device, and the copy is deleted. The attempt is a discovery scan of the 16
   channels at 300 ms each, about 5 s, plus a handshake of a few seconds with any router whose
