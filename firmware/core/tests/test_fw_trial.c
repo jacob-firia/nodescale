@@ -1123,6 +1123,11 @@ static void test_commit_while_reverting(void)
   printf("  ok: a commit while reverting keeps the last good core as the previous\n");
 }
 
+static unsigned installs(const fw_trial_t *t)
+{
+  return t->rec.from_boots & ~FW_TRIAL_COMMIT_MARK;
+}
+
 // The previous core's installs are counted as the node reboots into each; the boot after the last one gives
 // up, and every other end of the revert starts the next one's count at 0.
 static void test_install_count(void)
@@ -1138,8 +1143,12 @@ static void test_install_count(void)
       if (fw_trial_gave_up(&t) || t.drop_staged || fw_trial_next(&t, 0, true, true) != FW_TRIAL_DO_INSTALL) {
         FAIL("install %u of %u was not asked for", k, FW_TRIAL_MAX_INSTALLS);
       }
+      fw_trial_record_t held = t.rec;
       fw_trial_commit(&t, OLD, NEW);
-      if (!t.dirty || t.rec.from_boots != k - 1u) {
+      if (memcmp(&t.rec, &held, sizeof held) == 0) {
+        FAIL("install %u's record is the one NVM holds, so its save writes nothing", k);
+      }
+      if (!t.dirty || installs(&t) != k - 1u) {
         FAIL("install %u was not written before its reboot, or counted before it", k);
       }
       fw_trial_saved(&t);
@@ -1152,7 +1161,7 @@ static void test_install_count(void)
         fw_trial_saved(&t);
       }
       fw_trial_rebooting(&t);
-      if (!t.dirty || t.rec.from_boots != k) {
+      if (!t.dirty || installs(&t) != k) {
         FAIL("install %u was not counted as the node rebooted into it", k);
       }
       rec = t.rec;

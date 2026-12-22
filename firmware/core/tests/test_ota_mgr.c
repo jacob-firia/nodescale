@@ -171,7 +171,9 @@ Ecode_t nvm3_writeData(nvm3_Handle_t *h, nvm3_ObjectKey_t key, const void *value
 {
   (void)h;
   if (key == NV_KEY_FW_TRIAL && s_trial_writes_fail) {
-    return 0xF0FFu;
+    // As NVM3: a write of the bytes the object holds touches no flash, so it cannot fail.
+    bool same = s_have_trial && len == sizeof s_trial_rec && memcmp(value, &s_trial_rec, len) == 0;
+    return same ? ECODE_NVM3_OK : 0xF0FFu;
   }
   if (key == NV_KEY_FW_TRIAL && len == sizeof s_trial_rec) {
     s_have_trial = true;
@@ -424,11 +426,19 @@ int main(void)
   // is refused, so no install goes uncounted.
   boot_trial(true);
   s_trial_writes_fail = true;
-  CHECK(!fw_trial_port_committing(OLD));
+  CHECK(!fw_trial_port_committing(OLD) && !fw_trial_port_committing(OLD));
   s_trial_writes_fail = false;
-  CHECK(fw_trial_port_committing(OLD) && s_trial_rec.from_boots == 0);
+  CHECK(fw_trial_port_committing(OLD) && (s_trial_rec.from_boots & ~FW_TRIAL_COMMIT_MARK) == 0);
   fw_trial_port_rebooting();
-  CHECK(s_trial_rec.from_boots == 1);
+  CHECK((s_trial_rec.from_boots & ~FW_TRIAL_COMMIT_MARK) == 1);
+  // The next boot's too, and the one after a reset cut that commit short.
+  for (int i = 0; i < 2; i++) {
+    fw_trial_port_init();
+    s_trial_writes_fail = true;
+    CHECK(!fw_trial_port_committing(OLD));
+    s_trial_writes_fail = false;
+    CHECK(fw_trial_port_committing(OLD) && (s_trial_rec.from_boots & ~FW_TRIAL_COMMIT_MARK) == 1);
+  }
   // Given up, the node reports the revert pending, and the previous core armed
   // again by other means follows the goal.
   s_trial_rec.from_boots = FW_TRIAL_MAX_INSTALLS;

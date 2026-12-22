@@ -51,6 +51,8 @@ extern "C" {
 #define FW_TRIAL_BACKOFF_MS      (30u * 1000u)          /* after a failed fetch, doubling */
 #define FW_TRIAL_BACKOFF_MAX_MS  (60u * 60u * 1000u)    /* the backoff's cap */
 
+#define FW_TRIAL_COMMIT_MARK 0x80u  /* from_boots' top bit while reverting: changed by each commit of the previous core */
+
 #define FW_TRIAL_MAGIC 0x31544657u /* "WFT1": the record's layout */
 
 typedef enum {
@@ -72,7 +74,7 @@ typedef struct {
                            them for one that was reverting or awaiting), until the new core first
                            runs. REVERTING and AWAITING: installs of the previous core, counted
                            as the node reboots into each, one more than FW_TRIAL_MAX_INSTALLS once the node
-                           has given up. 0 otherwise, and in records that predate either use */
+                           has given up, beside FW_TRIAL_COMMIT_MARK. 0 otherwise, and in records that predate either use */
   float new_version;    /* the core on trial (or reverted) */
   float prev_version;   /* the core it replaced, the one reinstalled */
 } fw_trial_record_t;
@@ -138,8 +140,9 @@ void fw_trial_boot_steps(fw_trial_t *t, const fw_trial_steps_t *steps, void *ctx
  * The node is about to reboot into @p version, replacing @p running. Puts the
  * new core on trial; the port saves the record before the reboot. A core on
  * trial, reverting or awaiting keeps the last good core as the previous; the
- * revert's own install, or a core on trial, reverting or awaiting
- * that commits itself, keeps the record. A drop still owed is given up: what
+ * revert's own install keeps the record but for its mark, so that the save is a
+ * real write; a core on trial, reverting or awaiting that commits itself keeps
+ * all of it. A drop still owed is given up: what
  * the slot holds now is the image being committed. Until the reboot, the trial does
  * nothing but finish writing its record: the core still running is the one being replaced, so neither its
  * registration nor its uptime says anything about the core the record names.
