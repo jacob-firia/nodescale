@@ -328,6 +328,7 @@ static void a_coprocessors_error_waits(void)
 {
   fw_target_props_t fed = fw_target_props(fw_target_applied(FW_APPLY_FED), features_get_node());
   fw_image_target_t target = fw_target_applied(FW_APPLY_FED)->target;
+  *fw_target_props(fw_target_applied(FW_APPLY_SELF), features_get_node()).goal = 0.0f;
   *fed.cur = OLD;
   *fed.goal = NEW;
   *fed.sta = FW_OTA_IDLE;
