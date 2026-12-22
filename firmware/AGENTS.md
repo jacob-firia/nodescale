@@ -56,6 +56,10 @@ fetched itself, and for one you installed or set, run `slc signature trust --sdk
 
 ## Flash margin
 
+**The debug wp2_fg25_app image is the first to run out of flash.** It has about 26 KB left, and only
+because it leaves out MicroPython's own `assert`s (`docs/TheoryOfOps.md` 6.1). No further reserve of
+that size is known, so read the figure on main before you add much node code.
+
 `build.sh` prints per-section flash and static-RAM sizes on every build. Its `flash` figure leaves
 out what is stored in flash and copied to RAM at boot (`.data`, 5.7 KB on wp2_fg25_app), so the
 next line, `flash region (all loaded)`, is the one to read: the bytes left in the project's FLASH

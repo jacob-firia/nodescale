@@ -715,7 +715,7 @@ layout that tool reads:
 | `thread`, `thread name <name>`, `thread join <hex>`, `thread clear` | Thread network name or dataset | |
 | `ot <line>` | the coprocessor's OpenThread CLI, tunnelled over the coprocessor link (7.2); a one-chip node has none | development, support |
 | `nb` | the neighbour table: on Wi-SUN type, MAC, RPL rank, ETX, the smoothed signal in and out, the last RSSI and the lifetime; on Thread OpenThread's `neighbor table`, from the coprocessor's CLI or, on a one-chip node, printed the same by the node | the demo web app's Mesh neighbors card |
-| `rf`, `rf start [<channel>]`, `rf rx`, `rf send <n> [<bytes>] [<ms>]`, `rf stop`, `rf power <dBm>` | the sub-GHz RF test on the node's own PHY (the SDK's `wisun_rf_test` plugin, `ports/wisun/node/net_wisun_rf.c`): `start` takes the node off the mesh until a reboot and receives on a channel of the plan once the stack has disconnected; `rx` clears the counts and receives; `send` sends test frames (it runs to its end); bare `rf` gives the mode, the frames received with their RSSI (first, last, min, max, mean) and the frames sent. A Thread node can use it too, since its Wi-SUN stack never joins. Release builds only (`NET_WISUN_RF_TEST`): the debug core has no flash to spare for it | RF and production testing |
+| `rf`, `rf start [<channel>]`, `rf rx`, `rf send <n> [<bytes>] [<ms>]`, `rf stop`, `rf power <dBm>` | the sub-GHz RF test on the node's own PHY (the SDK's `wisun_rf_test` plugin, `ports/wisun/node/net_wisun_rf.c`): `start` takes the node off the mesh until a reboot and receives on a channel of the plan once the stack has disconnected; `rx` clears the counts and receives; `send` sends test frames (it runs to its end); bare `rf` gives the mode, the frames received with their RSSI (first, last, min, max, mean) and the frames sent. A Thread node can use it too, since its Wi-SUN stack never joins. Release builds only (`NET_WISUN_RF_TEST`): a debug core keeps the flash it takes for node code | RF and production testing |
 | `coproc`, `coproc reboot`, `coproc bootloader`, `coproc antenna 0\|1` | the coprocessor link: whether the coprocessor answers, its version, EUI-64, uptime, reset cause, heap and antenna, the session counts; reset it, enter its bootloader, choose its antenna (7.1) | development |
 | `ble`, `ble scan [<s> [<duty>]]` | BLE scan and advertising state; a bench scan logging every AltBeacon heard each second (50 % duty by default) | bench |
 | `mfota` | firmware OTA: enrollment, the image in progress, the slot, the last download and the coprocessor's DFU ([`MulticastUpdate.md`](MulticastUpdate.md)) | development |
@@ -1131,12 +1131,13 @@ The order is bootloader, core, LittleFS, slot, NV store (**layout 2**,
 
 **The core's size** (core 1.4, `./build.sh firmware wp2_fg25_app`): release
 777,352 bytes, about 105 KB under the region's end, its compressed image file 509 KB (131 KB under the slot);
-debug 876,636 bytes, 8 KB under. A debug image is the first to stop fitting, though it is
-already as small as it can be made without giving up what it is for: it compiles its sources at
-`-Os`, as a release does (MicroPython's `vm.c` at `-O3` in both, its `gc.c` in a release only), but keeps its symbols and `assert`s and does
-without LTO. To step through a file, drop it locally from the lists in
-`firmware/cmake/nodescale_core.cmake` or the project's `CMakeLists.txt`. The next reserve is `NDEBUG`
-for MicroPython in debug (about 25 KB, its `assert`s).
+debug 866,624 bytes, 26 KB under (after 0.7.1). A debug image is the first to stop fitting, so it
+gives up what it can spare: it compiles its sources at `-Os`, as a release does (MicroPython's
+`vm.c` at `-O3` in both, its `gc.c` in a release only), and leaves out MicroPython's own `assert`s
+(`NDEBUG`, 24 KB). It keeps its symbols and the `assert`s of the core, the port and the SDK, and does
+without LTO. To step through a file, drop it locally from the `-Os` lists in
+`firmware/cmake/nodescale_core.cmake` or the project's `CMakeLists.txt`; to chase a fault inside the
+interpreter, drop the line there that sets `NDEBUG`.
 
 **Why this order.** Only a bootloader update moves the slot, and nothing moves the NV store at the top,
 so the network, the feature mask, the goals and the application's NV values survive every
