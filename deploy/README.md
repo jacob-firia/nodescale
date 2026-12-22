@@ -421,8 +421,10 @@ the tool starts is lost, and the work runs on). A KILL or a power cut can stop t
 running and leave `radio-stopped` behind, which `nodescale-gateway status` reports: the next
 radio command restores first, or run `nodescale-gateway radio restore`. A radio whose restore
 fails keeps its services stopped, so the next restore can reset it. Only one radio command runs
-at a time. An update of zigbee2mqtt, or `zigbee-coordinator`, does not yet wait for a radio
-command: do neither while one runs, as either can start zigbee2mqtt on the 2.4 GHz radio.
+at a time. One gap is left: `zigbee-coordinator`, which udev and its service run when the
+coordinator appears and at boot, does not yet wait for a radio command, so it can start
+zigbee2mqtt on the 2.4 GHz radio during a `2p4ghz` command or `convert`, or at boot after one
+was cut short. After such a cut, run `nodescale-gateway radio restore` before anything else.
 
 The restore puts back the lines and the services, not an image. A flash cut short leaves the
 radio in its bootloader with part of an image, and flashing it again recovers it. A `convert`

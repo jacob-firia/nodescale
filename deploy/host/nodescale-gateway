@@ -70,7 +70,7 @@
 #           it), and the next radio command, or `radio restore` on its own, restores first. A radio whose
 #           flash was cut short is in its bootloader with part of an image: flash it again.
 #           A radio whose restore fails keeps its services stopped, for the next restore. One
-#           radio command at a time; update and zigbee-coordinator do not yet wait for one.
+#           radio command at a time; zigbee-coordinator does not yet wait for one.
 #           Exit 0 done, 1 failed, 2 usage. NODESCALE_RADIO names another nodescale-radio.
 #
 # update moves the gateway's services to a release, one service at a time, with no hosted
