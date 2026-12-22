@@ -1181,6 +1181,8 @@ run_job() {
     JSON="$(config_json)" || finish_failed drift "cannot resolve the compose files in $DIR"
     CTR="$(container_name "$JSON" "$SERVICE")"
     is_mesh "$CTR" && finish_failed mesh_service "$SERVICE runs as $CTR, a mesh-forming container"
+    grep -qw "$SERVICE" <<< "$(radio_services both)" && radio_busy \
+        && finish_failed radio_busy "a radio command holds the radio $SERVICE uses: update it when that is done"
     info="$(docker container inspect "$CTR" 2> /dev/null | jq -c '.[0]')" && [ "$info" != null ] \
         || finish_failed not_running "no container $CTR: start the gateway (docker compose up -d) first"
     PREV_REF="$(jq -r .Config.Image <<< "$info")" PREV_ID="$(jq -r .Image <<< "$info")"
@@ -1533,7 +1535,10 @@ cmd_gateway_status() {
     [ "$code" = 200 ] || bad=1
     echo "console:  /api/health through caddy: $([ "$code" = 200 ] && echo 200 || echo "no answer (${code:-000})")"
     echo "version:  ${version:-unknown}"
-    if [ -f "$DIR/radio-stopped" ]; then
+    if [ -e "$DIR/radio.lock" ] && ! flock -n "$DIR/radio.lock" true 2> /dev/null; then
+        echo "radio:    a radio command is running; its services start again when it ends"
+        bad=1
+    elif [ -f "$DIR/radio-stopped" ]; then
         echo "radio:    a radio command was cut short and left services stopped: run $PROG radio restore"
         bad=1
     fi
@@ -1617,6 +1622,10 @@ cmd_zigbee_coordinator() {
         { say "ZIGBEE_START_TRIES must be 1 or more and ZIGBEE_START_WAIT_S a whole number"; exit 2; }
     port="$(zigbee_port)"
     zigbee_rule_check >&2 || true
+    if radio_busy; then
+        say "a radio command holds the HAT's radios: $ZIGBEE_CONTAINER left as it is (that command starts it again)"
+        return 0
+    fi
     # Docker's answers are read on stdout alone and its errors from errf: the docker CLI may warn
     # on stderr when it succeeds.
     errf="$(mktemp)" || { say "cannot make a temporary file"; return 1; }
@@ -1693,19 +1702,29 @@ radio_services() {
 
 radio_tool() { echo "${NODESCALE_RADIO:-$(dirname "$0")/nodescale-radio}"; }
 
+# radio_busy: a radio command is running, or one was cut short and its restore is pending. A
+# service that holds a HAT radio is left alone then: the radio command starts it again.
+radio_busy() {
+    [ -f "$DIR/radio-stopped" ] && return 0
+    [ -e "$DIR/radio.lock" ] || return 1
+    ! flock -n "$DIR/radio.lock" true 2> /dev/null
+}
+
 # The one restore step, after every radio command however it ended, and before the next one
 # when a previous one ran none. Safe at any time and more than once. radio-stopped names the
 # radios the command drives and the services it stops, written (and synced) before any is
 # stopped; the restore resets those radios only, then starts those services again.
 radio_restore() {
-    local state="$DIR/radio-stopped" kind name rc=0
+    local state="$DIR/radio-stopped" kind name rc=0 failed=""
     [ -f "$state" ] || return 0
     while read -r kind name; do
         [ "$kind" = radio ] || continue
-        "$(radio_tool)" restore "$name" < /dev/null || rc=1
+        "$(radio_tool)" restore "$name" < /dev/null || { rc=1; failed="$failed $(radio_services "$name")"; }
     done < "$state"
     while read -r kind name; do
         [ "$kind" = service ] || continue
+        # A radio whose restore failed keeps its services stopped, so the next restore can reset it.
+        if grep -qw "$name" <<< "$failed"; then say "$name left stopped: its radio was not restored"; continue; fi
         say "starting $name again"
         compose start "$name" < /dev/null > /dev/null 2>&1 || { say "could not start $name again"; rc=1; }
     done < "$state"
@@ -1764,6 +1783,7 @@ cmd_radio() {
     # One radio command at a time: the supervisor keeps this lock until its restore is done.
     exec 9> "$DIR/radio.lock" || { say "could not open $DIR/radio.lock"; exit 1; }
     flock -n 9 || { say "another radio command is running"; exit 1; }
+    rm -f "$DIR/radio.pid"   # left by a supervisor that was killed: no tool of ours has that pid now
     if [ -f "$state" ]; then
         say "a radio command was cut short before it could restore: restoring first"
         run_supervised || { say "the restore failed; see above, then run $PROG radio restore"; exit 1; }
@@ -1778,7 +1798,8 @@ cmd_radio() {
     {
         if [ "$which" = both ]; then printf 'radio both\n'; else printf 'radio %s\n' "$which"; fi
         [ ${#stop[@]} = 0 ] || printf 'service %s\n' "${stop[@]}"
-    } > "$state" && sync "$state" "$DIR" || { say "could not write $state"; rm -f "$state"; exit 1; }
+    } > "$state" || { say "could not write $state"; rm -f "$state"; exit 1; }
+    sync "$state" "$DIR" || { say "could not sync $state"; rm -f "$state"; exit 1; }
     trap 'interrupted=1' INT HUP TERM
     for svc in "${stop[@]}"; do
         [ "$interrupted" = 0 ] || break

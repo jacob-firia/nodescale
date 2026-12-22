@@ -57,7 +57,9 @@ if sys.argv[1] != "restore" and os.path.exists(f"{t}/hold"):
     open(f"{t}/started", "w").close()
     for _ in range(50):
         time.sleep(0.1)
-sys.exit(int(open(f"{t}/rc").read()) if sys.argv[1] != "restore" else 0)
+if sys.argv[1] == "restore":
+    sys.exit(1 if os.path.exists(f"{t}/restorefail") else 0)
+sys.exit(int(open(f"{t}/rc").read()))
 STUB
 chmod +x "$TMP/bin/docker" "$TMP/bin/nodescale-radio"
 export RADIO_TEST="$TMP" NODESCALE_DIR="$G" NODESCALE_RADIO="$TMP/bin/nodescale-radio"
@@ -65,7 +67,7 @@ PATH="$TMP/bin:$PATH"
 
 setup() { # setup <running services, one per line> <tool rc>
     printf '%s\n' "$1" > "$TMP/running"; echo "$2" > "$TMP/rc"
-    : > "$TMP/log"; rm -f "$TMP/hold" "$TMP/started" "$TMP/slow" "$TMP/slowrestore"
+    : > "$TMP/log"; rm -f "$TMP/hold" "$TMP/started" "$TMP/slow" "$TMP/slowrestore" "$TMP/restorefail"
 }
 run() { # run <running services> <tool rc> <args...>
     setup "$1" "$2"; shift 2
@@ -168,5 +170,31 @@ run '' 0 flash
 expect "a missing radio is usage, and nothing is stopped" '[ $RC = 2 ] && [ -z "$LOG" ]'
 run '' 0 flash lora /x.gbl
 expect "an unknown radio is usage" '[ $RC = 2 ] && [ -z "$LOG" ]'
+
+setup 'wisun-br' 0
+touch "$TMP/restorefail"
+"$CMD" radio flash subghz /x.gbl 2> "$TMP/err"; RC=$?
+LOG="$(cat "$TMP/log")"
+expect "a failed restore keeps that radio's services stopped, and radio-stopped" \
+    '[ $RC = 1 ] && [ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\nradio restore subghz'"'"' ] && [ -e "$G/radio-stopped" ]'
+run '' 0 restore
+expect "and the next restore resets it with them still stopped, then starts them" \
+    '[ $RC = 0 ] && [ "$LOG" = $'"'"'radio restore subghz\ndocker start wisun-br'"'"' ] && [ ! -e "$G/radio-stopped" ]'
+
+sleep 30 &
+STALE=$!
+echo "$STALE" > "$G/radio.pid"
+run '' 0 restore
+expect "a radio.pid left by a killed supervisor is cleared before anything can signal it" \
+    '[ ! -e "$G/radio.pid" ] && kill -0 "$STALE"'
+kill "$STALE"
+
+setup 'wisun-br' 0
+printf 'radio subghz\nservice wisun-br\n' > "$G/radio-stopped"
+"$CMD" zigbee-coordinator 2> "$TMP/err"; RC=$?
+LOG="$(cat "$TMP/log")"
+expect "zigbee-coordinator leaves zigbee2mqtt alone while a radio restore is pending" \
+    '[ $RC = 0 ] && [ -z "$LOG" ] && grep -q "a radio command holds" "$TMP/err"'
+rm -f "$G/radio-stopped"
 
 if [ "$fails" = 0 ]; then echo "test_radio_command: all passed"; else echo "test_radio_command: $fails failed"; exit 1; fi

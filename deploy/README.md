@@ -416,10 +416,13 @@ a dropped SSH session ends neither (the output is lost; to keep it, run the comm
 with its output in a file), unless logind is set to end a closed session's processes
 (`KillUserProcesses=yes`, off by default). Ctrl-C sends a TERM to the tool alone while it runs:
 `probe` and `flash` stop, `convert` runs on to its end, since one stopped part-way could leave
-an MG24 that needs a probe, and nothing interrupts the restore. A KILL or a power cut can stop
-the restore from running and leave `radio-stopped` behind, which `nodescale-gateway status`
-reports: the next radio command restores first, or run `nodescale-gateway radio restore`. Only
-one radio command runs at a time.
+an MG24 that needs a probe, and nothing interrupts the restore (a Ctrl-C in the moment before
+the tool starts is lost, and the work runs on). A KILL or a power cut can stop the restore from
+running and leave `radio-stopped` behind, which `nodescale-gateway status` reports: the next
+radio command restores first, or run `nodescale-gateway radio restore`. A radio whose restore
+fails keeps its services stopped, so the next restore can reset it. Only one radio command runs
+at a time, and while one runs or its restore is pending, an update of zigbee2mqtt fails
+(`radio_busy`) and `zigbee-coordinator` leaves it alone.
 
 The restore puts back the lines and the services, not an image. A flash cut short leaves the
 radio in its bootloader with part of an image, and flashing it again recovers it. A `convert`
