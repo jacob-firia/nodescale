@@ -1129,7 +1129,7 @@ The order is bootloader, core, LittleFS, slot, NV store (**layout 2**,
 
 **The core's size** (core 1.4, `./build.sh firmware wp2_fg25_app`): release
 777,352 bytes, about 105 KB under the region's end, its compressed image file 509 KB (131 KB under the slot);
-debug 866,540 bytes, 26 KB under (after 0.7.1). A debug image is the first to stop fitting, so it
+debug 866,624 bytes, 26 KB under (after 0.7.1). A debug image is the first to stop fitting, so it
 gives up what it can spare: it compiles its sources at `-Os`, as a release does (MicroPython's
 `vm.c` at `-O3` in both, its `gc.c` in a release only), and leaves out MicroPython's own `assert`s
 (`NDEBUG`, 24 KB). It keeps its symbols and the `assert`s of the core, the port and the SDK, and does
