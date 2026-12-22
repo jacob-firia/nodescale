@@ -270,6 +270,59 @@ static void a_delta_refused_is_given_up(fw_fetch_result_t result)
   fetch_ends(FW_FETCH_OK);
 }
 
+// A slot page that does not erase or write is the slot's own ERROR: the delta
+// is given up at once, and the whole image is fetched once an error has waited,
+// each time from its own start.
+static void a_slot_that_does_not_write(void)
+{
+  fw_target_props_t self = fw_target_props(fw_target_applied(FW_APPLY_SELF), features_get_node());
+  fw_image_target_t whole = fw_target_applied(FW_APPLY_SELF)->target;
+  s_self_fetch = (fetch_goal_t){0};
+  *self.sta = FW_OTA_IDLE;
+  s_delta_refused = false;
+  CHECK(next_fetch() == FW_IMAGE_CORE_D);
+  for (int i = 0; i < 3; i++) {
+    *self.sta = FW_OTA_ERROR;
+    fetch_ends(FW_FETCH_SLOT);
+    CHECK(s_delta_refused);
+    s_now_ms += HOLDOFF_MS;
+    s_ota_tick(NULL);   // the error's wait begins
+    s_now_ms += ERROR_HOLDOFF_MS - 1u;
+    s_ota_tick(NULL);
+    CHECK(s_fetch_done == NULL);
+    s_now_ms += 1u;
+    s_fetching = (fw_image_target_t)0;
+    s_ota_tick(NULL);
+    CHECK(s_fetch_done != NULL && s_fetching == whole);
+  }
+  fetch_ends(FW_FETCH_OK);
+}
+
+// A commit refused leaves ERROR and an arm property of 0, its image in the slot
+// to be armed again: its goal does not fetch it meanwhile, however long ago the
+// last refusal was.
+static void a_refused_commit_is_not_fetched_again(void)
+{
+  fw_target_props_t self = fw_target_props(fw_target_applied(FW_APPLY_SELF), features_get_node());
+  s_now_ms += HOLDOFF_MS;
+  for (int i = 0; i < 3; i++) {
+    *self.arm = 0.0f;
+    *self.sta = FW_OTA_ERROR;
+    for (int s = 0; s < 60; s++) {
+      s_now_ms += 1000u;
+      s_ota_tick(NULL);
+      CHECK(s_fetch_done == NULL);
+    }
+    *self.arm = *self.goal;   // armed again
+    *self.sta = FW_OTA_ARMED;
+    s_now_ms += 2u * ERROR_HOLDOFF_MS;
+    s_ota_tick(NULL);
+    CHECK(s_fetch_done == NULL);
+  }
+  *self.arm = 0.0f;
+  *self.sta = FW_OTA_IDLE;
+}
+
 int main(void)
 {
   ota_mgr_init();
@@ -310,6 +363,8 @@ int main(void)
   a_delta_refused_is_given_up(FW_FETCH_REFUSED);
   a_delta_refused_is_given_up(FW_FETCH_NOT_FOUND);
   a_delta_refused_is_given_up(FW_FETCH_SLOT);
+  a_slot_that_does_not_write();
+  a_refused_commit_is_not_fetched_again();
 
   if (s_failures != 0) {
     printf("test_ota_mgr: %d failed\n", s_failures);

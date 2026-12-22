@@ -1580,6 +1580,8 @@ static void a_refused_commits_image_is_armed_again(bool bootload)
     refuse_the_commit(bootload);
     CHECK(w->fwMainSta == FW_OTA_ERROR && w->fwMainErr == (bootload ? FW_OTA_ERR_VERIFY : FW_OTA_ERR_WRITE));
     CHECK(w->fwMainArm == 0.0f && w->fwMainCmt == 0.0f);
+    poll_after(0);
+    CHECK(fw_slot_armed_version() == 0.0f);   // nor in the refusal's own millisecond
     CHECK(fw_slot_low_pages() == 65);   // its pages stay held meanwhile
     poll_after(REARM_MS - 1u);
     CHECK(fw_slot_armed_version() == 0.0f && w->fwMainSta == FW_OTA_ERROR);

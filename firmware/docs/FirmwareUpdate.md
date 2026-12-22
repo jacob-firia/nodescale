@@ -161,8 +161,9 @@ record does not write (§2.3), leaves the running core running: the node reports
 reason (`VERIFY` or `WRITE`) and sets `fwMainCmt` and `fwMainArm` back to 0. The image is still in the
 slot, so 60 s later the node checks it from its staged record, as at a boot, arms it and reports
 ARMED, with no reboot, and the gateway's next commit tries again. A refusal that lasts is therefore
-paced by the gateway's own retries. In those 60 s the slot takes any writer, which ends the wait:
-what it held is gone. A goal that has moved on disarms the image as soon as it is armed again, and
+paced by the gateway's own retries. In those 60 s the slot takes any writer but a data file,
+which ends the wait: what it held is gone. The goal itself does not fetch the image again meanwhile,
+as an error waits 5 minutes. A goal that has moved on disarms the image as soon as it is armed again, and
 an image that no longer checks is fetched again.
 
 ### 2.3 Self-recovery: a new core on trial
@@ -192,9 +193,9 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   named in one table. A drop that fails (an NV read or the delete) holds the save, and the tick
   runs the same steps again; the drop deletes the record only while it is still the commit's (a
   core image of that version, with nothing staged since the boot), and otherwise gives up and
-  keeps it, as does a commit or a confirm made meanwhile. A drop that lands only after the boot's
-  restore has checked the record leaves that image armed (one that lands while the restore waits to
-  check it again leaves nothing to arm), and one that never lands holds the trial
+  keeps it, as does a commit or a confirm made meanwhile. A drop that lands once the boot's
+  restore is checking the record, or later, leaves that image armed (one that lands while the restore
+  waits to check it again leaves nothing to arm), and one that never lands holds the trial
   before its window: a known limit, which needs NV reads or deletes failing for seconds. A goal that still names that core downloads and arms it again while the
   core is on trial, and the gateway's commit of it installs it on trial against the last confirmed
   core. If the revert starts first (the window passes, or a reset takes the bad core past its
@@ -208,7 +209,8 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   core delta's commit gives back the application's place it took. The exception is a commit made
   while a take-back's drop is still owed: a refused one leaves that drop owed, so the tick's next try
   deletes the staged record and a reboot arms nothing from it. A revert's own install refused this way
-  is asked for again by the trial, once the image is armed again or fetched again.
+  is asked for again by the trial, which fetches the image again on its own backoff rather than wait for it
+  to be armed again.
 - **At boot**, before the coprocessor link and the network (`app_init.c`), the record counts the
   boot of a core on trial. The fourth boot starts the revert.
 - **The confirm** clears the record. A confirm that comes late, while the revert is still
@@ -269,7 +271,8 @@ installs it as any GBL, through the same checks and the same commit (§2.2).
 bootloader enforces neither signed nor encrypted upgrades (the node writes no signature), and the
 goal is not refused as a delta. A failure that says nothing of the delta (the network's, a slot busy
 or taken, a slot that does not read back what arrived) is tried again as a delta while the goal's
-attempts last. Any other (no such file, a header refused at its first block, a check that fails), or
+attempts last. Any other (no such file, a header refused at its first block, a check that fails, a slot
+page that does not erase or write), or
 a slot's that outlasts them, refuses it, in NV (`NV_KEY_CORE_DELTA`), and the goal fetches the GBL with
 the GBL's own attempts. The refusal is kept until the goal changes or is met.
 

@@ -401,7 +401,8 @@ static void delay_tick(node_t *n, const scenario_t *sc)
 // step) boots the running core again. Two steps. True if the reboot was reached.
 // A record that does not write refuses the commit (fw_trial_port_committing()):
 // the trial is as it was, an owed drop included, and the slot checks the image
-// and arms it again later.
+// and arms it again later. The slot here is a model of that, for the policy to
+// recover beside: the slot's own is test_app_area's.
 static bool commit(node_t *n, const scenario_t *sc, float version)
 {
   if (step(n, sc)) {

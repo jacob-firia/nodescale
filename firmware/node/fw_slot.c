@@ -842,7 +842,7 @@ static void check_stalled(void)
 
 void fw_slot_poll(void)
 {
-  if (s_refused_ms != 0 && !s_held && (uint32_t)get_system_time_ms() - s_refused_ms >= REARM_MS) {
+  if (s_refused_ms != 0 && !s_held && (int32_t)((uint32_t)get_system_time_ms() - s_refused_ms) >= (int32_t)REARM_MS) {
     // As at a boot: checked again, then armed.
     s_refused_ms = 0;
     s_staged.image_id = 0;
@@ -1972,11 +1972,12 @@ static void commit_reboot_later(void)
 // reports ERROR with @p err. After REARM_MS fw_slot_poll() checks the image
 // again and arms it, unless another writer takes the slot first; a goal that
 // has moved on disarms it then, as any. With no record to restore it from, its
-// goal fetches it again, as the arm property no longer names it. The commit
-// property is spent: only the gateway's next commit tries again, so a refusal
-// that lasts is paced by the gateway's retries (a revert's own install, by
-// REARM_MS). A core delta's commit that took the application's place gives it
-// back, so an application can be installed.
+// goal fetches it again once its error has waited (ota_mgr.c), as the arm
+// property no longer names it. The commit property is spent: only the gateway's
+// next commit tries again, so a refusal that lasts is paced by the gateway's
+// retries. A revert fetches its image again meanwhile, on the trial's own
+// backoff (fw_trial.c). A core delta's commit that took the application's place
+// gives it back, so an application can be installed.
 static void commit_refused(fw_ota_err_t err)
 {
   s_committing = false;
