@@ -261,8 +261,9 @@ static void on_check_done(fw_slot_check_result_t result)
 static void complete_image(void)
 {
   if (!fw_slot_check_start(s_target, s_version, s_image_size, s_image_id, on_check_done)) {
-    // A check pending, or its first slice unschedulable: SLOT_BUSY, and the
-    // next pass begins again.
+    // A check pending, the slot leased, or the first slice unschedulable:
+    // SLOT_BUSY, and the next pass begins again. (An empty image never gets
+    // here: its datagrams are rejected.)
     node_properties_t *node = features_get_node();
     s_stats.slot_busy++;
     if (node) {
