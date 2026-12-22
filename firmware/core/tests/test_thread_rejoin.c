@@ -10,6 +10,13 @@
 // the gateway is heard there, else the old network goes back; the host's start
 // after a reset keeps an admission being confirmed, and ends an ask.
 //
+// The coprocessor (core/thread_rejoin_link.h, as svc_net.c drives it): the
+// host's start and stop and a reset of the chip, each while settled, asking
+// and confirming, in every order, with what the node stores kept across a
+// reset; and each fault found in review: a start after a reset that dropped a
+// confirming admission, a look while stopped that turned Thread on, a start
+// that left the gateway clock stale, so the node asked again at once.
+//
 // A site: several nodes, a second at a time, in a chain from the gateway (each
 // hears it only through the nodes before it, which an ask takes off the mesh
 // for a while) or all in its range. A 75-minute outage and a 9-hour one end
@@ -22,6 +29,7 @@
 #include <string.h>
 
 #include "thread_rejoin.h"
+#include "thread_rejoin_link.h"
 
 static int s_checks;
 #define CHECK(c) do { assert(c); s_checks++; } while (0)
@@ -320,6 +328,348 @@ static void test_stale_and_cancelled(void)
   CHECK(n.now - at >= 4U * MIN);   // the next ask on schedule, not at once
 }
 
+// --------------------------------------------------------- the coprocessor
+
+typedef struct {
+  thread_rejoin_t r;
+  uint64_t now;
+  thread_rejoin_link_t link;
+  bool typed;
+  // What NVM3 keeps across a reset.
+  bool admitted;
+  bool copy;      // the old network's copy (rejoin_net)
+  bool on_new;    // OpenThread's dataset is a commissioner's new network
+  uint64_t attempt_end;   // an ask's joiner attempt running until (0: none)
+  int asks;
+  uint64_t last_ask;
+  uint64_t restored_at;   // the last RESTORE
+  int confirmed;
+} copro_t;
+
+static void copro_act(copro_t *c, thread_rejoin_action_t a)
+{
+  switch (a) {
+    case THREAD_REJOIN_NONE:
+      break;
+    case THREAD_REJOIN_ASK:
+      CHECK(c->admitted && !c->typed && c->link == THREAD_REJOIN_LINK_ON_NETWORK);
+      CHECK(!c->copy && !c->on_new);
+      c->copy = true;
+      c->link = THREAD_REJOIN_LINK_ASKING;
+      c->attempt_end = c->now + 10U * SEC;
+      c->asks++;
+      c->last_ask = c->now;
+      break;
+    case THREAD_REJOIN_RESTORE:
+      CHECK(c->copy);
+      c->copy = false;
+      c->on_new = false;
+      c->attempt_end = 0;
+      c->restored_at = c->now;
+      if (c->link != THREAD_REJOIN_LINK_STOPPED) {
+        c->link = THREAD_REJOIN_LINK_ON_NETWORK;   // old_net_rejoin: Thread back on the old network
+      }
+      break;
+    case THREAD_REJOIN_DROP_OLD:
+      CHECK(c->copy && c->on_new && c->link == THREAD_REJOIN_LINK_ON_NETWORK);
+      c->copy = false;
+      c->on_new = false;   // confirmed: the node's network from now on
+      c->confirmed++;
+      break;
+  }
+  CHECK(c->copy == thread_rejoin_holds_old(&c->r));
+}
+
+// A reset of the chip: what NVM3 holds, as rejoin_net_boot leaves it, then the
+// policy from it (svc_net_init). Thread stays off until the host starts it.
+static void copro_boot(copro_t *c)
+{
+  c->link = THREAD_REJOIN_LINK_STOPPED;
+  c->typed = false;
+  c->attempt_end = 0;
+  thread_rejoin_left_t left = THREAD_REJOIN_LEFT_NONE;
+  if (c->admitted && c->copy) {
+    if (c->on_new) {
+      left = THREAD_REJOIN_LEFT_NEW;
+    } else {
+      left = THREAD_REJOIN_LEFT_OLD;   // the old network put back, the copy dropped
+      c->copy = false;
+    }
+  }
+  if (!thread_rejoin_on_boot(&c->r, c->now, c->admitted, left)) {
+    c->admitted = false;
+  }
+  CHECK(c->copy == thread_rejoin_holds_old(&c->r));
+}
+
+static void copro_new(copro_t *c, bool admitted)
+{
+  memset(c, 0, sizeof *c);
+  c->now = T0;
+  c->admitted = admitted;
+  copro_boot(c);
+}
+
+// The host's ot_start (with a dataset of its own when @p typed).
+static void copro_start(copro_t *c, bool typed)
+{
+  copro_act(c, thread_rejoin_on_start(&c->r, c->now, typed));
+  c->attempt_end = 0;
+  c->typed = typed;
+  if (typed) {
+    c->admitted = false;   // a typed network replaces the admitted one
+    c->on_new = false;
+  }
+  c->link = c->admitted || typed ? THREAD_REJOIN_LINK_ON_NETWORK : THREAD_REJOIN_LINK_JOINING;
+}
+
+static void copro_stop(copro_t *c)
+{
+  copro_act(c, thread_rejoin_on_stop(&c->r));
+  c->attempt_end = 0;
+  c->link = THREAD_REJOIN_LINK_STOPPED;
+}
+
+// One link_check look, 5 s on; an ask's attempt ends unanswered unless
+// @p admit. @p heard: a gateway datagram since the last look.
+static void copro_look(copro_t *c, bool heard, bool listening, bool admit)
+{
+  c->now += 5U * SEC;
+  if (c->attempt_end != 0 && c->now >= c->attempt_end) {
+    bool asking = c->link == THREAD_REJOIN_LINK_ASKING;
+    c->attempt_end = 0;
+    if (admit) {
+      c->on_new = true;
+      c->link = THREAD_REJOIN_LINK_ON_NETWORK;
+    }
+    copro_act(c, thread_rejoin_on_joiner_end(&c->r, c->now, asking, admit));
+  }
+  thread_rejoin_view_t v = { c->admitted, c->typed, c->link, heard, listening };
+  thread_rejoin_link_t was = c->link;
+  thread_rejoin_action_t a = thread_rejoin_on_look(&c->r, &v, c->now, rnd());
+  if (was == THREAD_REJOIN_LINK_STOPPED) {
+    CHECK(a == THREAD_REJOIN_NONE);   // nothing turns Thread on while the host has it stopped
+  }
+  copro_act(c, a);
+}
+
+static void copro_run(copro_t *c, uint64_t ms, bool listening)
+{
+  for (uint64_t end = c->now + ms; c->now < end;) {
+    copro_look(c, false, listening, false);
+  }
+}
+
+// The three states a node can be in when an event comes.
+typedef enum { IN_SETTLED, IN_ASKING, IN_CONFIRMING } copro_state_t;
+
+static void copro_into(copro_t *c, copro_state_t state)
+{
+  copro_new(c, true);
+  copro_start(c, false);
+  if (state == IN_SETTLED) {
+    copro_run(c, 10U * MIN, true);
+    return;
+  }
+  while (c->link != THREAD_REJOIN_LINK_ASKING) {
+    copro_look(c, false, true, false);
+  }
+  if (state == IN_CONFIRMING) {
+    c->now = c->attempt_end - 5U * SEC;
+    copro_look(c, false, true, true);
+    CHECK(c->on_new && c->copy && c->r.phase == THREAD_REJOIN_CONFIRMING);
+  }
+}
+
+// No ask for 20 minutes from @p from.
+static void copro_quiet_from(copro_t *c, uint64_t from)
+{
+  int asks = c->asks;
+  copro_run(c, from + THREAD_REJOIN_AFTER_MS - c->now - 5U * SEC, true);
+  CHECK(c->asks == asks);
+}
+
+static void test_copro_start(void)
+{
+  copro_t c;
+  // Settled: nothing, the clock from the start.
+  copro_into(&c, IN_SETTLED);
+  copro_start(&c, false);
+  CHECK(!c.copy && c.link == THREAD_REJOIN_LINK_ON_NETWORK);
+  copro_quiet_from(&c, c.now);
+  // Asking: the old network back, the clock from the start; the attempt's late end changes nothing.
+  copro_into(&c, IN_ASKING);
+  uint64_t at = c.now;
+  copro_start(&c, false);
+  CHECK(!c.copy && !c.on_new && c.r.phase == THREAD_REJOIN_IDLE);
+  copro_act(&c, thread_rejoin_on_joiner_end(&c.r, c.now, false, false));
+  copro_quiet_from(&c, at);
+  // Confirming: the new network stays, a fresh 5 minutes to hear the gateway.
+  copro_into(&c, IN_CONFIRMING);
+  c.now += 2U * MIN;
+  copro_start(&c, false);
+  CHECK(c.copy && c.on_new && c.r.confirm_by_ms == c.now + THREAD_REJOIN_CONFIRM_MS);
+  copro_look(&c, true, true, false);
+  CHECK(!c.copy && c.confirmed == 1);
+  // Confirming, a typed start: the old network back before the typed one.
+  copro_into(&c, IN_CONFIRMING);
+  copro_start(&c, true);
+  CHECK(!c.copy && !c.on_new && !c.admitted);
+  copro_run(&c, 10U * 60U * MIN, true);
+  CHECK(c.asks == 1);   // a typed network never asks
+}
+
+static void test_copro_stop(void)
+{
+  copro_t c;
+  // Settled: nothing, and no look while stopped.
+  copro_into(&c, IN_SETTLED);
+  copro_stop(&c);
+  copro_run(&c, 60U * MIN, true);
+  CHECK(c.asks == 0);
+  copro_start(&c, false);
+  copro_quiet_from(&c, c.now);
+  // Asking: the old network back.
+  copro_into(&c, IN_ASKING);
+  copro_stop(&c);
+  CHECK(!c.copy && c.r.phase == THREAD_REJOIN_IDLE);
+  int asks = c.asks;
+  copro_run(&c, 60U * MIN, true);
+  CHECK(c.asks == asks && c.link == THREAD_REJOIN_LINK_STOPPED);
+  // Confirming: kept through an hour stopped (no look turns Thread on), then
+  // the start goes on and the gateway heard confirms it.
+  copro_into(&c, IN_CONFIRMING);
+  copro_stop(&c);
+  copro_run(&c, 60U * MIN, true);
+  CHECK(c.copy && c.on_new && c.link == THREAD_REJOIN_LINK_STOPPED);
+  copro_start(&c, false);
+  copro_look(&c, true, true, false);
+  CHECK(!c.copy && c.confirmed == 1);
+}
+
+static void test_copro_reset(void)
+{
+  copro_t c;
+  // Settled.
+  copro_into(&c, IN_SETTLED);
+  copro_boot(&c);
+  copro_start(&c, false);
+  CHECK(c.admitted && !c.copy);
+  copro_quiet_from(&c, c.now);
+  // Asking: the start finds the old network put back.
+  copro_into(&c, IN_ASKING);
+  uint64_t at = c.now;
+  copro_boot(&c);
+  CHECK(c.admitted && !c.copy && !c.on_new);
+  copro_start(&c, false);
+  copro_quiet_from(&c, at);
+  // Confirming: the host's start after the reset keeps it, then either the
+  // gateway is heard, or the old network goes back.
+  copro_into(&c, IN_CONFIRMING);
+  copro_boot(&c);
+  CHECK(c.copy && c.on_new && c.r.phase == THREAD_REJOIN_CONFIRMING);
+  c.now += 30U * SEC;
+  copro_start(&c, false);
+  CHECK(c.copy && c.on_new);
+  copro_look(&c, true, true, false);
+  CHECK(!c.copy && c.confirmed == 1 && c.admitted);
+  copro_into(&c, IN_CONFIRMING);
+  copro_boot(&c);
+  copro_start(&c, false);
+  copro_run(&c, THREAD_REJOIN_CONFIRM_MS + 5U * SEC, true);
+  CHECK(!c.copy && !c.on_new && c.admitted);
+}
+
+// Round 3's fault: a reset while confirming, the host's start a minute on, a
+// stop, and the start an hour later. The gateway never heard, the old network
+// goes back 5 minutes after that start, and the next ask is 20 minutes from
+// that start (the gateway clock's), not at the next look.
+static void test_copro_stale_clock(void)
+{
+  copro_t c;
+  copro_into(&c, IN_CONFIRMING);
+  copro_boot(&c);
+  c.now += 1U * MIN;
+  copro_start(&c, false);
+  c.now += 1U * MIN;
+  copro_stop(&c);
+  copro_run(&c, 60U * MIN, true);
+  copro_start(&c, false);
+  uint64_t started = c.now;
+  while (c.copy) {
+    copro_look(&c, false, true, false);
+  }
+  CHECK(c.restored_at - started >= THREAD_REJOIN_CONFIRM_MS &&
+        c.restored_at - started <= THREAD_REJOIN_CONFIRM_MS + 5U * SEC);
+  copro_quiet_from(&c, started);
+}
+
+// A host not listening on the advertisement port: the clock held on the old
+// network, so no ask; and a new network never confirmed, so the old one back.
+static void test_copro_not_listening(void)
+{
+  copro_t c;
+  copro_into(&c, IN_SETTLED);
+  copro_run(&c, 10U * 60U * MIN, false);
+  CHECK(c.asks == 0);
+  copro_into(&c, IN_CONFIRMING);
+  for (int i = 0; i < 70 && c.copy; i++) {
+    copro_look(&c, false, false, false);
+  }
+  CHECK(!c.copy && !c.on_new && c.confirmed == 0);
+}
+
+// A node joining as one with no network (a joiner, or a discovery by name)
+// never asks.
+static void test_copro_plain_joiner(void)
+{
+  copro_t c;
+  copro_new(&c, false);
+  copro_start(&c, false);
+  CHECK(c.link == THREAD_REJOIN_LINK_JOINING);
+  copro_run(&c, 10U * 60U * MIN, true);
+  CHECK(c.asks == 0);
+  // An admitted node whose link is joining (its attempt not an ask) neither.
+  copro_new(&c, true);
+  copro_start(&c, false);
+  c.link = THREAD_REJOIN_LINK_JOINING;
+  copro_run(&c, 10U * 60U * MIN, true);
+  CHECK(c.asks == 0);
+  // Nor one on a typed network, whatever else the view says.
+  copro_new(&c, true);
+  copro_start(&c, false);
+  c.typed = true;
+  copro_run(&c, 10U * 60U * MIN, true);
+  CHECK(c.asks == 0);
+}
+
+// Starts, stops, resets, looks and admissions in random order: every action
+// fits the state it comes in (copro_act's checks), and none while stopped.
+static void test_copro_any_order(void)
+{
+  for (int trial = 0; trial < 2000; trial++) {
+    copro_t c;
+    copro_new(&c, true);
+    copro_start(&c, false);
+    for (int e = 0; e < 400; e++) {
+      uint32_t x = rnd() % 1000;
+      if (x < 4) {
+        copro_boot(&c);
+      } else if (x < 10) {
+        copro_stop(&c);
+      } else if (x < 16) {
+        copro_start(&c, false);
+      } else if (x < 17) {
+        copro_start(&c, true);
+      } else {
+        bool heard = rnd() % 100 < 2;
+        c.now += (uint64_t)(rnd() % 4U) * MIN;   // and gaps of up to 3 minutes
+        copro_look(&c, heard, rnd() % 10 != 0, rnd() % 4 == 0);
+      }
+    }
+  }
+}
+
 // ---------------------------------------------------------------------- a site
 
 #define NODES     6
@@ -524,6 +874,13 @@ int main(void)
   test_reset_while_confirming();
   test_start_and_stop();
   test_stale_and_cancelled();
+  test_copro_start();
+  test_copro_stop();
+  test_copro_reset();
+  test_copro_stale_clock();
+  test_copro_not_listening();
+  test_copro_plain_joiner();
+  test_copro_any_order();
 
   for (uint32_t seed = 1; seed <= 100; seed++) {
     test_site_outage(5, false, seed);          // a reboot

@@ -1515,41 +1515,54 @@ to admit it again, and between asks it stays on the old network.
   through one already on the new network, so a chain of nodes needs a window long enough for one
   ask per hop.
 - *An ask.* It never clears the network the node holds. The coprocessor keeps a copy of
-  OpenThread's active dataset in its NVM3, then writes the same dataset back with the broadcast PAN
-  ID, which the joiner discovers on, and runs one joiner attempt. The key does not change, so
+  OpenThread's active dataset in its NVM3, then writes the same dataset back with the broadcast
+  PAN ID, which the joiner discovers on, and runs one joiner attempt. The key does not change, so
   OpenThread keeps its key sequence and its neighbors' frame counters (a new key would start both
-  over), and its own counters only go up. When no commissioner admits it, the copy goes back
-  (the same dataset, byte for byte), with the extended address the node had when the ask ran
-  since its last start (a failed attempt leaves the joiner ID in its place; after a reset it keeps
-  the one it has, and old neighbors have long dropped it by then), Thread is turned on again as a router-capable device, and
-  the copy is deleted. The attempt is a discovery scan of the 16 channels at 300 ms each, about
-  5 s, plus a handshake of a few seconds with any router whose steering data matches the node;
-  then the node attaches to the old network again in a few seconds. Not yet measured on boards.
-  The ask clock runs only while the node is on the old network or holds the copy, never while it
-  joins as a node with no network.
+  over), and its own counters only go up. When no commissioner admits it, the copy goes back (the
+  same dataset, byte for byte), with the extended address the node had when the ask ran since its
+  last start (a failed attempt leaves the joiner ID in its place; after a reset it keeps the one
+  it has, and old neighbors have long dropped it by then), Thread is turned on again as a
+  router-capable device, and the copy is deleted. The attempt is a discovery scan of the 16
+  channels at 300 ms each, about 5 s, plus a handshake of a few seconds with any router whose
+  steering data matches the node; then the node attaches to the old network again in a few
+  seconds. Not yet measured on boards. The ask clock runs only while the node is on the old
+  network or holds the copy, never while it joins as a node with no network.
 - *Admitted.* The node attaches to the new network and keeps the old copy until it hears the
   gateway there; after 5 minutes without that, the old network goes back. That return changes the
   key, so the key sequence starts at 0 and the node takes the old network's again from the first
   MLE message it hears.
-- *A reset* in the middle of an ask finds the copy at the next start: with the broadcast PAN, no
-  dataset, or the old dataset torn by a reset inside OpenThread's own write (which destroys the
-  stored network key and PSKc, imports the new ones and saves the rest, so a reset between leaves
-  the earlier dataset with one or both unreadable), the old network goes back; with the old dataset, the copy is
-  just deleted; with a commissioner's new network, the node waits for the gateway there as if just
-  admitted, and the main SoC's `ot_start`, which it sends again after every reset of either chip,
-  keeps it waiting. An `ot_stop` keeps it too, with nothing acting on it until the next start;
-  an `ot_stop`, or an `ot_start` for another network, while an ask runs puts the old network back
-  first.
-  A copy that cannot be read beside no usable network, or one OpenThread refuses, leaves the node
-  joining as one with no network. A new network that differs from the old only in its key, PSKc
-  and PAN ID is taken for the old one, so a reset while confirming it loses the admission, never the old
-  network. `core/tests/test_rejoin_net.c` resets before every write of each path, and inside each
-  of OpenThread's.
+- *Starts, stops and resets.* `core/thread_rejoin_link.h` makes every choice at the
+  coprocessor's events: its start after a reset, the main SoC's `ot_start` and `ot_stop`, a
+  joiner attempt's end, and the 5-second look. `svc_net.c` only gathers the inputs and carries
+  out the action, so `core/tests/test_thread_rejoin.c` drives the same decisions through starts,
+  stops and resets while settled, asking and confirming, in any order. An `ot_start`, which the
+  main SoC sends again after every reset of either chip, keeps an admission being confirmed, with
+  a fresh 5 minutes and the gateway clock from the start. An `ot_stop` keeps it too, with nothing
+  acting on it (Thread stays off) until the next start. An `ot_stop`, or an `ot_start` for
+  another network, while an ask runs puts the old network back first.
+- *A reset* in the middle of an ask finds the copy at the next start. With the broadcast PAN, no
+  dataset, or the old dataset torn by a reset inside OpenThread's own write, the old network goes
+  back; with the old dataset, the copy is just deleted; with a commissioner's new network, the
+  node waits for the gateway there as if just admitted. A copy that cannot be read beside no
+  usable network, or one OpenThread refuses, leaves the node joining as one with no network. A
+  new network that differs from the old only in its key, PSKc and PAN ID is taken for the old
+  one, so a reset while confirming it loses the admission, never the old network.
+- *A torn key pair.* OpenThread's write of a dataset destroys the stored network key and PSKc,
+  imports the new ones and then saves the rest of the dataset. A reset between leaves one key of
+  the pair stored and the other gone, and OpenThread's first read of the dataset, at its start,
+  then imports both again and fails on the one still there: a debug build halts at that assert.
+  Before OpenThread starts, `rejoin_net_repair_keys()` reads which of the two the stored dataset
+  holds and destroys the stored one only when another it holds is missing, so the read finds both
+  gone and starts from the dataset as saved (the old network's copy then puts it right). It never
+  touches a complete pair, a network key stored alone for a dataset with no PSKc (a
+  commissioner's first one), or the copy. `core/tests/test_rejoin_net.c` resets before every
+  write of each path, inside each of OpenThread's, and at each step of the repair.
 - *The cost.* The coprocessor's receiver is on all the time anyway, so an ask adds 16 discovery
   frames sent and a few for the reattach: well under a millicoulomb, against the 4 to 5 mA the
   receiver draws. The flash is the limit: each ask writes OpenThread's dataset twice (each write
-  also deletes and imports its network key and PSKc) and the copy once, a few hundred bytes. At one ask every 5 minutes for good, the 40 KB NVM3 would wear out in
-  about six years; with the slower asks after two hours it lasts decades.
+  also deletes and imports its network key and PSKc) and the copy once, about 700 bytes. At one
+  ask every 5 minutes for good, the 40 KB NVM3 would wear out in four to five years; with the
+  slower asks after two hours it lasts decades.
 
 **The frame counter.** When the network key changes, `svc_net.c` raises the radio's MAC frame
 counter to OpenThread's (`sync_radio_frame_counter`): a new key zeroes the radio's counter

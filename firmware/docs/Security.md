@@ -213,8 +213,8 @@ parts' secure hardware is the Secure Engine. The image targets are `main` for th
   The Wi-SUN credentials are built into the image, so every node flashed with one secure image
   holds the same device key, and Wi-SUN nodes also share the mesh's group keys, so one node's
   credentials read every node's frames. This release has no per-node certificates, no way to
-  revoke one, and no way to rotate the Thread key across a site: recovering from a captured node means new credentials, and a new image, for the
-  whole network.
+  revoke one, and no way to rotate the Thread key across a site: recovering from a captured node
+  means new credentials, and a new image, for the whole network.
 - **Proof:** `firmware/tools/check_no_default_creds.py::self_test`,
   `firmware/python/tests/test_wisun_credentials.py::test_any_demo_block_is_refused`,
   `gateway/gateway-server/tests/unit/cli/site/test_join.py::test_the_default_key_is_printed_with_a_warning`,

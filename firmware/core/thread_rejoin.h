@@ -45,11 +45,11 @@
  *   that asks in it.
  *
  *   THREAD_REJOIN_SLOW_MS, 30 minutes (25 to 35, random): the spacing after
- *   that. Each ask writes the node's stored network twice (with its keys)
- *   and its copy once;
- *   at one ask every 5 minutes for good, that wears its NVM out in about six
- *   years, so after two hours it asks less often. A node added later needs an
- *   add window of 36 minutes or more.
+ *   that. Each ask writes the node's stored network twice, each write also
+ *   deleting and importing its two keys, and its copy once: about 700 bytes.
+ *   At one ask every 5 minutes for good, that wears its 40 KB NVM3 out in
+ *   four to five years, so after two hours it asks less often (decades). A
+ *   node added later needs an add window of 36 minutes or more.
  *
  *   THREAD_REJOIN_CONFIRM_MS, 5 minutes: an admitted node that has not heard
  *   the gateway on the new network this long goes back to the old one. An
@@ -218,12 +218,17 @@ static inline thread_rejoin_action_t thread_rejoin_stopping(thread_rejoin_t *r)
 /* Thread started (the host's `ot_start`, which it sends again after every
  * reset of either chip). @p typed: with a dataset of its own, which replaces
  * the admitted network, so the old copy goes back first and is dropped. An ask
- * running ends as at a stop; an admission being confirmed goes on, from @p now,
- * on the new network. */
+ * running ends as at a stop; an admission being confirmed goes on on the new
+ * network, its clocks from @p now. */
 static inline thread_rejoin_action_t thread_rejoin_starting(thread_rejoin_t *r, uint64_t now, bool typed)
 {
   if (r->phase == THREAD_REJOIN_CONFIRMING && !typed) {
+    // Every clock from the start, as at thread_rejoin_init: the confirm window,
+    // and the gateway clock should the old network come back after it.
     r->confirm_by_ms = now + THREAD_REJOIN_CONFIRM_MS;
+    r->heard_ms = now;
+    r->asking_since_ms = 0;
+    r->next_ask_ms = 0;
     return THREAD_REJOIN_NONE;
   }
   bool held = thread_rejoin_holds_old(r);

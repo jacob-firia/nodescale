@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include <openthread/dataset.h>
+#include <openthread/platform/crypto.h>
 
 #include "nvm3_default.h"
 #include "secure_zero.h"
@@ -99,9 +100,9 @@ void rejoin_net_drop(void)
 // PSKc, imports the new ones, then saves the rest), so a reset inside one leaves
 // the earlier dataset with either key unreadable (zeros); the keys are not
 // compared for that reason, and a TLV either dataset lacks must be absent in
-// both. A
-// commissioner's dataset never matches: its write holds only the key, channel
-// and PAN ID, and the leader's full one a new extended PAN ID and timestamp.
+// both. A commissioner's dataset never matches: its write holds only the key,
+// channel and PAN ID, and the leader's full one a new extended PAN ID and
+// timestamp.
 static bool is_ours(const otOperationalDatasetTlvs *ds, const otOperationalDatasetTlvs *copy)
 {
   if (ds->mLength != copy->mLength) {
@@ -131,34 +132,85 @@ static bool is_ours(const otOperationalDatasetTlvs *ds, const otOperationalDatas
   return same;
 }
 
-rejoin_net_boot_t rejoin_net_boot(otInstance *ot)
+thread_rejoin_left_t rejoin_net_boot(otInstance *ot)
 {
   otOperationalDatasetTlvs copy;
   otOperationalDatasetTlvs now;
   uint32_t type;
   size_t len;
   if (nvm3_getObjectInfo(nvm3_defaultHandle, NV_OLD_NET, &type, &len) != ECODE_NVM3_OK) {
-    return REJOIN_NET_NONE;
+    return THREAD_REJOIN_LEFT_NONE;
   }
   bool have_copy = copy_read(&copy);
   bool have_now = otDatasetGetActiveTlvs(ot, &now) == OT_ERROR_NONE && now.mLength > 0 && !pan_is_broadcast(&now);
-  rejoin_net_boot_t what;
+  thread_rejoin_left_t what;
   if (have_now && have_copy && !is_ours(&now, &copy)) {
-    what = REJOIN_NET_NEW;   // a commissioner's network, written at the admission
+    what = THREAD_REJOIN_LEFT_NEW;   // a commissioner's network, written at the admission
   } else if (have_now && have_copy &&
              now.mLength == copy.mLength && memcmp(now.mTlvs, copy.mTlvs, now.mLength) == 0) {
-    what = REJOIN_NET_OLD;   // cut short after the copy, or after a put back's write
+    what = THREAD_REJOIN_LEFT_OLD;   // cut short after the copy, or after a put back's write
   } else if (have_copy) {
     // The broadcast PAN, no dataset, or the old one torn by a reset: the copy goes back.
-    what = otDatasetSetActiveTlvs(ot, &copy) == OT_ERROR_NONE ? REJOIN_NET_OLD : REJOIN_NET_FAILED;
+    what = otDatasetSetActiveTlvs(ot, &copy) == OT_ERROR_NONE ? THREAD_REJOIN_LEFT_OLD : THREAD_REJOIN_LEFT_FAILED;
   } else {
     // No copy to read: the dataset as it is, unless it is no network at all.
-    what = have_now ? REJOIN_NET_NONE : REJOIN_NET_FAILED;
+    what = have_now ? THREAD_REJOIN_LEFT_NONE : THREAD_REJOIN_LEFT_FAILED;
   }
   secure_zero(&copy, sizeof copy);
   secure_zero(&now, sizeof now);
-  if (what != REJOIN_NET_NEW) {
+  if (what != THREAD_REJOIN_LEFT_NEW) {
     rejoin_net_drop();
   }
   return what;
+}
+
+// OpenThread's key references for the active dataset's network key and PSKc:
+// its KeyRefManager numbers them OPENTHREAD_CONFIG_PSA_ITS_NVM_OFFSET (0x20000
+// in the platform's configuration) plus 3 and 4. Its own NVM3 record of the
+// active dataset (the platform's settings: domain 0x20000, the key
+// OT_SETTINGS_KEY_ACTIVE_DATASET in bits 8 to 15, index 0) holds the dataset's
+// TLVs with the values of those two cleared.
+#define KEY_REF_ACTIVE_NETWORK_KEY  (0x20000U + 3U)
+#define KEY_REF_ACTIVE_PSKC         (0x20000U + 4U)
+#define NV_OT_ACTIVE_DATASET        (0x20000U | (1U << 8))
+#if defined(OPENTHREAD_CONFIG_PSA_ITS_NVM_OFFSET)
+_Static_assert(OPENTHREAD_CONFIG_PSA_ITS_NVM_OFFSET == 0x20000U, "OpenThread's key references moved");
+#endif
+
+void rejoin_net_repair_keys(void)
+{
+  static const struct {
+    uint8_t tlv;
+    otCryptoKeyRef ref;
+  } pair[] = { { TLV_NETWORK_KEY, KEY_REF_ACTIVE_NETWORK_KEY }, { TLV_PSKC, KEY_REF_ACTIVE_PSKC } };
+  otOperationalDatasetTlvs ds;
+  uint32_t type;
+  size_t len;
+  if (nvm3_getObjectInfo(nvm3_defaultHandle, NV_OT_ACTIVE_DATASET, &type, &len) != ECODE_NVM3_OK || len == 0 ||
+      len > sizeof ds.mTlvs || nvm3_readData(nvm3_defaultHandle, NV_OT_ACTIVE_DATASET, ds.mTlvs, len) != ECODE_NVM3_OK) {
+    return;   // no dataset: OpenThread reads no keys
+  }
+  ds.mLength = (uint8_t)len;
+  // Only the keys the dataset holds a TLV for count: OpenThread reads no other
+  // (a commissioner's first dataset has no PSKc, and its network key is stored
+  // alone).
+  bool held[2];
+  bool stored[2];
+  bool any_stored = false;
+  bool any_missing = false;
+  for (unsigned i = 0; i < 2; i++) {
+    uint8_t tlv_len;
+    held[i] = tlv_find(&ds, pair[i].tlv, &tlv_len) != NULL && tlv_len > 0;
+    stored[i] = held[i] && otPlatCryptoHasKey(pair[i].ref);
+    any_stored = any_stored || stored[i];
+    any_missing = any_missing || (held[i] && !stored[i]);
+  }
+  if (any_stored && any_missing) {
+    for (unsigned i = 0; i < 2; i++) {
+      if (stored[i]) {
+        (void)otPlatCryptoDestroyKey(pair[i].ref);
+      }
+    }
+  }
+  secure_zero(&ds, sizeof ds);
 }

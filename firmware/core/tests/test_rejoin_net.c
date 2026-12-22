@@ -19,15 +19,14 @@
 
 #include "nvm3_default.h"
 #include "openthread/dataset.h"
+#include "openthread/platform/crypto.h"
 #include "rejoin_net.h"
 
 static int s_checks;
+static int s_repaired;   // torn writes the repair had work for
 #define CHECK(c) do { assert(c); s_checks++; } while (0)
 
 // --- the stand-ins: every write a step, and a reset before step s_crash_at.
-// OpenThread's dataset write is four (it stores keys by reference): the stored
-// network key and PSKc destroyed, the new key imported, the new PSKc imported,
-// the rest saved. A reset between them is a torn write.
 
 static jmp_buf s_reset;
 static int s_step;
@@ -48,22 +47,15 @@ static void step(void)
   step_inside(false);
 }
 
-// OpenThread: its stored active dataset, and the key KeyManager holds. A new
-// key starts the key sequence over and forgets the neighbors' frame counters
-// (KeyManager::SetNetworkKey): counted here as a key change.
-static otOperationalDatasetTlvs s_active;
-static uint8_t s_key[16];
-static int s_key_changes;
-
 #define TLV_PSKC        4U
 #define TLV_NETWORK_KEY 5U
 
 // The 16-byte value of the TLV of @p type, or NULL.
-static const uint8_t *tlv_of(const otOperationalDatasetTlvs *ds, uint8_t type)
+static uint8_t *tlv_of(const otOperationalDatasetTlvs *ds, uint8_t type)
 {
   for (unsigned at = 0; at + 2U <= ds->mLength; at += 2U + ds->mTlvs[at + 1U]) {
     if (ds->mTlvs[at] == type && ds->mTlvs[at + 1U] == 16U) {
-      return &ds->mTlvs[at + 2U];
+      return (uint8_t *)&ds->mTlvs[at + 2U];
     }
   }
   return NULL;
@@ -74,13 +66,47 @@ static const uint8_t *key_of(const otOperationalDatasetTlvs *ds)
   return tlv_of(ds, TLV_NETWORK_KEY);
 }
 
+// OpenThread with key references, as it stores the active dataset: its
+// settings record (NVM3 0x20100) holds the TLVs with the network key's and
+// PSKc's values cleared, and each of the two is a stored key of its own. A
+// write is five steps: the two keys destroyed, the new ones imported (one the
+// dataset has no TLV for stays gone), the record saved. A reset between them
+// is a torn write. KeyManager holds the key in use; a new one starts the key
+// sequence over and forgets the neighbors' frame counters (counted here).
+#define NV_OT_ACTIVE_DATASET 0x20100U
+#define KEY_REF_BASE 0x20003U   // the active network key; the PSKc is one more
+static const uint8_t s_pair[2] = { TLV_NETWORK_KEY, TLV_PSKC };
+static otOperationalDatasetTlvs s_settings;   // mLength 0: none
+static uint8_t s_slot[2][16];
+static bool s_has[2];
+static uint8_t s_key[16];
+static int s_key_changes;
+static bool s_hung;   // a start's read found one key held and another not: OpenThread asserts
+
+static void clear_keys(otOperationalDatasetTlvs *ds)
+{
+  for (unsigned i = 0; i < 2; i++) {
+    uint8_t *v = tlv_of(ds, s_pair[i]);
+    if (v != NULL) {
+      memset(v, 0, 16);
+    }
+  }
+}
+
 otError otDatasetGetActiveTlvs(otInstance *ot, otOperationalDatasetTlvs *ds)
 {
   (void)ot;
-  if (s_active.mLength == 0) {
+  if (s_settings.mLength == 0) {
     return OT_ERROR_NOT_FOUND;
   }
-  *ds = s_active;
+  *ds = s_settings;
+  for (unsigned i = 0; i < 2; i++) {
+    uint8_t *v = tlv_of(ds, s_pair[i]);
+    if (v != NULL) {
+      assert(s_has[i]);   // after a start, a held TLV's key is always stored
+      memcpy(v, s_slot[i], 16);
+    }
+  }
   return OT_ERROR_NONE;
 }
 
@@ -91,29 +117,21 @@ otError otDatasetSetActiveTlvs(otInstance *ot, const otOperationalDatasetTlvs *d
   if (key == NULL) {
     return OT_ERROR_INVALID_ARGS;
   }
-  // What the next start reads at each point: the earlier dataset with both
-  // keys unreadable (zeros here), then with the new network key, then with the
-  // new PSKc too, then the new dataset.
-  uint8_t *stored_key = (uint8_t *)tlv_of(&s_active, TLV_NETWORK_KEY);
-  uint8_t *stored_pskc = (uint8_t *)tlv_of(&s_active, TLV_PSKC);
-  const uint8_t *pskc = tlv_of(ds, TLV_PSKC);
   step();
-  if (stored_key != NULL) {
-    memset(stored_key, 0, 16);
-  }
-  if (stored_pskc != NULL) {
-    memset(stored_pskc, 0, 16);
+  s_has[0] = false;
+  step_inside(true);
+  s_has[1] = false;
+  for (unsigned i = 0; i < 2; i++) {
+    step_inside(true);
+    const uint8_t *v = tlv_of(ds, s_pair[i]);
+    if (v != NULL) {
+      memcpy(s_slot[i], v, 16);
+      s_has[i] = true;
+    }
   }
   step_inside(true);
-  if (stored_key != NULL) {
-    memcpy(stored_key, key, 16);
-  }
-  step_inside(true);
-  if (stored_pskc != NULL && pskc != NULL) {
-    memcpy(stored_pskc, pskc, 16);
-  }
-  step_inside(true);
-  s_active = *ds;
+  s_settings = *ds;
+  clear_keys(&s_settings);
   if (memcmp(key, s_key, sizeof s_key) != 0) {
     memcpy(s_key, key, sizeof s_key);
     s_key_changes++;
@@ -121,38 +139,82 @@ otError otDatasetSetActiveTlvs(otInstance *ot, const otOperationalDatasetTlvs *d
   return OT_ERROR_NONE;
 }
 
-// At a start, KeyManager takes the stored dataset's key, the counters stored for it.
-static void ot_start(void)
+bool otPlatCryptoHasKey(otCryptoKeyRef ref)
 {
-  const uint8_t *key = key_of(&s_active);
-  if (key != NULL) {
-    memcpy(s_key, key, sizeof s_key);
-  }
+  assert(ref == KEY_REF_BASE || ref == KEY_REF_BASE + 1U);
+  return s_has[ref - KEY_REF_BASE];
 }
 
-// NVM3: the one record rejoin_net keeps.
+otError otPlatCryptoDestroyKey(otCryptoKeyRef ref)
+{
+  assert(ref == KEY_REF_BASE || ref == KEY_REF_BASE + 1U);
+  step();
+  s_has[ref - KEY_REF_BASE] = false;
+  return OT_ERROR_NONE;
+}
+
+// A start of the coprocessor: rejoin_net's repair, then the instance, which
+// reads the active dataset (EmplaceSecurelyStoredKeys): a key the record holds
+// a TLV for and that is not stored makes it import them all again, which
+// asserts on one still stored, and else imports the record's cleared values.
+// KeyManager then takes the dataset's key.
+static void ot_start(void)
+{
+  rejoin_net_repair_keys();
+  if (s_settings.mLength == 0) {
+    return;
+  }
+  bool any_has = false;
+  bool any_missing = false;
+  for (unsigned i = 0; i < 2; i++) {
+    if (tlv_of(&s_settings, s_pair[i]) != NULL) {
+      any_has = any_has || s_has[i];
+      any_missing = any_missing || !s_has[i];
+    }
+  }
+  if (any_has && any_missing) {
+    s_hung = true;
+    return;
+  }
+  for (unsigned i = 0; i < 2; i++) {
+    if (tlv_of(&s_settings, s_pair[i]) != NULL && !s_has[i]) {
+      memset(s_slot[i], 0, 16);
+      s_has[i] = true;
+    }
+  }
+  otOperationalDatasetTlvs ds;
+  (void)otDatasetGetActiveTlvs(NULL, &ds);
+  memcpy(s_key, key_of(&ds), sizeof s_key);
+}
+
+// NVM3: the copy rejoin_net keeps, and OpenThread's record, which it only reads.
 static nvm3_Handle_t s_handle;
 nvm3_Handle_t *nvm3_defaultHandle = &s_handle;
 static uint8_t s_copy[OT_OPERATIONAL_DATASET_MAX_LENGTH];
 static size_t s_copy_len;   // 0: none
+static bool s_copy_unreadable;
 
 Ecode_t nvm3_getObjectInfo(nvm3_Handle_t *h, nvm3_ObjectKey_t key, uint32_t *type, size_t *len)
 {
   (void)h;
-  assert(key == NV_OLD_NET);
-  if (s_copy_len == 0) {
+  assert(key == NV_OLD_NET || key == NV_OT_ACTIVE_DATASET);
+  size_t n = key == NV_OLD_NET ? s_copy_len : s_settings.mLength;
+  if (n == 0) {
     return ECODE_NVM3_ERR_KEY_NOT_FOUND;
   }
   *type = NVM3_OBJECTTYPE_DATA;
-  *len = s_copy_len;
+  *len = n;
   return ECODE_NVM3_OK;
 }
-
-static bool s_copy_unreadable;
 
 Ecode_t nvm3_readData(nvm3_Handle_t *h, nvm3_ObjectKey_t key, void *value, size_t len)
 {
   (void)h;
+  if (key == NV_OT_ACTIVE_DATASET) {
+    assert(len == s_settings.mLength);
+    memcpy(value, s_settings.mTlvs, len);
+    return ECODE_NVM3_OK;
+  }
   assert(key == NV_OLD_NET && len == s_copy_len);
   if (s_copy_unreadable) {
     return 0xF00Du;
@@ -214,11 +276,35 @@ static void entrusted(otOperationalDatasetTlvs *ds)
 
 static otOperationalDatasetTlvs s_old;
 
+// OpenThread holding @p ds as its active dataset, keys and all, and in use.
+static void set_stored(const otOperationalDatasetTlvs *ds)
+{
+  s_settings = *ds;
+  clear_keys(&s_settings);
+  for (unsigned i = 0; i < 2; i++) {
+    const uint8_t *v = tlv_of(ds, s_pair[i]);
+    s_has[i] = v != NULL;
+    if (v != NULL) {
+      memcpy(s_slot[i], v, 16);
+    }
+  }
+  memcpy(s_key, key_of(ds), sizeof s_key);
+}
+
+// The active dataset as OpenThread reads it.
+static otOperationalDatasetTlvs active(void)
+{
+  otOperationalDatasetTlvs ds;
+  memset(&ds, 0, sizeof ds);
+  (void)otDatasetGetActiveTlvs(NULL, &ds);
+  return ds;
+}
+
 static void fresh(void)
 {
   dataset(&s_old, 0xFACE, 0x11, "old");
-  s_active = s_old;
-  ot_start();
+  set_stored(&s_old);
+  s_hung = false;
   s_copy_len = 0;
   s_key_changes = 0;
   s_step = 0;
@@ -228,7 +314,8 @@ static void fresh(void)
 
 static bool on_old(void)
 {
-  return s_active.mLength == s_old.mLength && memcmp(s_active.mTlvs, s_old.mTlvs, s_old.mLength) == 0;
+  otOperationalDatasetTlvs ds = active();
+  return ds.mLength == s_old.mLength && memcmp(ds.mTlvs, s_old.mTlvs, s_old.mLength) == 0;
 }
 
 static bool copy_is_old(void)
@@ -244,7 +331,8 @@ static void run_path(path_t path)
   CHECK(rejoin_net_leave(NULL));
   CHECK(copy_is_old());
   CHECK(s_key_changes == 0);   // the broadcast PAN, the same key
-  CHECK(!on_old() && key_of(&s_active) != NULL && memcmp(key_of(&s_active), key_of(&s_old), 16) == 0);
+  otOperationalDatasetTlvs now = active();
+  CHECK(!on_old() && key_of(&now) != NULL && memcmp(key_of(&now), key_of(&s_old), 16) == 0);
   if (path == NO_ONE) {
     CHECK(rejoin_net_put_back(NULL));
     return;
@@ -259,9 +347,10 @@ static void run_path(path_t path)
   }
 }
 
-// The path run with a reset before write @p at (0: none), then a start.
-// Returns the writes the path made.
-static int reset_at(path_t path, int at)
+// The path run with a reset before write @p at (0: none), then a start, with
+// a reset before step @p repair_at of its key repair (0: none) and another
+// start. Returns the writes the path made; @p repairs gets the repair's steps.
+static int reset_at(path_t path, int at, int repair_at, int *repairs)
 {
   fresh();
   s_crash_at = at;
@@ -270,11 +359,24 @@ static int reset_at(path_t path, int at)
     run_path(path);
   }
   int writes = s_step;
+  bool torn = s_torn;
+  s_step = 0;
+  s_crash_at = repair_at;
+  if (setjmp(s_reset) == 0) {
+    ot_start();
+  } else {
+    s_crash_at = 0;
+    ot_start();
+  }
   s_crash_at = 0;
-  ot_start();
+  s_torn = torn;
+  if (repairs != NULL) {
+    *repairs = s_step;
+  }
+  CHECK(!s_hung);   // the repair leaves no half-stored pair for OpenThread's read
   int resets_before = s_key_changes;
-  rejoin_net_boot_t what = rejoin_net_boot(NULL);
-  CHECK(what != REJOIN_NET_FAILED);
+  thread_rejoin_left_t what = rejoin_net_boot(NULL);
+  CHECK(what != THREAD_REJOIN_LEFT_FAILED);
   // The start never changes the key where the same key was: only a write torn
   // inside OpenThread leaves a key to replace.
   if (!s_torn) {
@@ -284,7 +386,11 @@ static int reset_at(path_t path, int at)
     CHECK(s_key_changes == 0);   // an ask no one answers never changes the key
   }
 
-  if (what == REJOIN_NET_NEW) {
+  if (what == THREAD_REJOIN_LEFT_NEW && !s_torn) {
+    otOperationalDatasetTlvs now = active();
+    CHECK(key_of(&now)[0] == 0x77);   // the commissioner's key, as it gave it
+  }
+  if (what == THREAD_REJOIN_LEFT_NEW) {
     // A commissioner's network, with the old copy beside it, as at the admission
     // (or one torn by a reset in the old network's put back over it). Never
     // confirmed, it goes back to the old one.
@@ -304,22 +410,66 @@ static int reset_at(path_t path, int at)
   return writes;
 }
 
+// A reset before each write, and before each step of the repair that the
+// reset's torn write leaves for the start.
 static void test_each_reset(path_t path, int expect_writes)
 {
-  int writes = reset_at(path, 0);
-  CHECK(writes == expect_writes);
+  int repairs = 0;
+  int writes = reset_at(path, 0, 0, &repairs);
+  CHECK(writes == expect_writes && repairs == 0);
   for (int at = 1; at <= writes; at++) {
-    (void)reset_at(path, at);
+    (void)reset_at(path, at, 0, &repairs);
+    if (repairs > 0) {
+      s_repaired++;
+    }
+    for (int r = 1; r <= repairs; r++) {
+      (void)reset_at(path, at, r, NULL);
+    }
   }
+}
+
+// What a joiner's admission writes holds no PSKc, so OpenThread stores the
+// network key alone: the repair leaves it.
+static void test_repair_leaves_a_lone_key(void)
+{
+  fresh();
+  otOperationalDatasetTlvs ds;
+  entrusted(&ds);
+  set_stored(&ds);
+  CHECK(s_has[0] && !s_has[1]);
+  ot_start();
+  CHECK(!s_hung && s_step == 0 && s_has[0]);
+  otOperationalDatasetTlvs now = active();
+  CHECK(now.mLength == ds.mLength && memcmp(now.mTlvs, ds.mTlvs, ds.mLength) == 0);
+}
+
+// A complete pair, and the copy of the old network, are never touched.
+static void test_repair_leaves_a_whole_pair(void)
+{
+  fresh();
+  memcpy(s_copy, s_old.mTlvs, s_old.mLength);
+  s_copy_len = s_old.mLength;
+  ot_start();
+  CHECK(!s_hung && s_step == 0 && s_has[0] && s_has[1] && on_old() && copy_is_old());
+  // The same with only the network key held and the PSKc's TLV present: the
+  // repair destroys the key, and the copy stays to go back to.
+  fresh();
+  memcpy(s_copy, s_old.mTlvs, s_old.mLength);
+  s_copy_len = s_old.mLength;
+  s_has[1] = false;
+  ot_start();
+  CHECK(!s_hung && s_step == 1 && copy_is_old());
+  CHECK(rejoin_net_boot(NULL) == THREAD_REJOIN_LEFT_OLD);
+  CHECK(on_old() && s_copy_len == 0);
 }
 
 static void test_refuses_without_a_network(void)
 {
   fresh();
-  s_active.mLength = 0;
+  s_settings.mLength = 0;
   CHECK(!rejoin_net_leave(NULL));
   CHECK(s_copy_len == 0 && s_step == 0);
-  CHECK(rejoin_net_boot(NULL) == REJOIN_NET_NONE);
+  CHECK(rejoin_net_boot(NULL) == THREAD_REJOIN_LEFT_NONE);
 }
 
 static void test_never_copies_the_broadcast_pan(void)
@@ -327,7 +477,9 @@ static void test_never_copies_the_broadcast_pan(void)
   // An ask on a dataset already on the broadcast PAN (a copy lost) keeps nothing:
   // the copy would hold no PAN to go back to.
   fresh();
-  dataset(&s_active, 0xFFFF, 0x11, "old");
+  otOperationalDatasetTlvs ds;
+  dataset(&ds, 0xFFFF, 0x11, "old");
+  set_stored(&ds);
   CHECK(!rejoin_net_leave(NULL));
   CHECK(s_copy_len == 0);
 }
@@ -338,8 +490,8 @@ static void test_boot_with_no_dataset(void)
   fresh();
   memcpy(s_copy, s_old.mTlvs, s_old.mLength);
   s_copy_len = s_old.mLength;
-  s_active.mLength = 0;
-  CHECK(rejoin_net_boot(NULL) == REJOIN_NET_OLD);
+  s_settings.mLength = 0;
+  CHECK(rejoin_net_boot(NULL) == THREAD_REJOIN_LEFT_OLD);
   CHECK(on_old() && s_copy_len == 0);
 }
 
@@ -350,15 +502,17 @@ static void test_unreadable_copy(void)
   memcpy(s_copy, s_old.mTlvs, s_old.mLength);
   s_copy_len = s_old.mLength;
   s_copy_unreadable = true;
-  CHECK(rejoin_net_boot(NULL) == REJOIN_NET_NONE);
+  CHECK(rejoin_net_boot(NULL) == THREAD_REJOIN_LEFT_NONE);
   CHECK(on_old() && s_copy_len == 0);
   // Beside the broadcast PAN: no usable network (the node then joins afresh).
   fresh();
   memcpy(s_copy, s_old.mTlvs, s_old.mLength);
   s_copy_len = s_old.mLength;
   s_copy_unreadable = true;
-  dataset(&s_active, 0xFFFF, 0x11, "old");
-  CHECK(rejoin_net_boot(NULL) == REJOIN_NET_FAILED);
+  otOperationalDatasetTlvs ds;
+  dataset(&ds, 0xFFFF, 0x11, "old");
+  set_stored(&ds);
+  CHECK(rejoin_net_boot(NULL) == THREAD_REJOIN_LEFT_FAILED);
   CHECK(s_copy_len == 0);
 }
 
@@ -369,16 +523,16 @@ static void test_torn_old_is_ours(void)
   fresh();
   memcpy(s_copy, s_old.mTlvs, s_old.mLength);
   s_copy_len = s_old.mLength;
-  memset((uint8_t *)key_of(&s_active), 0, 16);
-  memset((uint8_t *)tlv_of(&s_active, TLV_PSKC), 0, 16);
-  CHECK(rejoin_net_boot(NULL) == REJOIN_NET_OLD);
+  memset(s_slot[0], 0, 16);
+  memset(s_slot[1], 0, 16);
+  CHECK(rejoin_net_boot(NULL) == THREAD_REJOIN_LEFT_OLD);
   CHECK(on_old() && s_copy_len == 0);
   // The PSKc alone unreadable (a reset between the two imports).
   fresh();
   memcpy(s_copy, s_old.mTlvs, s_old.mLength);
   s_copy_len = s_old.mLength;
-  memset((uint8_t *)tlv_of(&s_active, TLV_PSKC), 0, 16);
-  CHECK(rejoin_net_boot(NULL) == REJOIN_NET_OLD);
+  memset(s_slot[1], 0, 16);
+  CHECK(rejoin_net_boot(NULL) == THREAD_REJOIN_LEFT_OLD);
   CHECK(on_old() && s_copy_len == 0);
   // A new network that differs from the old in its key and PAN alone is taken
   // for the old one: a reset while confirming it loses the admission, never
@@ -386,23 +540,28 @@ static void test_torn_old_is_ours(void)
   fresh();
   memcpy(s_copy, s_old.mTlvs, s_old.mLength);
   s_copy_len = s_old.mLength;
-  dataset(&s_active, 0x1234, 0x22, "old");
-  memcpy(s_active.mTlvs + 11, s_old.mTlvs + 11, 8);   // the same extended PAN ID (PSKc, key and PAN differ)
-  CHECK(rejoin_net_boot(NULL) == REJOIN_NET_OLD);
+  otOperationalDatasetTlvs other;
+  dataset(&other, 0x1234, 0x22, "old");
+  memcpy(other.mTlvs + 11, s_old.mTlvs + 11, 8);   // the same extended PAN ID (PSKc, key and PAN differ)
+  set_stored(&other);
+  CHECK(rejoin_net_boot(NULL) == THREAD_REJOIN_LEFT_OLD);
   CHECK(on_old());
 }
 
 int main(void)
 {
-  // Each OpenThread write is 4 steps.
-  test_each_reset(NO_ONE, 1 + 4 + 4 + 1);            // the copy, the broadcast PAN, the old dataset, the delete
-  test_each_reset(CONFIRMED, 1 + 4 + 4 + 1);         // the copy, the broadcast PAN, the admission, the delete
-  test_each_reset(NEVER_CONFIRMED, 1 + 4 + 4 + 4 + 1);   // ... the admission, the old dataset, the delete
+  // Each OpenThread write is 5 steps.
+  test_each_reset(NO_ONE, 1 + 5 + 5 + 1);            // the copy, the broadcast PAN, the old dataset, the delete
+  test_each_reset(CONFIRMED, 1 + 5 + 5 + 1);         // the copy, the broadcast PAN, the admission, the delete
+  test_each_reset(NEVER_CONFIRMED, 1 + 5 + 5 + 5 + 1);   // ... the admission, the old dataset, the delete
   test_refuses_without_a_network();
   test_unreadable_copy();
   test_torn_old_is_ours();
   test_never_copies_the_broadcast_pan();
   test_boot_with_no_dataset();
+  test_repair_leaves_a_lone_key();
+  test_repair_leaves_a_whole_pair();
+  CHECK(s_repaired > 0);
   printf("test_rejoin_net: %d checks passed\n", s_checks);
   return 0;
 }

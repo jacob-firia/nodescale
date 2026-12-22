@@ -34,6 +34,7 @@
 #include "secure_zero.h"
 #include "thread_pskd.h"
 #include "thread_rejoin.h"
+#include "thread_rejoin_link.h"
 #include "rejoin_net.h"
 #include "node_proto.h"
 #include "net_port.h"
@@ -163,6 +164,7 @@ static inline void unlock(void)
 // Called by the SDK's sl_ot_init() in the stack task's start-up.
 void sl_ot_create_instance(void)
 {
+  rejoin_net_repair_keys();   // before the instance reads the active dataset
   s_instance = otInstanceInitSingle();
   EFM_ASSERT(s_instance != NULL);
 }
@@ -235,6 +237,7 @@ static otError enable_thread(void);
 static void rejoin_act(thread_rejoin_action_t action);
 static bool gateway_heard(void);
 static bool gw_listening(void);
+static thread_rejoin_link_t rejoin_link(void);
 
 static void link_check(void *arg)
 {
@@ -278,17 +281,16 @@ static void link_check(void *arg)
   bool listening = gw_listening();
   uint32_t rnd = otRandomNonCryptoGetUint32();
   unlock();
-  if (s_admitted && s_dataset_len == 0 &&
-      thread_rejoin_looks(&s_rejoin, s_join != JOIN_IDLE, s_join == JOIN_ATTACHING)) {
-    // Not listening holds the clock on the old network; only the gateway heard
-    // confirms a new one.
-    if (heard || (!listening && s_rejoin.phase == THREAD_REJOIN_IDLE)) {
-      rejoin_act(thread_rejoin_heard(&s_rejoin, now));
-    }
-    rejoin_act(thread_rejoin_tick(&s_rejoin, now, rnd));
-    if (s_join != JOIN_ATTACHING) {
-      state = NET_LINK_JOINING;
-    }
+  thread_rejoin_view_t view = {
+    .admitted = s_admitted,
+    .typed = s_dataset_len > 0,
+    .link = rejoin_link(),
+    .heard = heard,
+    .listening = listening,
+  };
+  rejoin_act(thread_rejoin_on_look(&s_rejoin, &view, now, rnd));
+  if (s_join != JOIN_IDLE && s_join != JOIN_ATTACHING) {
+    state = NET_LINK_JOINING;   // an ask begun by this look
   }
 
   bool rejoined = false;
@@ -532,7 +534,7 @@ static void rejoin_act(thread_rejoin_action_t action)
   }
 }
 
-// At a stop or a start (thread_rejoin_stopping, thread_rejoin_starting): RESTORE
+// At a stop or a start (thread_rejoin_on_stop, thread_rejoin_on_start): RESTORE
 // puts the old network back with Thread left off; the stop or start goes on
 // from there. AppMain.
 static void rejoin_put_back_off(thread_rejoin_action_t action)
@@ -545,6 +547,21 @@ static void rejoin_put_back_off(thread_rejoin_action_t action)
     unlock();
   }
   s_rejoining = false;
+}
+
+// The link as thread_rejoin_link.h sees it. AppMain.
+static thread_rejoin_link_t rejoin_link(void)
+{
+  switch (s_join) {
+    case JOIN_IDLE:
+      return THREAD_REJOIN_LINK_STOPPED;
+    case JOIN_COMMISSIONING:
+      return s_rejoining ? THREAD_REJOIN_LINK_ASKING : THREAD_REJOIN_LINK_JOINING;
+    case JOIN_ATTACHING:
+      return THREAD_REJOIN_LINK_ON_NETWORK;
+    default:
+      return THREAD_REJOIN_LINK_JOINING;
+  }
 }
 
 // --- hearing the gateway. Only a datagram that can come from the gateway alone
@@ -618,7 +635,7 @@ static void joiner_done(void *arg)
       s_join = JOIN_ATTACHING;
       s_detached_since_ms = 0;
       if (asked_again) {
-        (void)thread_rejoin_result(&s_rejoin, get_system_time_ms(), true);   // the copy stays until the gateway is heard
+        (void)thread_rejoin_on_joiner_end(&s_rejoin, get_system_time_ms(), true, true);   // the copy stays until the gateway is heard
       }
       post_link_check();
       return;
@@ -631,7 +648,7 @@ static void joiner_done(void *arg)
     app_log_level(APP_LOG_LEVEL_WARNING, "Thread: joiner attempt failed (%d)\n", (int)result);
   }
   if (asked_again) {
-    rejoin_act(thread_rejoin_result(&s_rejoin, get_system_time_ms(), false));   // back to the old network
+    rejoin_act(thread_rejoin_on_joiner_end(&s_rejoin, get_system_time_ms(), true, false));   // back to the old network
     return;
   }
 #if !defined(NODESCALE_SECURE_BUILD)
@@ -684,7 +701,7 @@ static void begin_joiner(void)
   if (err != OT_ERROR_NONE && s_rejoining) {
     app_log_level(APP_LOG_LEVEL_WARNING, "Thread: joiner did not start (%d)\n", (int)err);
     s_rejoining = false;
-    rejoin_act(thread_rejoin_result(&s_rejoin, get_system_time_ms(), false));   // back to the old network
+    rejoin_act(thread_rejoin_on_joiner_end(&s_rejoin, get_system_time_ms(), true, false));   // back to the old network
     return;
   }
   if (err != OT_ERROR_NONE) {
@@ -836,7 +853,7 @@ static void begin_join(void)
 // Stop joining and leave the network. AppMain.
 static void stop_thread(void)
 {
-  rejoin_put_back_off(thread_rejoin_stopping(&s_rejoin));
+  rejoin_put_back_off(thread_rejoin_on_stop(&s_rejoin));
   s_join = JOIN_IDLE;
   s_discover_seq++;
   lock();
@@ -867,7 +884,7 @@ static int start_thread(void)
 {
   // The host sends ot_start again after every reset of either chip: an admission
   // being confirmed goes on, an ask running ends with the old network back.
-  rejoin_put_back_off(thread_rejoin_starting(&s_rejoin, get_system_time_ms(), s_dataset_len > 0));
+  rejoin_put_back_off(thread_rejoin_on_start(&s_rejoin, get_system_time_ms(), s_dataset_len > 0));
   s_discover_seq++;
   lock();
   otJoinerStop(s_instance);
@@ -1558,24 +1575,21 @@ void svc_net_init(void)
   uint8_t admitted = 0;
   s_admitted = nvm3_readData(nvm3_defaultHandle, NV_JOINED, &admitted, sizeof admitted) == ECODE_NVM3_OK && admitted == 1;
   uint64_t now = get_system_time_ms();
-  thread_rejoin_init(&s_rejoin, now);
   // A reset in the middle of an ask (rejoin_net.h): the old network goes back, or
   // a commissioner's new one waits for the gateway as at the admission.
   lock();
-  rejoin_net_boot_t left = s_admitted ? rejoin_net_boot(s_instance) : REJOIN_NET_NONE;
+  thread_rejoin_left_t left = s_admitted ? rejoin_net_boot(s_instance) : THREAD_REJOIN_LEFT_NONE;
   unlock();
-  if (!s_admitted) {
-    rejoin_net_drop();
-  } else if (left == REJOIN_NET_OLD) {
+  bool still = thread_rejoin_on_boot(&s_rejoin, now, s_admitted, left);
+  if (left == THREAD_REJOIN_LEFT_OLD) {
     app_log_info("Thread: an ask to be admitted again was cut short; the network it held is back\n");
-  } else if (left == REJOIN_NET_NEW) {
+  } else if (left == THREAD_REJOIN_LEFT_NEW) {
     app_log_info("Thread: admitted to a new network before a reset; waiting to hear the gateway there\n");
-    // start_thread keeps it (thread_rejoin_starting) when the host's ot_start comes.
-    thread_rejoin_init_confirming(&s_rejoin, now);
-  } else if (left == REJOIN_NET_FAILED) {
-    // No usable network: it joins as a node with no network does, until admitted.
+  } else if (left == THREAD_REJOIN_LEFT_FAILED) {
     app_log_level(APP_LOG_LEVEL_ERROR, "Thread: the network it held before asking again was not put back\n");
-    set_admitted(false);
+  }
+  if (!still) {
+    set_admitted(false);   // no admitted network (or none usable): it joins as a node with none does
   }
   lock();
   otError err = otSetStateChangedCallback(s_instance, ot_state_changed, NULL);
