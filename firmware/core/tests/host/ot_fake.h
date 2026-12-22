@@ -128,6 +128,7 @@ otError otThreadSetLinkMode(otInstance *i, otLinkModeConfig mode);
 otError otThreadSetRouterEligible(otInstance *i, bool eligible);
 otError otThreadDiscover(otInstance *i, uint32_t mask, uint16_t pan, bool joiner, bool eui_filter,
                          otHandleActiveScanResult cb, void *ctx);
+bool otThreadIsDiscoverInProgress(otInstance *i);
 uint8_t otThreadGetMaxRouterId(otInstance *i);
 otError otThreadGetRouterInfo(otInstance *i, uint16_t id, otRouterInfo *out);
 otError otThreadGetParentInfo(otInstance *i, otRouterInfo *out);

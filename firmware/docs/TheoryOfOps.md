@@ -178,7 +178,7 @@ ports/
 - **The boundary rules** are two, over `core/`, `runtime/`, `net/`, `node/`, the meshes' node code
   and `wp2_fg25_app/` and `wp2_mg24_app/`: the Wi-SUN API appears only under `ports/wisun/node/` and
   OpenThread only in `wp2_mg24_app/` (the coprocessor runs the Thread stack itself) and in
-  `ports/thread/node/net_thread_ot.c` (a one-chip node does), and every quoted
+  `ports/thread/node/` in `net_thread_ot.c` and `thread_radio_ot.c` (a one-chip node does), and every quoted
   include in `core/` resolves inside `core/` apart from the image's `features.h`, so `core/`
   reaches the radio only through `net_port.h`.
 
@@ -680,13 +680,13 @@ REPL.
   classes mesh-read, matched word for word and case for case, and refuses the rest with
   `refused: USB only in a secure build` (`core/cli_policy.h`, `GatewayProtocol.md` §8). In the
   table below, everything that changes the node (`py`, `fs format`, `nv reset`, the `app`,
-  `thread`, `net`, `coproc` and `ble` subcommands, `wisun name <name>`, `ot`, `dm` writes,
+  `thread`, `net`, `coproc` and `ble` subcommands, `radio antenna 0|1`, `wisun name <name>`, `ot`, `dm` writes,
   `sys reboot`) is USB only on a secure build, and so is every command an application
   registers. The bare `wisun name` read is answered: the network name is in every Wi-SUN
   advertisement, and the gateway's rename reads it from a secure node it could not rename.
 
 The core's commands, as registered (`cli.c`, `sys_core.c`, `supervisor.c`, `net_core.c` and
-the meshes' `net_wisun_mesh.c` and `net_thread_mesh.c`, `dm_core.c`, `coproc_core.c`, `ble_core.c`,
+the meshes' `net_wisun_mesh.c`, `net_thread_mesh.c` and `thread_radio_ot.c`, `dm_core.c`, `coproc_core.c`, `ble_core.c`,
 `ota_mgr.c`). Where a tool outside the firmware parses a reply, the command keeps the name and
 layout that tool reads:
 
@@ -719,6 +719,7 @@ layout that tool reads:
 | `nb` | the neighbour table: on Wi-SUN type, MAC, RPL rank, ETX, the smoothed signal in and out, the last RSSI and the lifetime; on Thread OpenThread's `neighbor table`, from the coprocessor's CLI or, on a one-chip node, printed the same by the node | the demo web app's Mesh neighbors card |
 | `rf`, `rf start [<channel>]`, `rf rx`, `rf send <n> [<bytes>] [<ms>]`, `rf stop`, `rf power <dBm>` | the sub-GHz RF test on the node's own PHY (the SDK's `wisun_rf_test` plugin, `ports/wisun/node/net_wisun_rf.c`): `start` takes the node off the mesh until a reboot and receives on a channel of the plan once the stack has disconnected; `rx` clears the counts and receives; `send` sends test frames (it runs to its end); bare `rf` gives the mode, the frames received with their RSSI (first, last, min, max, mean) and the frames sent. A Thread node can use it too, since its Wi-SUN stack never joins. Release builds only (`NET_WISUN_RF_TEST`): a debug core keeps the flash it takes for node code | RF and production testing |
 | `coproc`, `coproc reboot`, `coproc bootloader`, `coproc antenna 0\|1` | the coprocessor link: whether the coprocessor answers, its version, EUI-64, uptime, reset cause, heap and antenna, the session counts; reset it, enter its bootloader, choose its antenna (7.1) | development |
+| `radio`, `radio antenna [0\|1]` | a one-chip node's radio: the transmit power in use, and the antenna port; show or store the antenna (0 the board's own, 1 the U.FL) | development |
 | `ble`, `ble scan [<s> [<duty>]]` | BLE scan and advertising state; a bench scan logging every AltBeacon heard each second (50 % duty by default) | bench |
 | `mfota` | firmware OTA: enrollment, the image in progress, the slot, the last download and the coprocessor's DFU ([`MulticastUpdate.md`](MulticastUpdate.md)) | development |
 
@@ -1481,7 +1482,9 @@ the name asked for; otherwise it runs an MLE discovery scan for the name on chan
 25, then the rest of the band, every 30 s until it hears the network, and joins it with a
 partial dataset (name, channel, PAN ID, extended PAN ID, the default key and the
 gateway's mesh-local prefix) that the leader completes. Detached 3 minutes after joining by
-name, it scans again: the gateway may have re-formed. A secure build has none of the join by
+name, it scans again: the gateway may have re-formed. A one-chip node does the same, and also
+scans again when a join has had no scan running for 45 s, since AppMain's queue can refuse the
+event that ends a scan or starts the next. A secure build has none of the join by
 name: it refuses an `ot_start` without a dataset (`COPROC_LINK_E_ARGS`), so its image never holds
 the default key (5.6).
 

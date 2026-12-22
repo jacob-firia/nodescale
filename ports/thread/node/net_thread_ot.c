@@ -52,6 +52,9 @@
 #define LINK_RECHECK_MS        5000U
 #define REDISCOVER_AFTER_MS    (3U * 60U * 1000U)
 #define DISCOVER_RETRY_MS      (30U * 1000U)
+// Joining by name with no scan running for longer than that wait: the event
+// that ended the scan, or the retry's, did not fit AppMain's queue. Scan again.
+#define DISCOVER_LOST_MS       (DISCOVER_RETRY_MS + 15U * 1000U)
 #define RLOC16_NONE            0xFFFEU
 #define ALOC16_FIRST           0xfc00U
 #define ALOC16_LEADER          0xfc00U
@@ -96,6 +99,7 @@ static uint32_t s_discover_seq;
 static uint64_t s_detached_since_ms;
 #if !defined(NODESCALE_SECURE_BUILD)
 static bool s_discover_all;          // this pass scans the rest of the band
+static uint64_t s_no_scan_since_ms;  // joining by name with no scan running; 0: one is
 static bool s_found;
 static otActiveScanResult s_best;
 #endif
@@ -168,6 +172,9 @@ static void link_check(void *arg)
   atomic_store(&s_link_check_posted, false);
   lock();
   net_link_state_t state = read_link_state();
+#if !defined(NODESCALE_SECURE_BUILD)
+  bool scanning = otThreadIsDiscoverInProgress(s_instance);
+#endif
   unlock();
   uint64_t now = get_system_time_ms();
   if (s_join == JOIN_ATTACHING && state != NET_LINK_UP && state != NET_LINK_ROUTING) {
@@ -185,6 +192,17 @@ static void link_check(void *arg)
   } else {
     s_detached_since_ms = 0;
   }
+#if !defined(NODESCALE_SECURE_BUILD)
+  if (s_join != JOIN_DISCOVERING || scanning) {
+    s_no_scan_since_ms = 0;
+  } else if (s_no_scan_since_ms == 0) {
+    s_no_scan_since_ms = now;
+  } else if (now - s_no_scan_since_ms >= DISCOVER_LOST_MS) {
+    app_log_info("Thread: no scan for %lu s, scanning for \"%s\" again\n",
+                 (unsigned long)((now - s_no_scan_since_ms) / 1000U), s_name);
+    begin_discovery(false);
+  }
+#endif
   bool rejoined = false;
   if (state == NET_LINK_UP) {
     rejoined = s_lost;
@@ -211,9 +229,13 @@ static void post_link_check(void)
   }
 }
 
+static void rx_drain(void *arg);
+
+// The core's task, every LINK_RECHECK_MS: also what a refused post left undone.
 static void link_tick(void *arg)
 {
   (void)arg;
+  rx_drain(NULL);
   post_link_check();
 }
 
@@ -286,6 +308,7 @@ static void begin_discovery(bool all)
   s_join = JOIN_DISCOVERING;
   s_discover_all = all;
   s_found = false;
+  s_no_scan_since_ms = 0;
   s_discover_seq++;
   uint32_t mask = all ? (COPROC_LINK_THREAD_ALL_CHANNELS & ~COPROC_LINK_THREAD_CHANNELS) : COPROC_LINK_THREAD_CHANNELS;
   lock();

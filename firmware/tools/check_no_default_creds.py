@@ -82,7 +82,7 @@ def without_if_0(text: str) -> str:
     for line in text.split("\n"):
         word = re.match(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b\s*(.*)", line)
         if depth == 0:
-            if word and word[1] == "if" and word[2].strip() == "0":
+            if word and word[1] == "if" and word[2].strip(" \t()") == "0":
                 depth = 1
             else:
                 out.append(line)
@@ -188,7 +188,7 @@ def self_test() -> int:
         with open(probe, "w", encoding="utf-8") as f:
             f.write('// was: "a line comment"\n/* "a\nblock" */ char q = \'"\'; log("one \\"%s\\"");\n'
                     '#if 0 // "off"\n#ifdef X\nlog("in");\n#else\nlog("in too");\n#endif\nlog("out");\n'
-                    '#else\nlog("two");\n#endif\nlog("three");\n')
+                    '#else\nlog("two");\n#endif\n#if (0)\nlog("out too");\n#endif\nlog("three");\n')
         got = c_strings(probe) == [b'one "%s"', b"two", b"three"]
         print(f"  {'ok' if got else 'FAIL'}: a text in a comment or an #if 0 block is not read as a string")
         fails += not got
