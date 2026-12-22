@@ -323,6 +323,33 @@ static void a_refused_commit_is_not_fetched_again(void)
   *self.sta = FW_OTA_IDLE;
 }
 
+// The coprocessor's error waits as the core's own does, each from its own start.
+static void a_coprocessors_error_waits(void)
+{
+  fw_target_props_t fed = fw_target_props(fw_target_applied(FW_APPLY_FED), features_get_node());
+  fw_image_target_t target = fw_target_applied(FW_APPLY_FED)->target;
+  *fed.cur = OLD;
+  *fed.goal = NEW;
+  *fed.sta = FW_OTA_IDLE;
+  s_ota_tick(NULL);   // its version recorded, the goal kept
+  *fed.goal = NEW;
+  CHECK(next_fetch() == target);
+  for (int i = 0; i < 2; i++) {
+    *fed.sta = FW_OTA_ERROR;
+    fetch_ends(FW_FETCH_VERIFY);
+    for (uint32_t ms = 0; ms < ERROR_HOLDOFF_MS; ms += 1000u) {
+      s_ota_tick(NULL);
+      CHECK(s_fetch_done == NULL);
+      s_now_ms += 1000u;
+    }
+    s_fetching = (fw_image_target_t)0;
+    s_ota_tick(NULL);
+    CHECK(s_fetch_done != NULL && s_fetching == target);
+  }
+  fetch_ends(FW_FETCH_OK);
+  *fed.goal = 0.0f;
+}
+
 int main(void)
 {
   ota_mgr_init();
@@ -365,6 +392,7 @@ int main(void)
   a_delta_refused_is_given_up(FW_FETCH_SLOT);
   a_slot_that_does_not_write();
   a_refused_commit_is_not_fetched_again();
+  a_coprocessors_error_waits();
 
   if (s_failures != 0) {
     printf("test_ota_mgr: %d failed\n", s_failures);

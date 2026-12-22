@@ -67,10 +67,11 @@ static void resolve_targets(void)
 }
 
 // The waits here are minutes: 32 bits of milliseconds hold them, and at a wrap
-// (49 days) one long past may be waited out once more.
+// (49 days) one long past may be waited out once more. Never 0, which is no time
+// (s_last_end_ms).
 static uint32_t now_ms(void)
 {
-  return (uint32_t)get_system_time_ms();
+  return (uint32_t)get_system_time_ms() | 1u;
 }
 
 // A terminal error latched against one goal (fw*set): the same goal waits out
