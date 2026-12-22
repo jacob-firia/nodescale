@@ -121,9 +121,13 @@ Ecode_t nvm3_getObjectInfo(nvm3_Handle_t *h, nvm3_ObjectKey_t key, uint32_t *typ
   return ECODE_NVM3_OK;
 }
 
+static bool s_staged_unreadable;
 Ecode_t nvm3_readData(nvm3_Handle_t *h, nvm3_ObjectKey_t key, void *value, size_t len)
 {
   (void)h;
+  if (key == NV_KEY_FW_STAGED_IMAGE && s_staged_unreadable) {
+    return 0xF0FFu;   // any error but "no such object"
+  }
   if (key == NV_KEY_FW_STAGED_IMAGE && s_staged_len == len) {
     memcpy(value, s_staged_nv, len);
     return ECODE_NVM3_OK;
@@ -2671,6 +2675,18 @@ static void a_restore_waits_for_the_trials_drop(bool lands)
   CHECK(fw_slot_armed_version() == (lands ? 0.0f : 2.5f) && !fw_slot_check_pending());
 }
 
+// A record that never reads, while NV still deletes: the drop cannot tell whose
+// it is, so the restore, which clears any such record, does not wait for it.
+static void a_record_that_does_not_read_ends_the_wait(void)
+{
+  boot_with_record(FW_IMAGE_MAIN, 2.5f);
+  s_drop_owed = s_staged_unreadable = true;
+  CHECK(!fw_slot_drop_staged(2.5f) && s_staged_len != 0);
+  fw_slot_restore_staged();
+  CHECK(s_staged_len == 0 && !s_restore_again && fw_slot_drop_staged(2.5f));
+  s_drop_owed = s_staged_unreadable = false;
+}
+
 // ----------------------------------------- a core as a delta (core_z.c)
 //
 // Two synthetic cores of about 400 KB and the delta between them, as the
@@ -3661,6 +3677,7 @@ int main(int argc, char *argv[])
   a_failed_drop_keeps_the_restores_retry(true);
   a_restore_waits_for_the_trials_drop(true);
   a_restore_waits_for_the_trials_drop(false);
+  a_record_that_does_not_read_ends_the_wait();
   if (argc >= 3) {
     s_fpk_len = read_file(argv[1], s_fpk, sizeof s_fpk);
     s_fpz_len = read_file(argv[2], s_fpz, sizeof s_fpz);

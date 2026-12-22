@@ -63,7 +63,7 @@
 
 typedef enum {
   ST_OK = 0,
-  ST_REFUSED,     // preconditions not met: the slot busy, the image too big; a commit to send again
+  ST_REFUSED,     // preconditions not met: the slot busy, the image too big; a core's commit to send again
   ST_STATE,       // the op does not belong in the session's state, or the armed image is gone
   ST_ARGS,        // unknown op, malformed arguments, or a commit of another version
   ST_SEQUENCE,    // the chunk is not where the stream is
@@ -578,6 +578,11 @@ void usb_dfu_poll(void)
     end(EXIT_DTR);
     return;
   }
+  if (s.committing) {
+    s.last_ms = now;
+    commit_poll();   // no more input is read until it has answered, nor does the cap end it
+    return;
+  }
   if (now - s.start_ms >= CAP_MS) {
     end(EXIT_CAP);
     return;
@@ -588,11 +593,6 @@ void usb_dfu_poll(void)
       s_pend.posted = post_event_handler(write_event, (void *)(uintptr_t)s_pend.seq);
     }
     s.last_ms = now;
-    return;
-  }
-  if (s.committing) {
-    s.last_ms = now;
-    commit_poll();   // no more input is read until it has answered
     return;
   }
   s_last.polls++;

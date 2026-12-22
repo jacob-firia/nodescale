@@ -403,6 +403,19 @@ static void a_commit_of_an_image_gone_is_no_refusal_to_retry(void)
   CHECK(s_commits_run == 0);
 }
 
+// A commit accepted as the session's cap comes is answered all the same.
+static void a_commit_at_the_cap_is_answered(void)
+{
+  fresh_node();
+  arm_core_image(3.1f);
+  send_cmd("fg_commit", 0, 3.1, 0, NULL, 0);
+  usb_dfu_poll();
+  s_now_ms += 600000;
+  run_queue();
+  usb_dfu_poll();
+  CHECK(reply() == ST_OK && s_commits_run == 1);
+}
+
 int main(void)
 {
   usb_dfu_init(NULL);
@@ -411,6 +424,7 @@ int main(void)
   a_commit_of_another_version_is_refused_and_the_session_stays();
   a_commit_that_fails_is_answered_as_failed();
   a_commit_of_an_image_gone_is_no_refusal_to_retry();
+  a_commit_at_the_cap_is_answered();
   if (s_failures != 0) {
     printf("test_usb_dfu: %d failure(s)\n", s_failures);
     return 1;

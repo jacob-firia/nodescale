@@ -998,8 +998,9 @@ scheduled) is answered as refused, with the image still written, and the host ma
 | Coprocessor image | `ota_mgr_apply_coproc()`: the DFU of §3 from the staged image, with no goal, three attempts five seconds apart, then answered |
 | Bundle | `bundle_mgr_install_staged()`: the check, install and trial of §4.3, then answered |
 
-`REFUSED` (1) from `fg_commit` means that the node could not start the commit now: a host sends it
-again, a few times at most. Any other status is final for the session: `ARGS` (3) for a version other
+`REFUSED` (1) from a core's `fg_commit` means that the node could not start the commit now: a host
+sends it again, a few times at most. (A coprocessor image's or a bundle's says so too, and also when
+nothing matching is staged.) Any other status is final for the session: `ARGS` (3) for a version other
 than `fg_init`'s, `STATE` (2) when nothing is armed for it any more.
 
 **A local update retires the goal it differs from.** For firmware, `drop_stale_goal()` (§1) does
