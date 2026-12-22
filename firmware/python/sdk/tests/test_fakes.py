@@ -255,8 +255,8 @@ def test_cli_run_is_refused_inside_a_batch(app, secure):
                 said.append(cli.run(line))
             except RuntimeError as e:
                 said.append("RuntimeError " + str(e))
-            except TypeError:
-                said.append("TypeError")
+            except TypeError as e:
+                said.append("TypeError " + str(e))
         def tries(line):
             dm.batch().__exit__(None, None, None)   # ends nothing
             with dm.batch():
@@ -279,7 +279,7 @@ def test_cli_run_is_refused_inside_a_batch(app, secure):
     node.core_commands["version"] = "core 1"
     node.start()
     refused = "RuntimeError not inside dm.batch()"
-    assert node.cli("tries") == "; ".join(["TypeError"] + [refused] * 3 + ["core 1"] * 2)
+    assert node.cli("tries") == "; ".join(["TypeError can't convert 'int' object to str implicitly"] + [refused] * 3 + ["core 1"] * 2)
 
 
 def test_cli_run_on_a_secure_node_runs_only_what_the_mesh_may(app):

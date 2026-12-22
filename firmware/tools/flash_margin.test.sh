@@ -93,7 +93,7 @@ check "FLASH_MARGIN_MIN is matched against each digit by name, not a range" \
 in_range() { LC_ALL=$1 bash -c '[[ "$1" =~ ^[0-9]+$ ]]' _ "$2" 2>/dev/null; }
 for locale in C.UTF-8 en_US.UTF-8; do
   for digits in $'2048\xc2\xb2' $'\xd9\xa4\xd9\xa0'; do
-    in_range "$locale" "$digits" || { echo "skip FLASH_MARGIN_MIN in digits not 0 to 9: [0-9] does not take them here ($locale)"; continue; }
+    in_range "$locale" "$digits" || { echo "skip FLASH_MARGIN_MIN=$digits: [0-9] does not take it here ($locale)"; continue; }
     check "FLASH_MARGIN_MIN in digits not 0 to 9 fails ($locale)" \
       'LC_ALL=$locale FLASH_MARGIN_MIN=$digits fails "decimal digits" - "measure wp2_fg25_app"'
   done

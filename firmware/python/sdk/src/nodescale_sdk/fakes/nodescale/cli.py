@@ -76,7 +76,7 @@ def _mesh_allowed(line):
 
 def run(line, /):
     if not isinstance(line, (str, bytes)):
-        raise TypeError("the line must be a str or bytes")
+        raise TypeError("can't convert '%s' object to str implicitly" % type(line).__name__)
     if _node.batch_depth > 0:
         raise RuntimeError("not inside dm.batch()")
     raw = line if isinstance(line, bytes) else line.encode()
