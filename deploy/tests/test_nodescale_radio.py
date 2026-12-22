@@ -134,10 +134,11 @@ class FakeXmodem(threading.Thread):
 class FakeNodeLink(threading.Thread):
     """The MG24 on the FG25 link: its node application, then its node bootloader."""
 
-    def __init__(self, tty_: Pty, answers: bool = True) -> None:
+    def __init__(self, tty_: Pty, answers: bool = True, version: int = -102) -> None:
         super().__init__(daemon=True)
         self.tty = tty_
         self.answers = answers
+        self.version = version
         self.in_bootloader = False
         self.image = b""
         self.rebooted = False
@@ -165,7 +166,7 @@ class FakeNodeLink(threading.Thread):
                 self._reply("re", [args[0], 0])
             return
         if name == "get":
-            self._reply("ret", [args[0], -102, 0, 0])
+            self._reply("ret", [args[0], self.version, 0, 0])
         elif name == "dfu_init":
             self.image = b""
             self._reply("ret", [args[0], 1])
@@ -387,6 +388,14 @@ class Convert(Base):
                     nr.convert({**self.images, "bootloader": bad}, self.lines, self.ports)
         self.assertEqual(self.fg_boot.uploads, [])
         self.assertEqual(node.image, b"")
+
+    def test_an_older_node_bootloader_is_refused_and_the_fg25_gets_its_image_back(self) -> None:
+        node = self.start(FakeNodeLink(self.relay, version=nr.NODE_BOOTLOADER_MIN + 1))
+        with self.assertRaisesRegex(nr.RadioError, "is older than"):
+            nr.convert(self.images, self.lines, self.ports)
+        self.assertEqual(node.image, b"")
+        self.assertEqual(self.fg_boot.uploads[-1].rstrip(b"\xff"), self.images["subghz"].rstrip(b"\xff"))
+        self.assertEqual(self.mg_boot.uploads, [])
 
     def test_a_lost_terminal_does_not_stop_it(self) -> None:
         class Gone:

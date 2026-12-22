@@ -29,7 +29,7 @@ cat > "$TMP/bin/docker" <<'STUB'
 # docker compose --ansi never --project-directory D <verb> ...
 shift 5
 case "$1" in
-    ps) cat "$RADIO_TEST/running" ;;
+    ps) ls "$NODESCALE_DIR/radio-busy" 2> /dev/null | tr '\n' ' ' > "$RADIO_TEST/busy-at-ps"; cat "$RADIO_TEST/running" ;;
     *) echo "docker $*" >> "$RADIO_TEST/log"
        [ "$*" != "stop openthread" ] || [ ! -e "$RADIO_TEST/slow" ] || sleep 1 ;;
 esac
@@ -188,5 +188,20 @@ run '' 0 restore
 expect "a radio.pid left by a killed supervisor is cleared before anything can signal it" \
     '[ ! -e "$G/radio.pid" ] && kill -0 "$STALE"'
 kill "$STALE"
+
+run 'wisun-br' 0 convert --relay r.gbl
+expect "the busy files are there before the services are listed, and gone after the restore" \
+    '[ "$(cat "$TMP/busy-at-ps")" = "2p4ghz subghz " ] && [ -z "$(ls "$G/radio-busy")" ]'
+
+setup 'wisun-br' 0
+touch "$TMP/restorefail"
+"$CMD" radio flash subghz /x.gbl 2> /dev/null
+expect "a failed restore keeps its radio's busy file" '[ -e "$G/radio-busy/subghz" ]'
+run '' 0 restore
+expect "and the next restore removes it" '[ ! -e "$G/radio-busy/subghz" ]'
+
+mkdir -p "$G/radio-busy"; touch "$G/radio-busy/2p4ghz"
+run '' 0 restore
+expect "a busy file with no radio-stopped is cleared under the lock" '[ ! -e "$G/radio-busy/2p4ghz" ]'
 
 if [ "$fails" = 0 ]; then echo "test_radio_command: all passed"; else echo "test_radio_command: $fails failed"; exit 1; fi
