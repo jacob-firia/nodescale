@@ -273,8 +273,9 @@ test: $(TESTS) $(BUILD)/envsensor-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz $(
 	@python3 ../../tools/check_optional_sets.py --self-test
 
 # The transit and delta decoders over FUZZ_ROUNDS changed files, from
-# FUZZ_SEED (the time by default): test_app_area's seeded pass, made long. A
-# failure prints its round and seed, and the same seed repeats it.
+# FUZZ_SEED (the time by default): test_app_area with its two seeded passes made
+# long, half the files each. A failure prints its bundle, round and seed, and the
+# same rounds and seed repeat it.
 FUZZ_ROUNDS ?= 1000000
 FUZZ_SEED ?= $(shell date +%s)
 fuzz-transit: $(BUILD)/test_app_area $(BUILD)/bulk-0.0.0-test.fpz $(BUILD)/bulk-0.0.0-test.fpd $(BUILD)/core-test.gbd
@@ -432,16 +433,16 @@ NP_SRC := ../node_proto.c ../rpc_frame.c
 # a program that only returns 0 never starts, so every test built with it hangs
 # instead of failing. Probe once with a five-second limit; a host whose ASan
 # binary cannot start gets UBSan alone, and says so. Linux (CI) and any host
-# whose ASan starts keep both.
+# whose ASan starts keep both. A report of either ends the test, failed.
 ASAN_STARTS := $(shell d=$$(mktemp -d) && printf 'int main(void) { return 0; }\n' >$$d/p.c \
 	&& $(CC) -fsanitize=address -o $$d/p $$d/p.c >/dev/null 2>&1 \
 	&& { $$d/p & p=$$!; (sleep 5; kill -9 $$p) >/dev/null 2>&1 & k=$$!; \
 	     wait $$p && echo yes; kill $$k; } 2>/dev/null; rm -rf $$d)
 ifeq ($(ASAN_STARTS),yes)
-SAN    := -fsanitize=address,undefined -fno-omit-frame-pointer
+SAN    := -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
 else
 $(info AddressSanitizer binaries cannot start on this host; building with UBSan only)
-SAN    := -fsanitize=undefined -fno-omit-frame-pointer
+SAN    := -fsanitize=undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
 endif
 
 $(BUILD)/test_node_proto: test_node_proto.c $(NP_SRC) $(DM_DEPS) ../node_proto.h
