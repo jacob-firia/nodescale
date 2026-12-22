@@ -430,8 +430,9 @@ class NodeCalls(Base):
 
     def test_restore_makes_every_line_an_input_and_resets_each_radio(self) -> None:
         self.lines.hold_high("GPIO12")   # as a flash cut short leaves it
-        nr.restore(self.lines)
-        nr.restore(self.lines)           # and again: nothing changes
+        both = list(nr.RADIOS.values())
+        nr.restore(self.lines, both)
+        nr.restore(self.lines, both)     # and again: nothing changes
         calls = self.gpio_calls()
         for line in ("GPIO12", "GPIO25", "GPIO24", "GPIO23"):
             self.assertIn(f"input {line}", calls)
@@ -447,10 +448,31 @@ class NodeCalls(Base):
         r, w = os.pipe()
         os.close(r)
         try:
-            proc = subprocess.run([sys.executable, str(TOOL), "restore"], env=env, stderr=w, stdout=w)
+            proc = subprocess.run([sys.executable, str(TOOL), "restore", "both"], env=env, stderr=w, stdout=w)
         finally:
             os.close(w)
         self.assertEqual(proc.returncode, 0)
+
+    def test_restore_touches_only_the_radio_it_is_given(self) -> None:
+        nr.restore(self.lines, [nr.RADIOS["subghz"]])
+        self.assertFalse([c for c in self.gpio_calls() if "GPIO23" in c or "GPIO25" in c])
+
+    def test_restore_ends_a_gpioset_left_holding_a_line(self) -> None:
+        # A nodescale-radio killed while it held a boot line leaves its gpioset running.
+        orphan = subprocess.Popen([self.gpioset, "GPIO12=1"], start_new_session=True)
+        # libgpiod v2's gpioset rewrites its own arguments: /proc shows `gpioset GPIO24 1`.
+        rewritten = subprocess.Popen([self.gpioset, "GPIO24", "1"], start_new_session=True)
+        other = subprocess.Popen([self.gpioset, "GPIO99=1"], start_new_session=True)   # not a radio's
+        try:
+            time.sleep(0.3)
+            nr.restore(self.lines, [nr.RADIOS["subghz"]])
+            self.assertIsNotNone(orphan.wait(2))
+            self.assertIsNotNone(rewritten.wait(2))
+            self.assertIsNone(other.poll())
+        finally:
+            for p in (orphan, rewritten, other):
+                p.kill()
+                p.wait()
 
     def test_a_signal_while_a_line_is_taken_still_lets_it_go(self) -> None:
         def interrupted(_: float) -> None:
@@ -463,8 +485,14 @@ class NodeCalls(Base):
 
     def test_convert_puts_the_signal_handlers_back(self) -> None:
         before = [signal.getsignal(s) for s in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)]
+        # A bootloader it takes, so that convert gets past its check to its signals; it
+        # then fails at the FG25, which no port answers for.
+        images = {"relay": gbl(b"r", 100), "bootloader": bootloader_gbl(0x03020002), "rcp": gbl(b"c", 100),
+                  "subghz": gbl(b"w", 100)}
+        silent = self.pty()
+        ports = {"subghz": silent.path, "2p4ghz": silent.path, "relay": silent.path}
         with self.assertRaises(nr.RadioError):
-            nr.convert({"relay": b"", "bootloader": b"", "rcp": b"", "subghz": b""}, self.lines)
+            nr.convert(images, self.lines, ports)
         self.assertEqual([signal.getsignal(s) for s in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)], before)
 
 

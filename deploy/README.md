@@ -407,15 +407,19 @@ be reached from the Pi, since the HAT takes neither chip's SWD to the header: it
 that.
 
 **Putting things back.** After every radio command, however it ended, one restore step puts the
-HAT and the gateway back: every reset and boot line an input again (to the HAT's pull
-resistors), each radio reset to run its image, and the services the command stopped started
-again. The command names those services in `radio-stopped` beside `.env` before it stops any,
-and runs the work and the restore in a supervisor of its own, so a dropped SSH session ends
-neither (the output is lost; to keep it, run the command detached with its output in a file).
-Ctrl-C stops `probe` and `flash`, then the restore runs; `convert` runs on to its end, since one
-stopped part-way could leave an MG24 that needs a probe. A KILL or a power cut runs no restore
-and leaves `radio-stopped` behind: the next radio command restores first, or run
-`nodescale-gateway radio restore`. Only one radio command runs at a time.
+HAT and the gateway back: the reset and boot lines of the radios the command drove are inputs
+again (to the HAT's pull resistors; a `gpioset` left holding one is ended first), each of those
+radios is reset to run its image, and the services the command stopped are started again. The
+command names those radios and services in `radio-stopped` beside `.env`, synced to disk,
+before it stops any, and runs the work and the restore in a supervisor in a session of its own:
+a dropped SSH session ends neither (the output is lost; to keep it, run the command detached
+with its output in a file), unless logind is set to end a closed session's processes
+(`KillUserProcesses=yes`, off by default). Ctrl-C sends a TERM to the tool alone while it runs:
+`probe` and `flash` stop, `convert` runs on to its end, since one stopped part-way could leave
+an MG24 that needs a probe, and nothing interrupts the restore. A KILL or a power cut can stop
+the restore from running and leave `radio-stopped` behind, which `nodescale-gateway status`
+reports: the next radio command restores first, or run `nodescale-gateway radio restore`. Only
+one radio command runs at a time.
 
 The restore puts back the lines and the services, not an image. A flash cut short leaves the
 radio in its bootloader with part of an image, and flashing it again recovers it. A `convert`

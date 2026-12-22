@@ -49,6 +49,10 @@ def term(*_):
     log("radio got TERM")
     sys.exit(1)
 signal.signal(signal.SIGTERM, term)
+if sys.argv[1] == "restore" and os.path.exists(f"{t}/slowrestore"):
+    open(f"{t}/started", "w").close()
+    time.sleep(1)
+    log("radio restore done")
 if sys.argv[1] != "restore" and os.path.exists(f"{t}/hold"):
     open(f"{t}/started", "w").close()
     for _ in range(50):
@@ -61,7 +65,7 @@ PATH="$TMP/bin:$PATH"
 
 setup() { # setup <running services, one per line> <tool rc>
     printf '%s\n' "$1" > "$TMP/running"; echo "$2" > "$TMP/rc"
-    : > "$TMP/log"; rm -f "$TMP/hold" "$TMP/started" "$TMP/slow"
+    : > "$TMP/log"; rm -f "$TMP/hold" "$TMP/started" "$TMP/slow" "$TMP/slowrestore"
 }
 run() { # run <running services> <tool rc> <args...>
     setup "$1" "$2"; shift 2
@@ -82,29 +86,49 @@ settled() { for _ in $(seq 100); do [ -e "$G/radio-stopped" ] || return 0; sleep
 
 run $'wisun-br\nopenthread\ncaddy' 0 flash subghz /x.gbl
 expect "subghz: wisun-br stopped, the tool, the restore, wisun-br started again" \
-    '[ $RC = 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\nradio restore\ndocker start wisun-br'"'"' ] && [ ! -e "$G/radio-stopped" ]'
+    '[ $RC = 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\nradio restore subghz\ndocker start wisun-br'"'"' ] && [ ! -e "$G/radio-stopped" ]'
 
 run $'openthread\nzigbee2mqtt' 1 probe 2p4ghz
 expect "2p4ghz: openthread and zigbee2mqtt, restored after a failure too" \
-    '[ $RC = 1 ] && [ "$LOG" = $'"'"'docker stop openthread\ndocker stop zigbee2mqtt\nradio probe 2p4ghz\nradio restore\ndocker start openthread\ndocker start zigbee2mqtt'"'"' ]'
+    '[ $RC = 1 ] && [ "$LOG" = $'"'"'docker stop openthread\ndocker stop zigbee2mqtt\nradio probe 2p4ghz\nradio restore 2p4ghz\ndocker start openthread\ndocker start zigbee2mqtt'"'"' ]'
 
 run $'openthread\nwisun-br' 0 convert --relay r.gbl
 expect "convert stops every radio service that runs, and only those" \
-    '[ $RC = 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\ndocker stop openthread\nradio convert --relay r.gbl\nradio restore\ndocker start wisun-br\ndocker start openthread'"'"' ]'
+    '[ $RC = 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\ndocker stop openthread\nradio convert --relay r.gbl\nradio restore both\ndocker start wisun-br\ndocker start openthread'"'"' ]'
 
 setup 'wisun-br' 0
 start_held flash subghz /x.gbl
 kill -INT "$PID"; wait "$PID"; RC=$?; settled
 LOG="$(cat "$TMP/log")"
 expect "Ctrl-C: the tool gets a TERM, then the restore runs" \
-    '[ $RC != 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\nradio got TERM\nradio restore\ndocker start wisun-br'"'"' ]'
+    '[ $RC != 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\nradio got TERM\nradio restore subghz\ndocker start wisun-br'"'"' ]'
+
+setup 'wisun-br' 1
+touch "$TMP/slowrestore"
+set -m
+"$CMD" radio flash subghz /x.gbl 2> "$TMP/err" &
+PID=$!
+set +m
+for _ in $(seq 50); do [ -e "$TMP/started" ] && break; sleep 0.1; done
+kill -INT "$PID"; sleep 0.1; kill -INT "$PID"; wait "$PID"; settled
+LOG="$(cat "$TMP/log")"
+expect "Ctrl-C during the restore: nothing signals it, and it finishes" \
+    '[ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\nradio restore subghz\nradio restore done\ndocker start wisun-br'"'"' ]'
+
+setup $'wisun-br\nopenthread' 0
+run $'wisun-br\nopenthread' 0 flash subghz /x.gbl
+expect "subghz leaves the 2.4 GHz radio and its service alone" \
+    '[[ "$LOG" != *2p4ghz* && "$LOG" != *both* && "$LOG" != *openthread* ]]'
+
+expect "_supervise is refused when not run by the command" \
+    '"$CMD" radio _supervise flash subghz /x.gbl 2> /dev/null; [ $? = 2 ]'
 
 setup 'wisun-br' 0
 start_held flash subghz /x.gbl
 kill -HUP "$PID"; wait "$PID"; settled
 LOG="$(cat "$TMP/log")"
 expect "a hangup ends only the wait: the tool finishes, then the restore runs" \
-    '[ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\nradio restore\ndocker start wisun-br'"'"' ]'
+    '[ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\nradio restore subghz\ndocker start wisun-br'"'"' ]'
 
 setup 'wisun-br' 0
 start_held flash subghz /x.gbl
@@ -113,7 +137,7 @@ wait "$PID"
 expect "a KILL leaves radio-stopped behind" '[ -e "$G/radio-stopped" ]'
 run 'caddy' 0 probe subghz
 expect "and the next radio command restores first" \
-    '[ $RC = 0 ] && [ "$LOG" = $'"'"'radio restore\ndocker start wisun-br\nradio probe subghz\nradio restore'"'"' ] && [ ! -e "$G/radio-stopped" ]'
+    '[ $RC = 0 ] && [ "$LOG" = $'"'"'radio restore subghz\ndocker start wisun-br\nradio probe subghz\nradio restore subghz'"'"' ] && [ ! -e "$G/radio-stopped" ]'
 
 setup $'wisun-br\nopenthread' 0
 touch "$TMP/slow"
@@ -124,13 +148,13 @@ set +m
 sleep 0.4; kill -INT "$PID"; wait "$PID"; RC=$?
 LOG="$(cat "$TMP/log")"
 expect "Ctrl-C while stopping: no tool, the restore, both started again" \
-    '[ $RC != 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\ndocker stop openthread\nradio restore\ndocker start wisun-br\ndocker start openthread'"'"' ]'
+    '[ $RC != 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\ndocker stop openthread\nradio restore both\ndocker start wisun-br\ndocker start openthread'"'"' ]'
 
 setup 'wisun-br' 0
 { "$CMD" radio flash subghz /x.gbl 2>&1 > /dev/null; echo $? > "$TMP/piperc"; } | true
 LOG="$(cat "$TMP/log")"
 expect "a closed stderr pipe: the restore still runs" \
-    '[ "$(cat "$TMP/piperc")" = 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\nradio restore\ndocker start wisun-br'"'"' ]'
+    '[ "$(cat "$TMP/piperc")" = 0 ] && [ "$LOG" = $'"'"'docker stop wisun-br\nradio flash subghz /x.gbl\nradio restore subghz\ndocker start wisun-br'"'"' ]'
 
 setup 'wisun-br' 0
 start_held flash subghz /x.gbl

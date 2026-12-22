@@ -8,7 +8,7 @@
     nodescale-radio flash   subghz|2p4ghz <image.gbl>
     nodescale-radio convert --relay <relay.gbl> --bootloader <boot.gbl> --rcp <rcp.gbl>
                             --subghz <subghz.gbl>
-    nodescale-radio restore
+    nodescale-radio restore subghz|2p4ghz|both
 
 Each HAT radio has its own UART to the Raspberry Pi, a reset line and a boot
 line, and runs an RCP behind an XMODEM bootloader (wp2_fg25_boot_rcp,
@@ -33,9 +33,10 @@ convert puts an RCP bootloader and RCP on an MG24 that runs the standalone node
         puts the FG25 back on --subghz, after a failure too. --bootloader is wp2_mg24_boot_rcp as a bootloader GBL
         (`commander gbl create --bootloader`), of a higher version than the
         node bootloader's, or it is not installed.
-restore makes every line an input again and resets each radio to run its
-        image. Safe at any time and more than once; nodescale-gateway radio
-        runs it after every command, however the command ended.
+restore makes the radio's lines inputs again (ending any gpioset left holding
+        one) and resets it to run its image. Safe at any time and more than
+        once; nodescale-gateway radio runs it after every command, for the
+        radios the command drove.
 
 A radio whose flash was cut short (a kill, a power cut) is left in its
 bootloader with part of an image; flashing it again recovers it. A convert cut
@@ -585,22 +586,49 @@ def read_gbl(path: str, application: bool = False) -> bytes:
     return data
 
 
-def restore(lines: Lines) -> None:
-    """Every line an input again, and each radio reset to run its image: the state the
-    HAT is in when nothing drives it. Safe to run at any time, and more than once."""
-    for radio in RADIOS.values():
-        lines.release(radio.boot)
-        lines.release(radio.reset)
+def free_lines(gpioset: str, names: list[str]) -> None:
+    """Ends any gpioset still holding one of these lines: one whose nodescale-radio was
+    killed keeps its line, and the kernel then refuses it to everyone else."""
+    want = os.path.basename(gpioset)
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit() or int(entry) == os.getpid():
+            continue
+        try:
+            argv = Path(f"/proc/{entry}/cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        # gpioset itself, or a script of that name run by its interpreter.
+        if not any(os.path.basename(a.decode(errors="replace")) == want for a in argv[:2]):
+            continue
+        # Its line as given (GPIO12=1), or as gpioset rewrites its own arguments (GPIO12 1).
+        if any(a.decode(errors="replace").split("=", 1)[0] in names for a in argv[1:]):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(int(entry), signal.SIGKILL)
+                say(f"ended a gpioset left holding a line (pid {entry})")
+    time.sleep(0.1)
+
+
+def restore(lines: Lines, radios: list[Radio]) -> None:
+    """These radios' lines inputs again, and each reset to run its image: the state the
+    HAT is in when nothing drives it. Safe to run at any time, and more than once; only
+    for radios whose services are stopped, since the reset restarts the radio."""
+    names = [line for radio in radios for line in (radio.boot, radio.reset)]
+    for line in names:
+        lines.release(line)
+    free_lines(lines.gpioset, names)
+    for radio in radios:
         lines.make_input(radio.boot)
-    for radio in RADIOS.values():
+    for radio in radios:
         lines.pulse_low(radio.reset)
-    say("the lines are inputs again, and each radio was reset to run its image")
+    chips = " and ".join(r.chip for r in radios)
+    say(f"the {chips}: lines inputs again, and reset to run {'its image' if len(radios) == 1 else 'their images'}")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog=PROG, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("restore")
+    r = sub.add_parser("restore")
+    r.add_argument("radio", choices=[*RADIOS, "both"])
     p = sub.add_parser("probe")
     p.add_argument("radio", choices=RADIOS)
     p.add_argument("--port", help=argparse.SUPPRESS)
@@ -621,7 +649,7 @@ def main(argv: list[str] | None = None) -> int:
     lines = Lines()
     try:
         if args.cmd == "restore":
-            restore(lines)
+            restore(lines, list(RADIOS.values()) if args.radio == "both" else [RADIOS[args.radio]])
         elif args.cmd == "probe":
             found = probe(RADIOS[args.radio], lines, args.port)
             try:
