@@ -60,6 +60,22 @@ NAME_JOIN = (
     ("the main SoC's thread name", b"Thread network name set to"),
 )
 
+# Where each NAME_JOIN text is logged or printed, relative to the repository.
+# The self-test reads each C string in these files, so a line reworded in one
+# of them, and no longer what the scan looks for, fails the self-test.
+NAME_JOIN_SOURCES = (
+    ("ports/wp2/wp2_mg24_app/svc_net.c", "ports/thread/node/net_thread_ot.c"),
+    ("ports/wp2/wp2_mg24_app/svc_net.c", "ports/thread/node/net_thread_ot.c"),
+    ("ports/thread/node/net_thread_mesh.c",),
+)
+
+
+def c_strings(path: str) -> list[bytes]:
+    """Every string literal in the C file at `path`, with \\" and \\\\ undone."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    return [re.sub(r"\\([\\\"])", r"\1", m).encode() for m in re.findall(r'"((?:[^"\\\n]|\\.)*)"', text)]
+
 
 def thread_default_key(header: str = COPROC_LINK_H) -> bytes:
     """The 16 bytes of the COPROC_LINK_THREAD_DEFAULT_KEY that `header` defines."""
@@ -139,6 +155,13 @@ def self_test() -> int:
         got = bool(scan(clean + text + clean, demo=chain))
         print(f"  {'ok' if got else 'FAIL'}: {what} fails")
         fails += not got
+    # Each text is still what its sources log, so the scan would find it in their image.
+    repo = os.path.dirname(FIRMWARE)
+    for (what, text), sources in zip(NAME_JOIN, NAME_JOIN_SOURCES, strict=True):
+        for src in sources:
+            got = any(text in line for line in c_strings(os.path.join(repo, src)))
+            print(f"  {'ok' if got else 'FAIL'}: {src} logs {what}'s text {text.decode()!r}")
+            fails += not got
     print(f"check_no_default_creds --self-test: {'ok' if not fails else f'{fails} failed'}")
     return 1 if fails else 0
 

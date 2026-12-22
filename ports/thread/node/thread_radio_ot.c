@@ -86,6 +86,9 @@ static void publish_fallback(void)
   }
 }
 
+static bool s_refused;        // the last power tried was refused, and said so
+static int8_t s_refused_dbm;
+
 // node.txPwrCoproc (or the default, in a fallback) to the radio, when it
 // changes.
 static void tx_power_tick(void *arg)
@@ -116,9 +119,7 @@ static void tx_power_tick(void *arg)
   }
   int8_t radio;
   if (!net_thread_ot_set_tx_power(want, &radio)) {
-    // Tried each tick; said once for each value refused.
-    static bool s_refused;
-    static int8_t s_refused_dbm;
+    // Tried each tick; said once until a power is applied or another refused.
     if (!s_refused || s_refused_dbm != want) {
       core_log(APP_LOG_LEVEL_WARNING, "Thread transmit power %d dBm refused; trying again\n", (int)want);
       s_refused = true;
@@ -126,6 +127,7 @@ static void tx_power_tick(void *arg)
     }
     return;
   }
+  s_refused = false;
   s_applied = true;
   s_applied_dbm = want;
   s_radio_dbm = radio;
