@@ -993,9 +993,13 @@ scheduled) is answered as refused, with the image still written, and the host ma
 
 | Target | `fg_commit` |
 |---|---|
-| Core image | `fw_slot_commit_if_armed()`, then answered: the commit runs from AppMain's queue after the answer, and the node reboots and installs (§2.2); refused (the queue full), answered as refused, with the image still armed and the session open for another `fg_commit` |
+| Core image | `fw_slot_commit_if_armed()`, answered once the commit has run from AppMain's queue: success when its reboot is set, 0.2 s or more ahead, after which the node reboots and installs (§2.2); `FLASH` (5) when it failed, and no reboot follows. The queue full: `REFUSED`, with the image still armed and the session open for another `fg_commit` |
 | Coprocessor image | `ota_mgr_apply_coproc()`: the DFU of §3 from the staged image, with no goal, three attempts five seconds apart, then answered |
 | Bundle | `bundle_mgr_install_staged()`: the check, install and trial of §4.3, then answered |
+
+`REFUSED` (1) from `fg_commit` means that the node could not start the commit now: a host sends it
+again, a few times at most. Any other status is final for the session: `ARGS` (3) for a version other
+than `fg_init`'s, `STATE` (2) when nothing is armed for it any more.
 
 **A local update retires the goal it differs from.** For firmware, `drop_stale_goal()` (§1) does
 it once the new version runs; for a bundle, `bundle_mgr.c` drops an `app.set` naming another

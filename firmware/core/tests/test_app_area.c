@@ -1668,7 +1668,7 @@ static void the_commit_reboot_is_never_lost(void)
   uint32_t due = s_reboot_ms + COMMIT_DELAY_MS;
   s_now_ms = due - 1u;
   fw_slot_poll();
-  CHECK(s_reboots == reboots && fw_slot_committing());   // too soon
+  CHECK(s_reboots == reboots && fw_slot_committing() && fw_slot_rebooting());   // too soon
   s_timer_refuse = true;
   fill_queue();
   drain_timer();
@@ -3180,7 +3180,8 @@ static void cd_failed(node_properties_t *w)
 {
   CHECK(page_erased(0) && slot_gbl_len() == 0);
   CHECK(w->fwMainSta == FW_OTA_DOWNLOADING && w->fwMainErr == FW_OTA_ERR_NONE && w->fwMainCmt == 0.0f && w->fwMainArm == 0.0f);
-  CHECK(!fw_slot_committing() && !fw_slot_check_pending() && fw_slot_armed_version() == 0.0f && s_staged_len == 0);
+  CHECK(!fw_slot_committing() && !fw_slot_rebooting());
+  CHECK(!fw_slot_check_pending() && fw_slot_armed_version() == 0.0f && s_staged_len == 0);
   CHECK(fw_slot_delta_refused(CD_GOAL) && s_bootload_sets == 0 && reboots_posted() == 0);
   CHECK(s_take_at == 0 && !s_released);
   CHECK(app_area_place(PAGE, false) == APP_AREA_OK);

@@ -1398,6 +1398,11 @@ bool fw_slot_committing(void)
   return s_committing;
 }
 
+bool fw_slot_rebooting(void)
+{
+  return s_reboot_ms != 0;
+}
+
 #if !defined(FW_SLOT_RAW_BASE)
 // A delta names its base by the start of that bundle's SHA-256, which the
 // running bundle reports as app.hash, 16 lowercase hex digits (the gateway
