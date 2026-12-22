@@ -193,8 +193,8 @@ macro(nodescale_core _nc_target)
             # The `rf` command, a check of the sub-GHz radio
             # (ports/wisun/node/net_wisun_rf.c on the SDK's RF test plugin, the
             # wisun_rf_test component, added here so it needs no regenerate),
-            # is in release builds only: the debug core has no flash to spare
-            # for it (about 7.8 KB). For `rf`, build release.
+            # is in release builds only: a debug core keeps the flash it takes
+            # (about 7.8 KB) for node code. For `rf`, build release.
             $<$<CONFIG:release>:${_ports}/wisun/node/net_wisun_rf.c>
             $<$<CONFIG:release>:${_nc_sdk_copy}/wisun/plugin/sl_wisun_rf_test.c>
             $<$<CONFIG:release>:${_nc_sdk_copy}/wisun/plugin/sl_wisun_rf_test_tools.c>
@@ -266,8 +266,8 @@ macro(nodescale_core _nc_target)
         )
         set(_nc_lzma_dir ${SISDK_DIR}/bootloader/platform/bootloader/parser/compression/lzma)
         set_property(SOURCE ${_node}/bundle_z.c ${_node}/core_z.c APPEND PROPERTY INCLUDE_DIRECTORIES ${_nc_lzma_dir})
-        # A debug image has no room for a core rebuilt from its delta (core_z.h):
-        # it fetches each core whole. -DNODESCALE_DEBUG_CORE_DELTA=ON builds the
+        # A debug image leaves out the rebuild of a core from its delta (core_z.h),
+        # for its flash: it fetches each core whole. -DNODESCALE_DEBUG_CORE_DELTA=ON builds the
         # rebuild into a debug image too, for one that drops something else.
         option(NODESCALE_DEBUG_CORE_DELTA "Build the core-delta rebuild into a debug image" OFF)
         if(NOT NODESCALE_DEBUG_CORE_DELTA)
@@ -415,6 +415,11 @@ macro(nodescale_core_vm_ _nc_target)
     set(_nc_mp_py_os ${MICROPY_SOURCE_PY} ${MICROPY_SOURCE_EXTMOD} ${MICROPY_SOURCE_LIB})
     list(REMOVE_ITEM _nc_mp_py_os ${MICROPY_PY_DIR}/gc.c ${MICROPY_PY_DIR}/vm.c)
     set_property(SOURCE ${_nc_mp_py_os} APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:debug>:-Os>")
+    # MicroPython's own asserts are left out of a debug build, as they are of a
+    # release one, for their flash (6.1). The port's and the core's stay. To
+    # chase a fault inside the interpreter, drop this line locally.
+    set_property(SOURCE ${MICROPY_SOURCE_PY} ${MICROPY_SOURCE_EXTMOD} ${MICROPY_SOURCE_LIB}
+        APPEND PROPERTY COMPILE_DEFINITIONS "$<$<CONFIG:debug>:NDEBUG>")
     # MicroPython is not written to the SDK's -Wextra.
     set_property(SOURCE ${MICROPY_SOURCE_PY} ${MICROPY_SOURCE_EXTMOD} ${MICROPY_SOURCE_LIB}
         APPEND PROPERTY COMPILE_OPTIONS -Wno-unused-parameter -Wno-missing-field-initializers -Wno-sign-compare -Wno-shadow)
