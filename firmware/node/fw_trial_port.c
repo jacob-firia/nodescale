@@ -60,6 +60,9 @@ static void fetched(fw_fetch_result_t result)
 static void report(node_properties_t *w)
 {
   fw_target_props_t self = fw_target_props(fw_target_applied(FW_APPLY_SELF), w);
+  if (fw_trial_gave_up(&s_trial) && !fw_trial_owns_goal(&s_trial, *self.goal)) {
+    return;  // a goal for another core is acted on: its own progress and errors show
+  }
   switch (fw_trial_report(&s_trial)) {
     case FW_TRIAL_REPORT_REVERTED:
       *self.sta = FW_OTA_ERROR;
@@ -168,7 +171,8 @@ static void tick(void *arg)
 // Reads the record NV holds: true with it in @p rec, one of another length
 // with no magic, for the policy to drop. False with none, or with one that
 // does not read: that says nothing of the trial, so the record stays for the
-// next boot to act on, and this one runs with no trial.
+// next boot to act on, and this one runs with no trial (a core committed in it
+// goes on trial in that record's place).
 static bool load(fw_trial_record_t *rec)
 {
   uint32_t type;
@@ -238,6 +242,14 @@ bool fw_trial_port_committing(float version)
     return false;
   }
   return true;
+}
+
+void fw_trial_port_rebooting(void)
+{
+  fw_trial_rebooting(&s_trial);
+  if (s_trial.dirty) {
+    (void)save();
+  }
 }
 
 void fw_trial_port_show(void)

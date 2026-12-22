@@ -259,9 +259,17 @@ int32_t bootloader_init(void)
 // The bootloader's install: each call is one reboot into it.
 static int s_reboots;
 
+static int s_rebootings;   // the trial's port told of a reboot (fw_trial_port_rebooting())
+
 void bootloader_rebootAndInstall(void)
 {
   s_reboots++;
+  CHECK(s_rebootings == s_reboots);   // told of each, before it
+}
+
+void fw_trial_port_rebooting(void)
+{
+  s_rebootings++;
 }
 
 int32_t bootloader_getStorageSlotInfo(uint32_t slotId, BootloaderStorageSlot_t *slot)

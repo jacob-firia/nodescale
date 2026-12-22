@@ -47,7 +47,8 @@ void fw_slot_disarm_for(float goal)
   s_armed = 0.0f;
   s_disarms++;
 }
-void fw_slot_poll(void) {}
+static int s_polls;
+void fw_slot_poll(void) { s_polls++; }
 bool fw_slot_committing(void) { return false; }
 bool fw_slot_held(void) { return false; }
 bool fw_slot_check_pending(void) { return false; }
@@ -211,7 +212,9 @@ static void tick_with(float cur, float goal, float armed)
   *self.arm = armed;
   s_armed = armed;
   s_disarms = 0;
+  s_polls = 0;
   s_ota_tick(NULL);
+  CHECK(s_polls == 1);   // each tick: a commit's reboot comes from nowhere else
 }
 
 // The next fetch the manager starts for the goal, past the wait between
@@ -411,6 +414,25 @@ int main(void)
   CHECK(s_have_trial && s_trial_rec.state == FW_TRIAL_REVERTING && s_trial_read_fails == 0);
   fw_trial_port_init();
   CHECK(fw_trial_port_owns_goal(NEW));
+
+  // A node that gave its revert up acts on a goal for a third core, and the
+  // trial's report leaves that goal's own state alone.
+  boot_trial(true);
+  s_trial_rec.from_boots = FW_TRIAL_MAX_INSTALLS;
+  fw_trial_port_init();
+  PeriodicEventHandler_t trial_tick = s_tick;
+  node_properties_t *w = features_get_node();
+  tick_with(NEW, NEW, OLD);
+  CHECK(s_armed == 0.0f && fw_trial_port_owns_goal(NEW) && !fw_trial_port_owns_goal(THIRD));
+  w->fwMainSta = FW_OTA_IDLE;
+  trial_tick(NULL);
+  CHECK(w->fwMainSta == FW_OTA_ERROR && w->fwMainErr == FW_OTA_ERR_REVERT_PENDING);
+  w->fwMainSet = THIRD;   /* NV-WRITE-OK: the test is the gateway setting the goal */
+  w->fwMainSta = FW_OTA_DOWNLOADING;
+  w->fwMainErr = FW_OTA_ERR_NONE;
+  trial_tick(NULL);
+  CHECK(w->fwMainSta == FW_OTA_DOWNLOADING && w->fwMainErr == FW_OTA_ERR_NONE);
+  w->fwMainSta = FW_OTA_IDLE;
 
   boot_trial(false);
   s_gateway = true;

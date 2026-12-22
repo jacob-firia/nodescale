@@ -1948,6 +1948,7 @@ static void commit_reboot(void)
   s_reboot_ms = 0;
 #if !defined(FW_SLOT_RAW_BASE)
   reset_prepare("OTA commit");   // the bootloader's install resets without reset_reboot()
+  fw_trial_port_rebooting();     // last, so that only a reboot that is made counts
   bootloader_rebootAndInstall();
 #endif
 }

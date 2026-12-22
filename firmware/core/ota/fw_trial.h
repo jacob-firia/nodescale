@@ -71,7 +71,7 @@ typedef struct {
   uint8_t from_boots;   /* ON_TRIAL, committed by a core itself on trial: that core's boots (all of
                            them for one that was reverting or awaiting), until the new core first
                            runs. REVERTING and AWAITING: installs of the previous core, counted
-                           before each reboot, one more than FW_TRIAL_MAX_INSTALLS once the node
+                           as the node reboots into each, one more than FW_TRIAL_MAX_INSTALLS once the node
                            has given up. 0 otherwise, and in records that predate either use */
   float new_version;    /* the core on trial (or reverted) */
   float prev_version;   /* the core it replaced, the one reinstalled */
@@ -95,6 +95,7 @@ typedef struct {
   uint32_t next_fetch_ms;  /* uptime before which no fetch starts */
   uint32_t fetches;      /* fetches started this boot */
   bool committed;        /* this boot has committed a core: the trial waits for the reboot */
+  bool installing;       /* ... and it is the revert's own install (fw_trial_rebooting()) */
   bool drop_staged;      /* this boot took its own trial back, or gave its revert up, and the image of
                             the commit that never installed is still staged: the port drops it before
                             the boot saves or arms it, or, while that fails, when the tick asks again */
@@ -137,13 +138,21 @@ void fw_trial_boot_steps(fw_trial_t *t, const fw_trial_steps_t *steps, void *ctx
  * The node is about to reboot into @p version, replacing @p running. Puts the
  * new core on trial; the port saves the record before the reboot. A core on
  * trial, reverting or awaiting keeps the last good core as the previous; the
- * revert's own install, counted, or a core on trial, reverting or awaiting
+ * revert's own install, or a core on trial, reverting or awaiting
  * that commits itself, keeps the record. A drop still owed is given up: what
  * the slot holds now is the image being committed. Until the reboot, the trial does
  * nothing but finish writing its record: the core still running is the one being replaced, so neither its
  * registration nor its uptime says anything about the core the record names.
  */
 void fw_trial_commit(fw_trial_t *t, float version, float running);
+
+/**
+ * The next thing the node does is reboot into the bootloader's install of the
+ * committed core. Counts the revert's own; the port saves the record if it
+ * changed, and reboots whether or not that writes. Counted here and not at the
+ * commit, so a reset in the wait between the two uses up no install.
+ */
+void fw_trial_rebooting(fw_trial_t *t);
 
 /** The coprocessor link answered and the gateway acknowledged registration: the core is good.
  *  A take-back's drop still owed is given up, so the cleared record is saved next. */
@@ -165,7 +174,9 @@ void fw_trial_fetched(fw_trial_t *t, bool ok, uint32_t now_ms);
 /**
  * A goal the node holds: true when the trial owns the core's own update
  * state for it (reverting, awaiting, or the goal still names the reverted version), so
- * no goal is acted on. A REVERTED record whose goal names another version is
+ * no goal is acted on. A node that gave its revert up (fw_trial_gave_up()) acts
+ * on a goal for a third version: neither the core that failed nor the one its
+ * bootloader refuses. A REVERTED record whose goal names another version is
  * dropped (FW_TRIAL_DO_SAVE follows).
  */
 bool fw_trial_owns_goal(fw_trial_t *t, float goal);
@@ -173,7 +184,7 @@ bool fw_trial_owns_goal(fw_trial_t *t, float goal);
 /**
  * True when @p armed, the image the slot holds armed, is the trial's own: the
  * previous core a revert fetched, held for its install while reverting or
- * awaiting. The OTA manager's goal does not disarm it, whatever version the
+ * awaiting, until it gives up. The OTA manager's goal does not disarm it, whatever version the
  * goal names (often still the core that failed). It matches by version only:
  * an image of the previous core's version armed by other means is kept too.
  */
