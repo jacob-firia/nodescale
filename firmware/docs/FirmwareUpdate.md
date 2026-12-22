@@ -243,12 +243,10 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   as the node reboots into it, so a reset before that uses up no try. When 5 have booted the new core again, the bootloader does not take that image:
   the boot deletes its staged record, so that nothing arms and installs it again, and the node stays
   on the new core, reporting `ERROR`/`REVERT_PENDING`, with no more fetches or installs of its own
-  (`trial: awaiting-previous ... given up` in the console). It then acts on a goal for a third
-  version, whose own progress it reports, and that core goes on trial against the last good one; a goal
-  for the core that failed or the one refused stays refused. The gateway cannot tell this node from one
-  still fetching, so it holds the target of the rollout that failed until that rollout ends or the
-  node reports something else. A confirm still clears the record, and a core written over USB (§7) or a
-  cable still replaces it. If a third core's own commit is cut short, the take-back (above) starts the
+  (`trial: awaiting-previous ... given up` in the console). As with any node awaiting, no core goal is
+  acted on and the gateway holds its target, which it cannot tell from one still fetching: a known
+  limit. A confirm still clears the record, and a core written over USB (§7) or a cable still replaces
+  it. If that core's own commit is cut short, or its install refused, the take-back (above) starts the
   revert again, with 5 more installs.
 - **Reinstalled.** With the previous core running again, the node reports `ERROR`/`REVERTED`, and
   the goal is dropped (§1: the running version changed to one the goal does not name). While the

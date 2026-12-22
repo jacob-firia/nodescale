@@ -131,6 +131,7 @@ sl_status_t commit_nv(void) { return SL_STATUS_OK; }
 static float s_last_main = NEW;
 static fw_trial_record_t s_trial_rec;
 static bool s_have_trial;
+static bool s_trial_writes_fail;
 static int s_trial_read_fails;   // reads of the trial's record that fail before one lands
 nvm3_Handle_t *nvm3_defaultHandle;
 
@@ -169,6 +170,9 @@ Ecode_t nvm3_readData(nvm3_Handle_t *h, nvm3_ObjectKey_t key, void *value, size_
 Ecode_t nvm3_writeData(nvm3_Handle_t *h, nvm3_ObjectKey_t key, const void *value, size_t len)
 {
   (void)h;
+  if (key == NV_KEY_FW_TRIAL && s_trial_writes_fail) {
+    return 0xF0FFu;
+  }
   if (key == NV_KEY_FW_TRIAL && len == sizeof s_trial_rec) {
     s_have_trial = true;
   }
@@ -415,24 +419,25 @@ int main(void)
   fw_trial_port_init();
   CHECK(fw_trial_port_owns_goal(NEW));
 
-  // A node that gave its revert up acts on a goal for a third core, and the
-  // trial's report leaves that goal's own state alone.
+  // The port keeps the revert's installs in NV: written as each is committed,
+  // counted as the node reboots into it. A commit whose record does not write
+  // is refused, so no install goes uncounted.
   boot_trial(true);
+  s_trial_writes_fail = true;
+  CHECK(!fw_trial_port_committing(OLD));
+  s_trial_writes_fail = false;
+  CHECK(fw_trial_port_committing(OLD) && s_trial_rec.from_boots == 0);
+  fw_trial_port_rebooting();
+  CHECK(s_trial_rec.from_boots == 1);
+  // Given up, the node reports the revert pending, and the previous core armed
+  // again by other means follows the goal.
   s_trial_rec.from_boots = FW_TRIAL_MAX_INSTALLS;
   fw_trial_port_init();
-  PeriodicEventHandler_t trial_tick = s_tick;
-  node_properties_t *w = features_get_node();
+  CHECK(s_trial_rec.from_boots == FW_TRIAL_MAX_INSTALLS + 1u && s_trial_rec.state == FW_TRIAL_AWAITING);
+  s_tick(NULL);
+  CHECK(features_get_node()->fwMainErr == FW_OTA_ERR_REVERT_PENDING);
   tick_with(NEW, NEW, OLD);
-  CHECK(s_armed == 0.0f && fw_trial_port_owns_goal(NEW) && !fw_trial_port_owns_goal(THIRD));
-  w->fwMainSta = FW_OTA_IDLE;
-  trial_tick(NULL);
-  CHECK(w->fwMainSta == FW_OTA_ERROR && w->fwMainErr == FW_OTA_ERR_REVERT_PENDING);
-  w->fwMainSet = THIRD;   /* NV-WRITE-OK: the test is the gateway setting the goal */
-  w->fwMainSta = FW_OTA_DOWNLOADING;
-  w->fwMainErr = FW_OTA_ERR_NONE;
-  trial_tick(NULL);
-  CHECK(w->fwMainSta == FW_OTA_DOWNLOADING && w->fwMainErr == FW_OTA_ERR_NONE);
-  w->fwMainSta = FW_OTA_IDLE;
+  CHECK(s_armed == 0.0f);
 
   boot_trial(false);
   s_gateway = true;

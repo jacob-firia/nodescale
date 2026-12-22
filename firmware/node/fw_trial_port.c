@@ -60,9 +60,6 @@ static void fetched(fw_fetch_result_t result)
 static void report(node_properties_t *w)
 {
   fw_target_props_t self = fw_target_props(fw_target_applied(FW_APPLY_SELF), w);
-  if (fw_trial_gave_up(&s_trial) && !fw_trial_owns_goal(&s_trial, *self.goal)) {
-    return;  // a goal for another core is acted on: its own progress and errors show
-  }
   switch (fw_trial_report(&s_trial)) {
     case FW_TRIAL_REPORT_REVERTED:
       *self.sta = FW_OTA_ERROR;

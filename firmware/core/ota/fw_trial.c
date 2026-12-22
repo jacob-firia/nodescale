@@ -157,8 +157,12 @@ void fw_trial_commit(fw_trial_t *t, float version, float running)
   t->committed = true;
   t->drop_staged = false;  // the slot's image now is the one committed: nothing of the take-back's to drop
   if (reverting(t) && fw_version_eq(version, t->rec.prev_version)) {
+    // The revert's own install: its record stands until the previous core
+    // runs. It is written again all the same, so that an NVM that takes no
+    // write refuses the commit: the install could not be counted either.
     t->installing = true;
-    return;  // the revert's own install: its record stands until the previous core runs
+    t->dirty = true;
+    return;
   }
   if ((t->rec.state == FW_TRIAL_ON_TRIAL || reverting(t)) && fw_version_eq(version, running)) {
     return;  // the same core again: its trial, with the boots it has had, or its revert goes on when it boots
@@ -282,26 +286,15 @@ void fw_trial_fetched(fw_trial_t *t, bool ok, uint32_t now_ms)
   }
 }
 
-// Whether @p goal names @p version, to download or (negative) to take by multicast.
-static bool names(float goal, float version)
-{
-  return fw_version_eq(goal, version) || fw_version_eq(-goal, version);
-}
-
 bool fw_trial_owns_goal(fw_trial_t *t, float goal)
 {
-  if (fw_trial_gave_up(t)) {
-    // Neither the core that failed nor the one the bootloader refuses; any
-    // other may take the failed one's place, on trial.
-    return goal == 0.0f || names(goal, t->rec.new_version) || names(goal, t->rec.prev_version);
-  }
   if (reverting(t)) {
     return true;
   }
   if (t->rec.state != FW_TRIAL_REVERTED) {
     return false;
   }
-  if (goal == 0.0f || names(goal, t->rec.new_version)) {
+  if (goal == 0.0f || fw_version_eq(goal, t->rec.new_version) || fw_version_eq(-goal, t->rec.new_version)) {
     return true;  // refused while the goal names the version that was reverted
   }
   clear(t);  // a goal for another version: the operator has moved on

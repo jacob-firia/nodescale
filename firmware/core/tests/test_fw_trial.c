@@ -1067,6 +1067,7 @@ static void test_outgoing_core(void)
   fw_trial_boot(&t, &rev, NEW);
   fw_trial_saved(&t);
   fw_trial_commit(&t, OLD, NEW);
+  fw_trial_saved(&t);
   fw_trial_confirm(&t);
   if (t.rec.state != FW_TRIAL_REVERTING || fw_trial_next(&t, long_up, true, false) != FW_TRIAL_DO_NOTHING) {
     FAIL("the reverting core's tick in the revert's reboot delay changed its record");
@@ -1138,15 +1139,17 @@ static void test_install_count(void)
         FAIL("install %u of %u was not asked for", k, FW_TRIAL_MAX_INSTALLS);
       }
       fw_trial_commit(&t, OLD, NEW);
-      if (t.dirty) {
-        FAIL("install %u was counted before the reboot it waits for", k);
+      if (!t.dirty || t.rec.from_boots != k - 1u) {
+        FAIL("install %u was not written before its reboot, or counted before it", k);
       }
+      fw_trial_saved(&t);
       // Resets in that wait, however many, use up no install.
       for (int cut = 0; cut < 10; cut++) {
         rec = t.rec;
         fw_trial_boot(&t, &rec, NEW);
         fw_trial_saved(&t);
         fw_trial_commit(&t, OLD, NEW);
+        fw_trial_saved(&t);
       }
       fw_trial_rebooting(&t);
       if (!t.dirty || t.rec.from_boots != k) {
@@ -1175,14 +1178,12 @@ static void test_install_count(void)
         fw_trial_report(&t) != FW_TRIAL_REPORT_REVERT_PENDING) {
       FAIL("a node that gave up acts again at its next boot");
     }
-    // Goals: neither the core that failed nor the one refused, but any other; and the refused one,
-    // armed again by other means, follows the goal as any image does.
-    if (!fw_trial_owns_goal(&t, 0.0f) || !fw_trial_owns_goal(&t, NEW) || !fw_trial_owns_goal(&t, -NEW) ||
-        !fw_trial_owns_goal(&t, OLD) || fw_trial_owns_goal(&t, THIRD) || fw_trial_owns_goal(&t, -THIRD) ||
-        t.dirty || fw_trial_keeps_armed(&t, OLD)) {
-      FAIL("a node that gave up refuses a third core, takes a refused one, or holds its image armed");
+    // It acts on no goal, as any node awaiting; but the refused core, armed again by other means,
+    // follows the goal as any image does.
+    if (!fw_trial_owns_goal(&t, NEW) || !fw_trial_owns_goal(&t, THIRD) || fw_trial_keeps_armed(&t, OLD)) {
+      FAIL("a node that gave up acts on a goal, or holds the refused image armed");
     }
-    // That third core goes on trial against the last good one.
+    // A third core an operator commits goes on trial against the last good one.
     fw_trial_commit(&t, THIRD, NEW);
     fw_trial_rebooting(&t);
     if (t.rec.state != FW_TRIAL_ON_TRIAL || t.rec.new_version != THIRD || t.rec.prev_version != OLD) {

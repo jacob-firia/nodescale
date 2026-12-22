@@ -174,9 +174,7 @@ void fw_trial_fetched(fw_trial_t *t, bool ok, uint32_t now_ms);
 /**
  * A goal the node holds: true when the trial owns the core's own update
  * state for it (reverting, awaiting, or the goal still names the reverted version), so
- * no goal is acted on. A node that gave its revert up (fw_trial_gave_up()) acts
- * on a goal for a third version: neither the core that failed nor the one its
- * bootloader refuses. A REVERTED record whose goal names another version is
+ * no goal is acted on. A REVERTED record whose goal names another version is
  * dropped (FW_TRIAL_DO_SAVE follows).
  */
 bool fw_trial_owns_goal(fw_trial_t *t, float goal);
