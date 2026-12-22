@@ -25,6 +25,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <sanitizer/common_interface_defs.h>
 #include <sys/mman.h>
 
 // The running core a core delta is rebuilt from: the case's own base.
@@ -50,6 +52,7 @@ static int s_info_lines;
 #include "../../node/fw_slot.c"
 #include "../../node/data_fetch.c"
 #include "../../node/bundle_z.c"
+#include "ota/lzma_enc.h"
 
 static int s_failures;
 static int s_checks;
@@ -2459,13 +2462,41 @@ static void no_corrupt_delta_reads_past_its_base(void)
   }
 }
 
-// A seeded pass of random changes to the transit file and the delta, one to
-// four bytes anywhere past the magic (the header's fields included), each
-// under a CRC-32 of the file that holds: the bytes a secure node expands and
-// patches before it checks a signature. Each is refused by the slot, or fails
-// its check, or stages exactly the bundle; none reads or writes outside its
-// bounds (the sanitizers watch), leaves the expander holding memory, or
+// A seeded pass of random changes to the transit file and the delta, anywhere
+// past the magic (the header's fields included): bytes changed, the end cut or
+// more bytes after it, a run copied over another or blanked; or the delta's
+// patch changed and compressed again (change_patch()). Each goes in under
+// a CRC-32 of the file that holds: the bytes a secure node expands and patches
+// before it checks a signature. Each is refused by the slot, or fails its
+// check, or stages exactly the bundle; none reads outside its bounds (the
+// sanitizers watch), writes a page of the slot but the file's own and those of
+// the bundle its header declares, leaves the expander holding memory, or
 // changes the application's image.
+//
+// FUZZ_ROUNDS and FUZZ_SEED in the environment (`make fuzz-transit`) set the
+// seed and how many files there are in all, half made from the unsigned bundle
+// and half from the signed one: a pass then says where it is, and the first
+// failure ends the run. A failure, a sanitizer's report included, names its
+// bundle, round and seed; the same rounds and seed repeat it.
+static const char *s_change_of;   // the bundle whose files are changed, or NULL outside a pass
+static uint32_t s_change_round, s_change_seed;
+static void say_change(void)
+{
+  if (s_change_of != NULL) {
+    printf("  random change %u of the %s bundle (seed 0x%08x)\n", (unsigned)s_change_round, s_change_of,
+           (unsigned)s_change_seed);
+    fflush(stdout);
+  }
+}
+
+// UBSan's runtime calls this at each report; ASan's has say_change() as its
+// death callback, which UBSan's own does not share.
+void __ubsan_on_report(void);
+void __ubsan_on_report(void)
+{
+  say_change();
+}
+
 static uint32_t s_change_rand;
 static uint32_t change_rnd(void)
 {
@@ -2475,35 +2506,224 @@ static uint32_t change_rnd(void)
   return s_change_rand;
 }
 
-static void random_changes_stay_in_bounds(uint32_t seed, int rounds)
+typedef enum { CHANGE_BYTES, CHANGE_CUT, CHANGE_EXTEND, CHANGE_COPY, CHANGE_BLANK, CHANGE_COUNT } change_t;
+
+// One change to @p file of @p len bytes, in a buffer of @p cap: its new length.
+static uint32_t change_file(uint8_t *file, uint32_t len, uint32_t cap, change_t change)
+{
+  if (len <= 4) {
+    return len;   // only the magic is left
+  }
+  uint32_t room = len - 4;
+  uint32_t run = 1 + change_rnd() % (room < 256 ? room : 256);
+  uint32_t to = 4 + change_rnd() % (len - run - 4 + 1);
+  switch (change) {
+    case CHANGE_CUT:   // near the end, or anywhere
+      return change_rnd() % 2 != 0 ? len - run : 4 + change_rnd() % room;
+    case CHANGE_EXTEND:
+      for (uint32_t k = change_rnd() % 4 != 0 ? run : 16u * run; k > 0 && len < cap; k--) {
+        file[len++] = (uint8_t)change_rnd();
+      }
+      return len;
+    case CHANGE_COPY:
+      memmove(file + to, file + 4 + change_rnd() % (len - run - 4 + 1), run);
+      return len;
+    case CHANGE_BLANK:
+      memset(file + to, change_rnd() % 2 != 0 ? 0xFF : 0, run);
+      return len;
+    default:
+      for (uint32_t k = 1 + change_rnd() % 4; k > 0; k--) {
+        file[4 + change_rnd() % room] ^= (uint8_t)(1 + change_rnd() % 255);
+      }
+      return len;
+  }
+}
+
+// The delta's patch as it is before it is compressed, and where its numbers
+// are: bytes changed in the compressed file seldom reach the patcher as
+// anything but noise, so some rounds change the patch and compress it again.
+static uint8_t s_patch[256 * 1024];
+static uint32_t s_patch_len;
+static uint32_t s_patch_nums[4096];   // the offset of each varint
+static uint32_t s_patch_n;
+
+static void *fuzz_alloc(ISzAllocPtr p, size_t n) { (void)p; return malloc(n); }
+static void fuzz_free(ISzAllocPtr p, void *a) { (void)p; free(a); }
+
+static uint32_t patch_num(uint32_t *at)
+{
+  uint32_t v = 0;
+  for (int shift = 0; *at < s_patch_len && shift < 35; shift += 7) {
+    uint8_t b = s_patch[(*at)++];
+    v |= (uint32_t)(b & 0x7Fu) << shift;
+    if ((b & 0x80u) == 0) {
+      break;
+    }
+  }
+  return v;
+}
+
+static void read_patch(void)
+{
+  static const ISzAlloc alloc = { fuzz_alloc, fuzz_free };
+  uint8_t props[LZMA_PROPS_SIZE] = { s_fpd[5], s_fpd[8], s_fpd[9], s_fpd[10], s_fpd[11] };
+  SizeT made = sizeof s_patch, in = s_fpd_len - BUNDLE_Z_DELTA_HEADER_LEN;
+  ELzmaStatus status;
+  // A stream with no end mark ends in "more input": what it made is the patch.
+  (void)LzmaDecode(s_patch, &made, s_fpd + BUNDLE_Z_DELTA_HEADER_LEN, &in, props, LZMA_PROPS_SIZE, LZMA_FINISH_ANY,
+                   &status, &alloc);
+  s_patch_len = (uint32_t)made;
+  s_patch_n = 0;
+  uint32_t size = le32(s_fpd + 12), out = 0;
+  for (uint32_t at = 0, part = 0; at < s_patch_len && out < size && s_patch_n < sizeof s_patch_nums / 4u; part++) {
+    s_patch_nums[s_patch_n++] = at;
+    uint32_t v = patch_num(&at);
+    if (part % 3u != 2u) {   // a difference's or an extra's length, not a move
+      at += v;
+      out += v;
+    }
+  }
+  CHECK(out == size && s_patch_n >= 3);
+}
+
+typedef struct {
+  uint8_t *to;
+  uint32_t len, cap;
+} fuzz_out_t;
+
+static bool fuzz_put(void *ctx, const uint8_t *buf, size_t n)
+{
+  fuzz_out_t *o = ctx;
+  if (n > o->cap - o->len) {
+    return false;
+  }
+  memcpy(o->to + o->len, buf, n);
+  o->len += (uint32_t)n;
+  return true;
+}
+
+// The delta with one of its patch's numbers another, at times other bytes of it
+// changed too, in @p file: its length, or 0 when it does not fit.
+static uint32_t change_patch(uint8_t *file, uint32_t cap)
+{
+  static uint8_t patch[sizeof s_patch + 8192];
+  uint32_t at = s_patch_nums[change_rnd() % s_patch_n], end = at;
+  uint32_t v = patch_num(&end);
+  const uint32_t others[] = { 0, 1, v + 1u, v - 1u, v ^ 1u, 2u * v, UINT32_MAX, le32(s_fpd + 12), le32(s_fpd + 28),
+                              change_rnd(), change_rnd() % 65536u };
+  uint32_t to = others[change_rnd() % (sizeof others / sizeof others[0])];
+  memcpy(patch, s_patch, at);
+  uint32_t len = at;
+  uint32_t pad = change_rnd() % 8 == 0 ? 5 + change_rnd() % 2 : 0;   // at times longer than it need be, or than a number may be
+  do {
+    patch[len++] = (uint8_t)((to & 0x7Fu) | (to > 0x7Fu || pad > 1 ? 0x80u : 0));
+    to >>= 7;
+    pad -= pad != 0;
+  } while (to != 0 || pad != 0);
+  memcpy(patch + len, s_patch + end, s_patch_len - end);
+  len += s_patch_len - end;
+  if (change_rnd() % 4 == 0) {
+    len = change_file(patch, len, sizeof patch, (change_t)(change_rnd() % CHANGE_COUNT));
+  }
+  memcpy(file, s_fpd, BUNDLE_Z_DELTA_HEADER_LEN);
+  file[5] = LZMA_ENC_PROPS;
+  for (int i = 0; i < 4; i++) {
+    file[8 + i] = (uint8_t)(LZMA_ENC_DICT >> (8 * i));
+  }
+  fuzz_out_t o = { file, BUNDLE_Z_DELTA_HEADER_LEN, cap };
+  void *mem = malloc(lzma_enc_mem());
+  lzma_enc_t *e = lzma_enc_init(mem, fuzz_put, &o);
+  bool ok = true;
+  for (uint32_t done = 0; ok && done < len;) {
+    size_t n = lzma_enc_room(e) < len - done ? lzma_enc_room(e) : len - done;
+    ok = lzma_enc_write(e, patch + done, n);
+    done += (uint32_t)n;
+  }
+  ok = ok && lzma_enc_finish(e);
+  free(mem);
+  return ok ? o.len : 0;
+}
+
+static uint32_t env_u32(const char *name, uint32_t otherwise)
+{
+  const char *v = getenv(name);
+  return v != NULL && *v != '\0' ? (uint32_t)strtoul(v, NULL, 0) : otherwise;
+}
+
+static void random_changes_stay_in_bounds(const char *of, uint32_t seed, uint32_t rounds)
 {
   static uint8_t bad[sizeof s_fpz];
-  s_change_rand = seed;
-  int armed = 0, failed = 0, refused = 0;
-  for (int i = 0; i < rounds; i++) {
+  uint32_t asked = env_u32("FUZZ_ROUNDS", 0);
+  bool fuzzing = asked != 0;
+  if (fuzzing) {
+    if (s_failures != 0) {
+      return;
+    }
+    rounds = strcmp(of, "signed") == 0 ? asked / 2 : asked - asked / 2;
+  }
+  seed = env_u32("FUZZ_SEED", seed);
+  s_change_rand = seed != 0 ? seed : 1;   // the generator never leaves 0
+  uint32_t armed = 0, failed = 0, refused = 0, patches = 0, made[CHANGE_COUNT] = { 0 };
+  read_patch();
+  s_change_seed = seed;
+  s_change_of = of;
+  __sanitizer_set_death_callback(say_change);
+  for (uint32_t i = 0; i < rounds; i++) {
+    s_change_round = i;
     bool delta = (i & 1) != 0;
-    const uint8_t *file = delta ? s_fpd : s_fpz;
     uint32_t len = delta ? s_fpd_len : s_fpz_len;
     boot(false);
     install_image(s_romfs, s_romfs_len);
-    memcpy(bad, file, len);
-    for (uint32_t k = 1 + change_rnd() % 4; k > 0; k--) {
-      bad[4 + change_rnd() % (len - 4)] ^= (uint8_t)(1 + change_rnd() % 255);
+    memcpy(bad, delta ? s_fpd : s_fpz, len);
+    uint32_t patched = delta && change_rnd() % 2 != 0 ? change_patch(bad, sizeof bad) : 0;
+    if (patched != 0) {
+      len = patched;
+      patches++;
     }
+    for (uint32_t k = patched != 0 ? 0 : 1 + change_rnd() % 2; k > 0; k--) {
+      // Half are bytes changed: they reach furthest into the decoders.
+      change_t change = change_rnd() % 2 != 0 ? CHANGE_BYTES : (change_t)(change_rnd() % CHANGE_COUNT);
+      len = change_file(bad, len, sizeof bad, change);
+      made[change]++;
+    }
+    int before = s_failures;
+    slot_area_t a = area();
+    uint32_t below = P - slot_area_pages(&a), file_at = below - pages_of(len);
     fw_slot_check_result_t r = transit_in(bad, len);
-    bool ok = r == REFUSED || r == FW_SLOT_CHECK_VERIFY_FAILED ||
-              (r == FW_SLOT_CHECK_ARMED && memcmp(SLOT, s_fpk, s_fpk_len) == 0);
-    if (!ok) {
-      printf("  random change %d (seed 0x%08x): result %d\n", i, (unsigned)seed, (int)r);
+    if (r != REFUSED) {
+      uint32_t size = le32(bad + 12);   // the bundle's, by the header
+      for (uint32_t pg = 0; pg < P; pg++) {
+        CHECK(!s_dl_touched[pg] || (pg >= file_at && pg < below) || (pg < file_at && (uint64_t)pg * PAGE < size));
+      }
     }
-    CHECK(ok);
+    CHECK(r == REFUSED || r == FW_SLOT_CHECK_VERIFY_FAILED ||
+          (r == FW_SLOT_CHECK_ARMED && memcmp(SLOT, s_fpk, s_fpk_len) == 0));
     CHECK(!s_z.active && s_z.segs == NULL && image_holds(s_romfs, s_romfs_len));
     CHECK(r == FW_SLOT_CHECK_ARMED || fw_slot_app_staged_size() == 0);
+    if (s_failures != before) {
+      say_change();
+      printf("  its result: %d\n", (int)r);
+      if (fuzzing) {
+        break;
+      }
+    }
     armed += r == FW_SLOT_CHECK_ARMED;
     failed += r == FW_SLOT_CHECK_VERIFY_FAILED;
     refused += r == REFUSED;
+    if (fuzzing && (i + 1) % 10000 == 0) {
+      printf("  %u of %u changed files of the %s bundle (seed 0x%08x): %u refused, %u failed their check, %u whole\n",
+             (unsigned)(i + 1), (unsigned)rounds, of, (unsigned)seed, (unsigned)refused, (unsigned)failed,
+             (unsigned)armed);
+      fflush(stdout);
+    }
   }
-  CHECK(failed > 0 && armed + failed + refused == rounds);
+  s_change_of = NULL;
+  if (!fuzzing) {
+    CHECK(failed > 0 && refused > 0 && patches > 0 && armed + failed + refused == rounds);
+    for (int c = 0; c < CHANGE_COUNT; c++) {
+      CHECK(made[c] > 0);
+    }
+  }
 }
 
 // Hand-made patches that run past what they may touch, each under a header and
@@ -3703,7 +3923,7 @@ int main(int argc, char *argv[])
     s_bad_len = read_file(argv[5], s_bad, sizeof s_bad);
     CHECK(s_bad_len > 0 && s_bad_len < sizeof s_bad);
     a_patch_past_its_bounds_is_refused();
-    random_changes_stay_in_bounds(0x6e533071u, 400);
+    random_changes_stay_in_bounds("unsigned", 0x6e533071u, 600);
   } else {
     printf("test_app_area: no delta and base image given; their cases skipped\n");
   }
@@ -3774,7 +3994,7 @@ int main(int argc, char *argv[])
     runs_base_of(s_fpd, s_fpd_len);
     a_bundle_in_transit_expands_beneath_the_application();
     a_delta_rebuilds_the_bundle_from_the_image();
-    random_changes_stay_in_bounds(0x5f9c0071u, 400);
+    random_changes_stay_in_bounds("signed", 0x5f9c0071u, 400);
   } else {
     printf("test_app_area: no signed bundle given; its cases skipped\n");
   }
