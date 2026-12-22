@@ -775,13 +775,13 @@ target again. A set is reported only when it is both enabled and present.
   sends. Raw mode survives a soft restart, and then `main.py` does not run: `mpremote`
   soft-resets to get a clean VM, not to start the application.
 
-**Python extends the CLI:** `nodescale.cli.register("env", handler, "help")`, up to eight commands
-(`CLI_PY_MAX`). The command appears in `help`, runs from USB and, except on a secure build, from
-`cmd` over the mesh, and its handler runs in the VM task with the line as argument and its return value as the reply; an
-exception in it is the reply, and the application keeps running. Registrations are released
-when the VM restarts. A reply that has not come in 10 s is reported and dropped (the supervisor,
-not the CLI, deals with a stuck VM); each request carries a sequence number, so a late answer is
-not taken for the next.
+**Python extends the CLI:** `nodescale.cli.register("env", handler, "help")`, up to eight
+commands (`CLI_PY_MAX`). The command appears in `help`, runs from USB and, except on a secure
+build, from `cmd` over the mesh, and its handler runs in the VM task with the line as argument
+and its return value as the reply; an exception in it is the reply, and the application keeps
+running. Registrations are released when the VM restarts. A reply that has not come in 10 s is
+reported and dropped (the supervisor, not the CLI, deals with a stuck VM); each request carries
+a sequence number, so a late answer is not taken for the next.
 
 **Python runs the CLI:** `nodescale.cli.run(line)` runs one of the core's C commands as `cmd` does,
 captured, and returns what it printed, a later answer (`ot`) on its own line. The VM posts the

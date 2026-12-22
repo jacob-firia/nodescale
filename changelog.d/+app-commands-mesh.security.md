@@ -1,0 +1,1 @@
+A secure build now refuses every application command over the mesh. Before, one named like a core command that its board lacks could run there. The WP2 has every such core command, so only dev kit builds were affected.
