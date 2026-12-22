@@ -22,6 +22,7 @@
 #include "tftp_get.h"
 
 #define TICK_MS 1000
+#define READ_TRIES 3   /* reads of the record at boot before it is left for the next one */
 
 static fw_trial_t s_trial;
 
@@ -164,16 +165,39 @@ static void tick(void *arg)
   report(w);
 }
 
+// Reads the record NV holds: true with it in @p rec, one of another length
+// with no magic, for the policy to drop. False with none, or with one that
+// does not read: that says nothing of the trial, so the record stays for the
+// next boot to act on, and this one runs with no trial.
+static bool load(fw_trial_record_t *rec)
+{
+  uint32_t type;
+  size_t len;
+  Ecode_t err = ECODE_NVM3_OK;
+  for (int i = 0; i < READ_TRIES; i++) {
+    err = nvm3_getObjectInfo(nvm3_defaultHandle, NV_KEY_FW_TRIAL, &type, &len);
+    if (err == ECODE_NVM3_ERR_KEY_NOT_FOUND) {
+      return false;
+    }
+    if (err == ECODE_NVM3_OK && len != sizeof *rec) {
+      rec->magic = 0;
+      return true;
+    }
+    if (err == ECODE_NVM3_OK) {
+      err = nvm3_readData(nvm3_defaultHandle, NV_KEY_FW_TRIAL, rec, sizeof *rec);
+    }
+    if (err == ECODE_NVM3_OK) {
+      return true;
+    }
+  }
+  core_log(APP_LOG_LEVEL_ERROR, "ERROR: trial record not read (0x%lx)\n", (unsigned long)err);
+  return false;
+}
+
 void fw_trial_port_init(void)
 {
   fw_trial_record_t rec;
-  uint32_t type;
-  size_t len;
-  bool present = nvm3_getObjectInfo(nvm3_defaultHandle, NV_KEY_FW_TRIAL, &type, &len) == ECODE_NVM3_OK;
-  if (present && (len != sizeof rec ||
-                  nvm3_readData(nvm3_defaultHandle, NV_KEY_FW_TRIAL, &rec, sizeof rec) != ECODE_NVM3_OK)) {
-    rec.magic = 0;  // there, but not a record: dropped
-  }
+  bool present = load(&rec);
   fw_trial_boot(&s_trial, present ? &rec : NULL, FW_MAIN_VERSION);
   fw_trial_boot_steps(&s_trial, &s_steps, NULL);  // the policy's order, host-tested
   switch ((fw_trial_state_t)s_trial.rec.state) {

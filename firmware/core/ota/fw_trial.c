@@ -166,8 +166,8 @@ void fw_trial_commit(fw_trial_t *t, float version, float running)
     }
     return;
   }
-  if (reverting(t) && fw_version_eq(version, running)) {
-    return;  // the same core again: the revert goes on when it boots
+  if ((t->rec.state == FW_TRIAL_ON_TRIAL || reverting(t)) && fw_version_eq(version, running)) {
+    return;  // the same core again: its trial, with the boots it has had, or its revert goes on when it boots
   }
   if (t->rec.state == FW_TRIAL_ON_TRIAL || reverting(t)) {
     // A core on trial, or one putting the previous core back, that commits

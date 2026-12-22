@@ -137,8 +137,8 @@ void fw_trial_boot_steps(fw_trial_t *t, const fw_trial_steps_t *steps, void *ctx
  * The node is about to reboot into @p version, replacing @p running. Puts the
  * new core on trial; the port saves the record before the reboot. A core on
  * trial, reverting or awaiting keeps the last good core as the previous; the
- * revert's own install, counted, or a reverting or awaiting core committing
- * itself, keeps the revert's record. A drop still owed is given up: what
+ * revert's own install, counted, or a core on trial, reverting or awaiting
+ * that commits itself, keeps the record. A drop still owed is given up: what
  * the slot holds now is the image being committed. Until the reboot, the trial does
  * nothing but finish writing its record: the core still running is the one being replaced, so neither its
  * registration nor its uptime says anything about the core the record names.

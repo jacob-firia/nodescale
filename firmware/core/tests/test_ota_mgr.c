@@ -130,6 +130,7 @@ sl_status_t commit_nv(void) { return SL_STATUS_OK; }
 static float s_last_main = NEW;
 static fw_trial_record_t s_trial_rec;
 static bool s_have_trial;
+static int s_trial_read_fails;   // reads of the trial's record that fail before one lands
 nvm3_Handle_t *nvm3_defaultHandle;
 
 static void *nv_object(nvm3_ObjectKey_t key, size_t *len)
@@ -156,6 +157,10 @@ Ecode_t nvm3_readData(nvm3_Handle_t *h, nvm3_ObjectKey_t key, void *value, size_
   void *obj = nv_object(key, &have);
   if (obj == NULL || len != have) {
     return ECODE_NVM3_ERR_KEY_NOT_FOUND;
+  }
+  if (key == NV_KEY_FW_TRIAL && s_trial_read_fails > 0) {
+    s_trial_read_fails--;
+    return 0xF0FFu;   // any error but "no such object"
   }
   memcpy(value, obj, len);
   return ECODE_NVM3_OK;
@@ -394,6 +399,18 @@ int main(void)
   // During a revert, an image other than the previous core still follows the goal.
   tick_with(NEW, NEW, THIRD);
   CHECK(s_armed == 0.0f && s_disarms == 1);
+
+  // A trial's record that does not read at once is read again; one that never
+  // reads is kept for the next boot, not taken for a torn one and deleted.
+  s_trial_read_fails = 2;
+  boot_trial(true);
+  CHECK(fw_trial_port_owns_goal(NEW));
+  s_trial_read_fails = 3;
+  boot_trial(true);
+  CHECK(!fw_trial_port_owns_goal(NEW));
+  CHECK(s_have_trial && s_trial_rec.state == FW_TRIAL_REVERTING && s_trial_read_fails == 0);
+  fw_trial_port_init();
+  CHECK(fw_trial_port_owns_goal(NEW));
 
   boot_trial(false);
   s_gateway = true;

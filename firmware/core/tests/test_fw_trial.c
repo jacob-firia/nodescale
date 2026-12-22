@@ -818,6 +818,15 @@ static void test_records(void)
   if (t.rec.prev_version != OLD || t.rec.new_version != 1.3f || t.rec.boots != 0) {
     FAIL("a second commit on trial lost the last good core");
   }
+  // One that commits itself again gets no new trial out of it: its boots count on.
+  fw_trial_record_t twice = {FW_TRIAL_MAGIC, FW_TRIAL_ON_TRIAL, 1, 0, 0, NEW, OLD};
+  fw_trial_boot(&t, &twice, NEW);
+  fw_trial_saved(&t);
+  fw_trial_commit(&t, NEW, NEW);
+  if (t.dirty || t.rec.state != FW_TRIAL_ON_TRIAL || t.rec.boots != 2 || t.rec.from_boots != 0 ||
+      t.rec.prev_version != OLD) {
+    FAIL("a core on trial that commits itself started its trial over (boot %u)", (unsigned)t.rec.boots);
+  }
   if (sizeof(fw_trial_record_t) != 16) {
     FAIL("the record is %zu bytes, not 16", sizeof(fw_trial_record_t));
   }

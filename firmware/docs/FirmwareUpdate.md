@@ -179,7 +179,8 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
 - **At commit** (`fw_slot.c`, after the image is set to bootload, before the reboot), the port
   writes a trial record to NV (`NV_KEY_FW_TRIAL`): the new version and the running one, the
   previous core. A core on trial that commits another keeps the last confirmed one as the
-  previous, and its own boot count until the new core first runs; so does a core putting the
+  previous, and its own boot count until the new core first runs; one that commits itself again keeps
+  its trial, its boots included; so does a core putting the
   previous one back (reverting or awaiting it), its boot count then the full one, so it reverts
   again at its next boot if the new core never runs. A reset before the commit's reboot, or an
   install the bootloader refuses, boots the running core again (§2.2). Its boot drops a record
@@ -212,7 +213,8 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   is asked for again by the trial, which fetches the image again on its own backoff rather than wait for it
   to be armed again.
 - **At boot**, before the coprocessor link and the network (`app_init.c`), the record counts the
-  boot of a core on trial. The fourth boot starts the revert.
+  boot of a core on trial. The fourth boot starts the revert. A record that does not read in 3 tries is
+  kept for the next boot, and this one runs with no trial.
 - **The confirm** clears the record. A confirm that comes late, while the revert is still
   fetching, also cancels it: a core that reaches the gateway is good. From a commit to its
   reboot (200 ms) the trial does nothing but finish writing its record: the tick that runs then is the outgoing core's, whose
