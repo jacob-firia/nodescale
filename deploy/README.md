@@ -427,7 +427,11 @@ three radio services see, and their entrypoints wait while their radio's file is
 start from the console ("Start mesh radio"), gateway-server, `zigbee-coordinator` or a reboot
 gives a container that waits, holding no serial port and pulsing no reset, and goes on once
 the restore has reset its radio and removed the file. A radio whose restore fails keeps its
-file, as do its services their wait, until `nodescale-gateway radio restore` succeeds.
+file, as do its services their wait, until `nodescale-gateway radio restore` succeeds, and a
+command killed just after it wrote the files leaves them too; `nodescale-gateway status`
+reports either. A radio service container created before `radio-busy/` was added to the
+compose files would not wait, so the command refuses to run until it is recreated (`docker
+compose up -d --force-recreate <service>` in the gateway's folder, or install.sh again).
 
 The restore puts back the lines and the services, not an image. A flash cut short leaves the
 radio in its bootloader with part of an image, and flashing it again recovers it. A `convert`

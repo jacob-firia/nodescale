@@ -26,10 +26,15 @@ mkdir -p "$G" "$TMP/bin"
 touch "$G/.env"
 cat > "$TMP/bin/docker" <<'STUB'
 #!/usr/bin/env bash
-# docker compose --ansi never --project-directory D <verb> ...
+# docker compose --ansi never --project-directory D <verb> ..., or docker inspect -f F <id>
+if [ "$1" = inspect ]; then
+    [ -e "$RADIO_TEST/nomount-$4" ] && echo /config || echo /run/nodescale-radio-busy
+    exit 0
+fi
 shift 5
 case "$1" in
-    ps) ls "$NODESCALE_DIR/radio-busy" 2> /dev/null | tr '\n' ' ' > "$RADIO_TEST/busy-at-ps"; cat "$RADIO_TEST/running" ;;
+    ps) if [ "$2" = -a ]; then echo "c-$4"; exit 0; fi
+        ls "$NODESCALE_DIR/radio-busy" 2> /dev/null | tr '\n' ' ' > "$RADIO_TEST/busy-at-ps"; cat "$RADIO_TEST/running" ;;
     *) echo "docker $*" >> "$RADIO_TEST/log"
        [ "$*" != "stop openthread" ] || [ ! -e "$RADIO_TEST/slow" ] || sleep 1 ;;
 esac
@@ -203,5 +208,13 @@ expect "and the next restore removes it" '[ ! -e "$G/radio-busy/subghz" ]'
 mkdir -p "$G/radio-busy"; touch "$G/radio-busy/2p4ghz"
 run '' 0 restore
 expect "a busy file with no radio-stopped is cleared under the lock" '[ ! -e "$G/radio-busy/2p4ghz" ]'
+
+touch "$TMP/nomount-c-zigbee2mqtt"
+run $'openthread\nzigbee2mqtt' 0 flash 2p4ghz /x.gbl
+expect "a radio service container without radio-busy/ is refused, saying how to recreate it" \
+    '[ $RC = 1 ] && [ -z "$LOG" ] && grep -q "zigbee2mqtt container predates" "$TMP/err" && grep -q "up -d --force-recreate zigbee2mqtt" "$TMP/err" && [ ! -e "$G/radio-stopped" ] && [ -z "$(ls "$G/radio-busy")" ]'
+run 'wisun-br' 0 probe subghz
+expect "and a radio whose services all have it is not" '[ $RC = 0 ]'
+rm -f "$TMP/nomount-c-zigbee2mqtt"
 
 if [ "$fails" = 0 ]; then echo "test_radio_command: all passed"; else echo "test_radio_command: $fails failed"; exit 1; fi

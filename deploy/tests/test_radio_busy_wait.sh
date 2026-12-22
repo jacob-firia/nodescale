@@ -53,6 +53,8 @@ check() {
 
 check wisun-br subghz yes bash "$DEPLOY/wsbrd/entrypoint.sh" -F "$TMP/config/wsbrd.conf"
 check wisun-br subghz no bash "$DEPLOY/wsbrd/entrypoint.sh" -F "$TMP/config/wsbrd.conf"
+# With a radio device there, so that without the wait it would reach its RCP reset.
+check openthread 2p4ghz yes env OT_RADIO_URL="spinel+hdlc+uart://$TMP/dev/tty?uart-flow-control" bash "$DEPLOY/openthread/entrypoint.sh"
 check openthread 2p4ghz no bash "$DEPLOY/openthread/entrypoint.sh"
 # shellcheck disable=SC2086
 check zigbee2mqtt 2p4ghz yes env RADIO_DIR="$TMP/radio" ZIGBEE2MQTT_DATA="$TMP/data" \

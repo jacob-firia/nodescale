@@ -1542,6 +1542,9 @@ cmd_gateway_status() {
     elif [ -f "$DIR/radio-stopped" ]; then
         echo "radio:    a radio command was cut short and left services stopped: run $PROG radio restore"
         bad=1
+    elif [ -n "$(ls -A "$DIR/radio-busy" 2> /dev/null)" ]; then
+        echo "radio:    a radio command was cut short; its radio's services wait to start: run $PROG radio restore"
+        bad=1
     fi
     echo "release keys: $(release_keys_line)"
     job=""
@@ -1699,6 +1702,22 @@ radio_services() {
 
 radio_tool() { echo "${NODESCALE_RADIO:-$(dirname "$0")/nodescale-radio}"; }
 
+# radio_mounts_ok <radio>: each of the radio's services that has a container sees radio-busy/.
+# One created before the mount was added would not wait, so the command refuses.
+radio_mounts_ok() {
+    local svc id rc=0
+    for svc in $(radio_services "$1"); do
+        for id in $(compose ps -a -q "$svc" 2> /dev/null); do
+            docker inspect -f '{{range .Mounts}}{{.Destination}}{{"\n"}}{{end}}' "$id" 2> /dev/null \
+                | grep -qx /run/nodescale-radio-busy && continue
+            say "the $svc container predates radio-busy/ and would not wait for this command:"
+            say "recreate it first (cd $DIR && docker compose up -d --force-recreate $svc, or install.sh again)"
+            rc=1
+        done
+    done
+    return $rc
+}
+
 # The one restore step, after every radio command however it ended, and before the next one
 # when a previous one ran none. Safe at any time and more than once. radio-stopped names the
 # radios the command drives and the services it stops, written (and synced) before any is
@@ -1788,6 +1807,7 @@ cmd_radio() {
         [ "$which" != none ] || say "nothing to restore: the last radio command restored when it ended"
     fi
     [ "$which" != none ] || return 0
+    radio_mounts_ok "$which" || exit 1
     # The busy files first: from here a radio service started by anyone (the console,
     # gateway-server, udev) waits in its entrypoint until the restore removes its radio's file.
     # Then the services running now are the ones to stop.
@@ -1804,7 +1824,7 @@ cmd_radio() {
         if [ "$which" = both ]; then printf 'radio both\n'; else printf 'radio %s\n' "$which"; fi
         [ ${#stop[@]} = 0 ] || printf 'service %s\n' "${stop[@]}"
     } > "$state" || { say "could not write $state"; rm -f "$state" "$DIR"/radio-busy/*; exit 1; }
-    sync "$state" "$DIR" || { say "could not sync $state"; rm -f "$state" "$DIR"/radio-busy/*; exit 1; }
+    sync "$state" "$DIR" "$DIR/radio-busy" || { say "could not sync $state"; rm -f "$state" "$DIR"/radio-busy/*; exit 1; }
     trap 'interrupted=1' INT HUP TERM
     for svc in "${stop[@]}"; do
         [ "$interrupted" = 0 ] || break
