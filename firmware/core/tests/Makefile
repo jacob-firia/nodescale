@@ -365,6 +365,7 @@ $(BUILD)/test_tx_power: test_tx_power.c $(NODE)/tx_power.h $(GEN)/features.h | $
 $(BUILD)/test_fw_trial: test_fw_trial.c ../ota/fw_trial.c ../ota/fw_trial.h ../ota/fw_slot.h ../../node/fw_trial_port.c \
                         host/trial_port_order.py | $(BUILD)
 	@python3 -I host/trial_port_order.py ../../node/fw_trial_port.c
+	@python3 -I host/trial_port_order.py --self-test ../../node/fw_trial_port.c
 	$(CC) $(CFLAGS) $(SAN) -iquote .. -iquote ../ota -o $@ test_fw_trial.c ../ota/fw_trial.c -lm
 
 $(BUILD)/test_ota_mgr: test_ota_mgr.c $(NODE)/ota_mgr.c $(NODE)/ota_mgr.h $(NODE)/fw_trial_port.c $(NODE)/fw_trial_port.h \

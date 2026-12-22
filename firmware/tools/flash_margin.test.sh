@@ -85,6 +85,20 @@ check "FLASH_MARGIN_MIN=0 measures and passes" \
 check "FLASH_MARGIN_MIN in hex fails, as every reader must read one number" \
   'FLASH_MARGIN_MIN=0x2001 fails "decimal digits, not .0x2001." - "measure wp2_fg25_app"'
 
+# A superscript two and Arabic-Indic digits, which the range [0-9] takes in some
+# locales. A host without such a locale cannot show it, so build.sh's own text
+# is held to naming each digit too.
+check "FLASH_MARGIN_MIN is matched against each digit by name, not a range" \
+  'grep -q "FLASH_MARGIN_MIN\" =~ ^\[0123456789\]" "$here/../build.sh"'
+in_range() { LC_ALL=$1 bash -c '[[ "$1" =~ ^[0-9]+$ ]]' _ "$2" 2>/dev/null; }
+for locale in C.UTF-8 en_US.UTF-8; do
+  for digits in $'2048\xc2\xb2' $'\xd9\xa4\xd9\xa0'; do
+    in_range "$locale" "$digits" || { echo "skip FLASH_MARGIN_MIN=$digits: [0-9] does not take it here ($locale)"; continue; }
+    check "FLASH_MARGIN_MIN in digits not 0 to 9 fails ($locale)" \
+      'LC_ALL=$locale FLASH_MARGIN_MIN=$digits fails "decimal digits" - "measure wp2_fg25_app"'
+  done
+done
+
 check "--require-margin: the project's margin held passes" \
   'passes "8192 left (margin 2048)$" --require-margin "measure wp2_fg25_app && margin_required_held wp2_fg25_app"'
 check "--require-margin: FLASH_MARGIN_MIN above the project's margin passes" \
