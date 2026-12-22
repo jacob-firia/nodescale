@@ -1,1 +1,0 @@
-The node runtime calls `app_loop_mark()` as its main loop enters each stage (an event's handler, the loop poll, the SDK's work, the wait). It is weak and does nothing by default; an image that keeps a record of where its loop was when a watchdog fired overrides it.
