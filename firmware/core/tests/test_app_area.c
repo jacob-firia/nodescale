@@ -2364,8 +2364,9 @@ static void runs_base_of(const uint8_t *delta, uint32_t len)
 // its base (hand-made, below). One refused for its base (an image of another
 // bundle or none, a header naming another base's length, or a base that is not
 // the bundle app.hash names: another bundle's hash, none, or a header naming
-// another base, its file's CRC-32 good) is refused before its expansion erases
-// a page: nothing is written but the transit file's own pages. The node then
+// another base, its file's CRC-32 good), or met while a bundle is on trial
+// (app.hash still names the one before it), is refused before its expansion
+// erases a page: nothing is written but the transit file's own pages. The node then
 // fetches the bundle in transit, or whole.
 static void a_delta_that_does_not_make_the_bundle(void)
 {
@@ -2379,6 +2380,7 @@ static void a_delta_that_does_not_make_the_bundle(void)
     uint32_t at;        // the delta's byte changed, or 0
     uint8_t xor_with;
     const char *hash;   // app.hash, or NULL for the base's
+    bool trial;         // a bundle is on trial
   } cases[] = {
     { "not the delta's base", 1, 0, 0, NULL },
     { "not the delta's base", 2, 0, 0, NULL },
@@ -2388,6 +2390,9 @@ static void a_delta_that_does_not_make_the_bundle(void)
     { "running bundle is not the delta's base", 0, 0, 0, "0123456789abcdef" },
     { "running bundle is not the delta's base", 0, 0, 0, "" },
     { "running bundle is not the delta's base", 0, BUNDLE_Z_HEADER_LEN + 3, 0x10, NULL },   // the base's id
+    // On trial: app.hash names the delta's base, and the image is the bundle
+    // on trial, one byte off that base.
+    { "on trial", 3, 0, 0, NULL, true },
   };
   char base_hash[APP_HASH_CHARS];
   memcpy(base_hash, features_get_app()->hash, sizeof base_hash);
@@ -2409,7 +2414,9 @@ static void a_delta_that_does_not_make_the_bundle(void)
     (void)snprintf(features_get_app()->hash, APP_HASH_CHARS, "%s", cases[i].hash ? cases[i].hash : base_hash);
     slot_area_t a = area();
     uint32_t below = P - slot_area_pages(&a);
+    s_trial = cases[i].trial;
     fw_slot_check_result_t r = transit_in(bad, s_fpd_len);
+    s_trial = false;
     memcpy(features_get_app()->hash, base_hash, sizeof base_hash);
     if (r != FW_SLOT_CHECK_VERIFY_FAILED || strstr(fw_slot_expand_why(), cases[i].why) == NULL) {
       printf("  delta case %zu: result %d, why \"%s\"\n", i, (int)r, fw_slot_expand_why());
@@ -2418,7 +2425,7 @@ static void a_delta_that_does_not_make_the_bundle(void)
           fw_slot_expand_why()[0] != '\0');
     CHECK(fw_slot_app_staged_size() == 0 && !fw_slot_check_pending() && !s_z.active && s_z.segs == NULL);
     CHECK(cases[i].image == 1 ? image_is(0xA1) : cases[i].image == 2 || image_holds(image, s_romfs_len));
-    if (strstr(cases[i].why, "delta's base") != NULL) {
+    if (strstr(cases[i].why, "delta's base") != NULL || cases[i].trial) {
       for (uint32_t pg = 0; pg < P; pg++) {
         if (s_dl_touched[pg] && (pg < below - pages_of(s_fpd_len) || pg >= below)) {
           printf("  delta case %zu: page %u written\n", i, (unsigned)pg);

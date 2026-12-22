@@ -35,6 +35,7 @@
 #include "sha256.h"
 #endif
 #include "bundle.h"
+#include "bundle_mgr.h"
 #include "crc32.h"
 #include "features.h"
 #include "fw_target.h"
@@ -1558,6 +1559,9 @@ static void check_step(void *arg)
           s_expand.why = NULL;
           if (src == NULL || !bundle_z_parse(src + s_write_base, s_check.size, &z)) {
             s_expand.why = "not a bundle in transit this core expands";
+          } else if (z.method == BUNDLE_Z_DELTA && bundle_mgr_trial()) {
+            // The image is the trial's bundle, app.hash still the one before it.
+            s_expand.why = "a bundle is on trial, so app.hash is not the image's";
           } else if (z.method == BUNDLE_Z_DELTA && !runs_base(&z)) {
             s_expand.why = "the running bundle is not the delta's base";
           } else if (z.size > s_write_base) {

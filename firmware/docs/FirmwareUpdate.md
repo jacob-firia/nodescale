@@ -850,7 +850,8 @@ The node places and checks the `.fpd` as a `.fpz`, as target 5, and patches in t
 steps: `bundle_z.c` walks the image's ROMFS records for the base's pieces, read in place, and
 rebuilds the bundle from the slot's start, its CRC-32 checked against the header's and then its
 SHA-256 as for any bundle. A delta whose header names a base other than the bundle `app.hash`
-reports (refused before its expansion erases a page), whose base is not the image (another bundle
+reports, or any delta while a bundle is on trial, when `app.hash` still names the one before it
+(both refused before the expansion erases a page), whose base is not the image (another bundle
 runs, none does, or its length is not the header's), or whose bundle's CRC-32 fails, does not stage, and the goal
 fetches the `.fpz` at once, in the same attempt, then the `.sfpk` and the `.fpk` as above. One the gateway does
 not have (no copy of that base, or not worth sending) costs one request. The base's table (512 B)
