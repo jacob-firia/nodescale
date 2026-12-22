@@ -564,6 +564,11 @@ void reset_prepare(const char *reason)
 // The core's own trial after a commit (fw_trial_port.c); test_fw_trial.c covers it.
 // With s_trial_unsaved, its record does not write.
 static bool s_trial_unsaved;
+static bool s_drop_owed;   // the trial still has a staged record to delete
+bool fw_trial_port_drop_owed(void)
+{
+  return s_drop_owed;
+}
 static int s_trial_commits;
 
 bool fw_trial_port_committing(float version)
@@ -2628,6 +2633,37 @@ static void a_failed_drop_keeps_the_restores_retry(bool deletes)
   CHECK(!fw_slot_check_pending() && !s_restore_again);
 }
 
+// The boot's restore comes while the trial's drop is still owed (its delete
+// fails for seconds): the record is not checked, so its image is not armed. The
+// drop that lands leaves nothing to restore; one given up (a confirm) leaves
+// the record, which the poll then checks and arms.
+static void a_restore_waits_for_the_trials_drop(bool lands)
+{
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  fw_slot_stage_record(FW_IMAGE_MAIN, 2.5f, crc32_update(0, SLOT, 65 * PAGE), 65 * PAGE);
+  size_t len = s_staged_len;
+  boot(true);
+  s_staged_len = len;
+  s_drop_owed = s_staged_delete_fails = true;
+  CHECK(!fw_slot_drop_staged(2.5f));
+  fw_slot_restore_staged();
+  for (int i = 0; i < 3; i++) {
+    fw_slot_poll();
+    drain_timer();
+    CHECK(!fw_slot_check_pending() && fw_slot_armed_version() == 0.0f && s_staged_len == len);
+  }
+  s_staged_delete_fails = false;
+  if (lands) {
+    CHECK(fw_slot_drop_staged(2.5f) && s_staged_len == 0);
+  }
+  s_drop_owed = false;
+  fw_slot_poll();
+  drain_timer();
+  CHECK(fw_slot_armed_version() == (lands ? 0.0f : 2.5f) && !fw_slot_check_pending());
+}
+
 // ----------------------------------------- a core as a delta (core_z.c)
 //
 // Two synthetic cores of about 400 KB and the delta between them, as the
@@ -3615,6 +3651,8 @@ int main(int argc, char *argv[])
   a_take_back_drops_only_its_own_commit();
   a_failed_drop_keeps_the_restores_retry(false);
   a_failed_drop_keeps_the_restores_retry(true);
+  a_restore_waits_for_the_trials_drop(true);
+  a_restore_waits_for_the_trials_drop(false);
   if (argc >= 3) {
     s_fpk_len = read_file(argv[1], s_fpk, sizeof s_fpk);
     s_fpz_len = read_file(argv[2], s_fpz, sizeof s_fpz);

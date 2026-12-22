@@ -195,10 +195,10 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   named in one table. A drop that fails (an NV read or the delete) holds the save, and the tick
   runs the same steps again; the drop deletes the record only while it is still the commit's (a
   core image of that version, with nothing staged since the boot), and otherwise gives up and
-  keeps it, as does a commit or a confirm made meanwhile. A drop that lands once the boot's
-  restore is checking the record, or later, leaves that image armed (one that lands while the restore
-  waits to check it again leaves nothing to arm), and one that never lands holds the trial
-  before its window: a known limit, which needs NV reads or deletes failing for seconds. A goal that still names that core downloads and arms it again while the
+  keeps it, as does a commit or a confirm made meanwhile. The boot's
+  restore waits while a drop is owed, so a late one leaves nothing armed. One that never lands holds
+  the trial before its window: a known limit, which needs an NV that takes no delete, and such an NV
+  would not take the trial's record either. A goal that still names that core downloads and arms it again while the
   core is on trial, and the gateway's commit of it installs it on trial against the last confirmed
   core. If the revert starts first (the window passes, or a reset takes the bad core past its
   boots), that image blocks the revert's fetches as any image the gateway armed does, until the
