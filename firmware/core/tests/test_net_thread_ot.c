@@ -82,7 +82,6 @@ uint64_t get_system_time_ms(void)
   return s_now;
 }
 
-#if !defined(NODESCALE_SECURE_BUILD)
 // The tick alone: a delayed post runs only when a case runs it.
 static void run_ticks(int n)
 {
@@ -92,7 +91,6 @@ static void run_ticks(int n)
     run_queue();
   }
 }
-#endif
 
 // ---- OpenThread ----
 
@@ -107,6 +105,8 @@ static void *s_udp_ctx;
 static otHandleActiveScanResult s_scan_cb;
 static bool s_scanning;
 static int s_discovers;
+static otError s_discover_err;
+static int s_counter_syncs;
 static otError s_enable_err;
 static bool s_enabled;
 static otOperationalDataset s_active;
@@ -151,7 +151,7 @@ otError otDatasetSetActiveTlvs(otInstance *i, const otOperationalDatasetTlvs *tl
 uint32_t otLinkGetFrameCounter(otInstance *i) { (void)i; return 0; }
 void otLinkGetFactoryAssignedIeeeEui64(otInstance *i, otExtAddress *out) { (void)i; memset(out, 0, sizeof *out); }
 const otExtAddress *otLinkGetExtendedAddress(otInstance *i) { static otExtAddress a; (void)i; return &a; }
-void otPlatRadioSetMacFrameCounterIfLarger(otInstance *i, uint32_t counter) { (void)i; (void)counter; }
+void otPlatRadioSetMacFrameCounterIfLarger(otInstance *i, uint32_t counter) { (void)i; (void)counter; s_counter_syncs++; }
 int8_t otPlatRadioGetReceiveSensitivity(otInstance *i) { (void)i; return -100; }
 otError otPlatRadioSetTransmitPower(otInstance *i, int8_t dbm) { (void)i; (void)dbm; return OT_ERROR_NONE; }
 otError otPlatRadioGetTransmitPower(otInstance *i, int8_t *dbm) { (void)i; (void)dbm; return OT_ERROR_FAILED; }
@@ -172,9 +172,13 @@ otError otThreadDiscover(otInstance *i, uint32_t mask, uint16_t pan, bool joiner
                          otHandleActiveScanResult cb, void *ctx)
 {
   (void)i; (void)mask; (void)pan; (void)joiner; (void)eui_filter; (void)ctx;
+  CHECK(!s_scanning && s_discovers < 100);
+  s_discovers++;
+  if (s_discover_err != OT_ERROR_NONE) {
+    return s_discover_err;
+  }
   s_scan_cb = cb;
   s_scanning = true;
-  s_discovers++;
   return OT_ERROR_NONE;
 }
 bool otThreadIsDiscoverInProgress(otInstance *i) { (void)i; CHECK(s_locked == 1); return s_scanning; }
@@ -361,12 +365,25 @@ static void case_join_with_dataset(void)
   run_queue();
   CHECK(s_datasets_set == 1 && s_active_tlvs.mLength == sizeof s_dataset);
   CHECK(memcmp(s_active_tlvs.mTlvs, s_dataset, sizeof s_dataset) == 0);
-  CHECK(s_enabled && s_discovers == 0);
+  CHECK(s_enabled && s_counter_syncs == 1);
   CHECK(net_thread_link_port.link_state() == NET_LINK_JOINING && s_ups == 0);
+  run_ticks(60);
+  CHECK(s_discovers == 0);  // attaching for 5 minutes, and never a scan
   s_role = OT_DEVICE_ROLE_CHILD;
-  s_tick(NULL);
-  run_queue();
+  run_ticks(1);
   CHECK(net_thread_link_port.link_state() == NET_LINK_UP && s_ups == 1);
+}
+
+static void case_ring_tick(void)
+{
+  CHECK(start_with_dataset() == 0);
+  run_queue();
+  open_endpoint();
+  s_queue_full = true;
+  arrive(1, 2);
+  s_queue_full = false;
+  run_ticks(1);             // no other datagram comes
+  CHECK(s_got_count == 1);
 }
 
 static void case_dataset_refused(void)
@@ -388,18 +405,6 @@ static void case_name_alone(void)
 }
 
 #else
-
-static void case_ring_tick(void)
-{
-  CHECK(start_by_name() == 0);
-  run_queue();
-  open_endpoint();
-  s_queue_full = true;
-  arrive(1, 2);
-  s_queue_full = false;
-  run_ticks(1);             // no other datagram comes
-  CHECK(s_got_count == 1);
-}
 
 static void hear(const char *name, uint16_t pan, int8_t rssi)
 {
@@ -444,6 +449,31 @@ static void case_join_retried(void)
   CHECK(s_enabled && s_delays == 1);
 }
 
+// Neither a joined node nor one kept off the network scans.
+static void case_no_scan_after(void)
+{
+  CHECK(start_by_name() == 0);
+  hear("mesh-a", 2, -70);
+  end_scan();
+  run_queue();
+  s_role = OT_DEVICE_ROLE_CHILD;
+  run_ticks(24);
+  CHECK(s_discovers == 1 && s_enabled);
+  net_thread_link_keep_off();
+  s_role = OT_DEVICE_ROLE_DISABLED;
+  run_ticks(24);
+  CHECK(s_discovers == 1 && !s_enabled);
+}
+
+// Scans that do not start, their retries lost too, are tried again at a slow pace.
+static void case_scan_does_not_start(void)
+{
+  s_discover_err = OT_ERROR_FAILED;
+  CHECK(start_by_name() == 0);
+  run_ticks(60);
+  CHECK(s_discovers >= 5 && s_discovers <= 8);
+}
+
 static void case_scan_end_lost(void)
 {
   CHECK(start_by_name() == 0);
@@ -463,16 +493,18 @@ static void case_scan_end_lost(void)
 static const struct { const char *name; void (*run)(void); } CASES[] = {
   { "ring", case_ring },
   { "ring after a full queue", case_ring_after_full_queue },
+  { "ring emptied by the tick", case_ring_tick },
   { "neighbors", case_neighbors },
   { "join with a dataset", case_join_with_dataset },
   { "dataset refused", case_dataset_refused },
 #if defined(NODESCALE_SECURE_BUILD)
   { "a name alone", case_name_alone },
 #else
-  { "ring emptied by the tick", case_ring_tick },
   { "join by name", case_join_by_name },
   { "join retried", case_join_retried },
   { "a scan's end lost", case_scan_end_lost },
+  { "no scan once joined or kept off", case_no_scan_after },
+  { "a scan does not start", case_scan_does_not_start },
 #endif
 };
 
