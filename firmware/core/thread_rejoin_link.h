@@ -27,6 +27,31 @@ typedef enum {
   THREAD_REJOIN_LINK_ON_NETWORK,  // Thread on with the network it holds: attaching or attached
 } thread_rejoin_link_t;
 
+/* The coprocessor's own join state (svc_net.c's join_state_t takes these). */
+typedef enum {
+  THREAD_REJOIN_JOIN_IDLE,           // not started (or stopped)
+  THREAD_REJOIN_JOIN_DISCOVERING,    // a discovery scan for the network's name
+  THREAD_REJOIN_JOIN_COMMISSIONING,  // a joiner attempt
+  THREAD_REJOIN_JOIN_ATTACHING,      // Thread enabled with a dataset: attaching or attached
+} thread_rejoin_join_t;
+
+/* The link as the decisions see it, from the join state. @p rejoining: the
+ * joiner attempt running is an ask. */
+static inline thread_rejoin_link_t thread_rejoin_link_of(thread_rejoin_join_t join, bool rejoining)
+{
+  switch (join) {
+    case THREAD_REJOIN_JOIN_IDLE:
+      return THREAD_REJOIN_LINK_STOPPED;
+    case THREAD_REJOIN_JOIN_COMMISSIONING:
+      return rejoining ? THREAD_REJOIN_LINK_ASKING : THREAD_REJOIN_LINK_JOINING;
+    case THREAD_REJOIN_JOIN_ATTACHING:
+      return THREAD_REJOIN_LINK_ON_NETWORK;
+    case THREAD_REJOIN_JOIN_DISCOVERING:
+    default:
+      return THREAD_REJOIN_LINK_JOINING;
+  }
+}
+
 /* The coprocessor as a look sees it. */
 typedef struct {
   bool admitted;               // a commissioner admitted the node: OpenThread keeps that network

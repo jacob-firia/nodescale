@@ -333,7 +333,8 @@ static void test_stale_and_cancelled(void)
 typedef struct {
   thread_rejoin_t r;
   uint64_t now;
-  thread_rejoin_link_t link;
+  thread_rejoin_join_t join;   // svc_net.c's join state
+  bool rejoining;              // the joiner attempt is an ask
   bool typed;
   // What NVM3 keeps across a reset.
   bool admitted;
@@ -346,16 +347,23 @@ typedef struct {
   int confirmed;
 } copro_t;
 
+// The link as svc_net.c gives it to the decisions.
+static thread_rejoin_link_t copro_link(const copro_t *c)
+{
+  return thread_rejoin_link_of(c->join, c->rejoining);
+}
+
 static void copro_act(copro_t *c, thread_rejoin_action_t a)
 {
   switch (a) {
     case THREAD_REJOIN_NONE:
       break;
     case THREAD_REJOIN_ASK:
-      CHECK(c->admitted && !c->typed && c->link == THREAD_REJOIN_LINK_ON_NETWORK);
+      CHECK(c->admitted && !c->typed && copro_link(c) == THREAD_REJOIN_LINK_ON_NETWORK);
       CHECK(!c->copy && !c->on_new);
       c->copy = true;
-      c->link = THREAD_REJOIN_LINK_ASKING;
+      c->join = THREAD_REJOIN_JOIN_COMMISSIONING;
+      c->rejoining = true;
       c->attempt_end = c->now + 10U * SEC;
       c->asks++;
       c->last_ask = c->now;
@@ -366,12 +374,13 @@ static void copro_act(copro_t *c, thread_rejoin_action_t a)
       c->on_new = false;
       c->attempt_end = 0;
       c->restored_at = c->now;
-      if (c->link != THREAD_REJOIN_LINK_STOPPED) {
-        c->link = THREAD_REJOIN_LINK_ON_NETWORK;   // old_net_rejoin: Thread back on the old network
+      c->rejoining = false;
+      if (c->join != THREAD_REJOIN_JOIN_IDLE) {
+        c->join = THREAD_REJOIN_JOIN_ATTACHING;   // old_net_rejoin: Thread back on the old network
       }
       break;
     case THREAD_REJOIN_DROP_OLD:
-      CHECK(c->copy && c->on_new && c->link == THREAD_REJOIN_LINK_ON_NETWORK);
+      CHECK(c->copy && c->on_new && copro_link(c) == THREAD_REJOIN_LINK_ON_NETWORK);
       c->copy = false;
       c->on_new = false;   // confirmed: the node's network from now on
       c->confirmed++;
@@ -384,7 +393,8 @@ static void copro_act(copro_t *c, thread_rejoin_action_t a)
 // policy from it (svc_net_init). Thread stays off until the host starts it.
 static void copro_boot(copro_t *c)
 {
-  c->link = THREAD_REJOIN_LINK_STOPPED;
+  c->join = THREAD_REJOIN_JOIN_IDLE;
+  c->rejoining = false;
   c->typed = false;
   c->attempt_end = 0;
   thread_rejoin_left_t left = THREAD_REJOIN_LEFT_NONE;
@@ -420,14 +430,16 @@ static void copro_start(copro_t *c, bool typed)
     c->admitted = false;   // a typed network replaces the admitted one
     c->on_new = false;
   }
-  c->link = c->admitted || typed ? THREAD_REJOIN_LINK_ON_NETWORK : THREAD_REJOIN_LINK_JOINING;
+  c->rejoining = false;
+  c->join = c->admitted || typed ? THREAD_REJOIN_JOIN_ATTACHING : THREAD_REJOIN_JOIN_COMMISSIONING;
 }
 
 static void copro_stop(copro_t *c)
 {
   copro_act(c, thread_rejoin_on_stop(&c->r));
   c->attempt_end = 0;
-  c->link = THREAD_REJOIN_LINK_STOPPED;
+  c->join = THREAD_REJOIN_JOIN_IDLE;
+  c->rejoining = false;
 }
 
 // One link_check look, 5 s on; an ask's attempt ends unanswered unless
@@ -436,16 +448,17 @@ static void copro_look(copro_t *c, bool heard, bool listening, bool admit)
 {
   c->now += 5U * SEC;
   if (c->attempt_end != 0 && c->now >= c->attempt_end) {
-    bool asking = c->link == THREAD_REJOIN_LINK_ASKING;
+    bool asking = copro_link(c) == THREAD_REJOIN_LINK_ASKING;
     c->attempt_end = 0;
     if (admit) {
       c->on_new = true;
-      c->link = THREAD_REJOIN_LINK_ON_NETWORK;
+      c->join = THREAD_REJOIN_JOIN_ATTACHING;
+      c->rejoining = false;
     }
     copro_act(c, thread_rejoin_on_joiner_end(&c->r, c->now, asking, admit));
   }
-  thread_rejoin_view_t v = { c->admitted, c->typed, c->link, heard, listening };
-  thread_rejoin_link_t was = c->link;
+  thread_rejoin_view_t v = { c->admitted, c->typed, copro_link(c), heard, listening };
+  thread_rejoin_link_t was = copro_link(c);
   thread_rejoin_action_t a = thread_rejoin_on_look(&c->r, &v, c->now, rnd());
   if (was == THREAD_REJOIN_LINK_STOPPED) {
     CHECK(a == THREAD_REJOIN_NONE);   // nothing turns Thread on while the host has it stopped
@@ -471,7 +484,7 @@ static void copro_into(copro_t *c, copro_state_t state)
     copro_run(c, 10U * MIN, true);
     return;
   }
-  while (c->link != THREAD_REJOIN_LINK_ASKING) {
+  while (copro_link(c) != THREAD_REJOIN_LINK_ASKING) {
     copro_look(c, false, true, false);
   }
   if (state == IN_CONFIRMING) {
@@ -495,7 +508,7 @@ static void test_copro_start(void)
   // Settled: nothing, the clock from the start.
   copro_into(&c, IN_SETTLED);
   copro_start(&c, false);
-  CHECK(!c.copy && c.link == THREAD_REJOIN_LINK_ON_NETWORK);
+  CHECK(!c.copy && copro_link(&c) == THREAD_REJOIN_LINK_ON_NETWORK);
   copro_quiet_from(&c, c.now);
   // Asking: the old network back, the clock from the start; the attempt's late end changes nothing.
   copro_into(&c, IN_ASKING);
@@ -535,13 +548,13 @@ static void test_copro_stop(void)
   CHECK(!c.copy && c.r.phase == THREAD_REJOIN_IDLE);
   int asks = c.asks;
   copro_run(&c, 60U * MIN, true);
-  CHECK(c.asks == asks && c.link == THREAD_REJOIN_LINK_STOPPED);
+  CHECK(c.asks == asks && copro_link(&c) == THREAD_REJOIN_LINK_STOPPED);
   // Confirming: kept through an hour stopped (no look turns Thread on), then
   // the start goes on and the gateway heard confirms it.
   copro_into(&c, IN_CONFIRMING);
   copro_stop(&c);
   copro_run(&c, 60U * MIN, true);
-  CHECK(c.copy && c.on_new && c.link == THREAD_REJOIN_LINK_STOPPED);
+  CHECK(c.copy && c.on_new && copro_link(&c) == THREAD_REJOIN_LINK_STOPPED);
   copro_start(&c, false);
   copro_look(&c, true, true, false);
   CHECK(!c.copy && c.confirmed == 1);
@@ -626,13 +639,13 @@ static void test_copro_plain_joiner(void)
   copro_t c;
   copro_new(&c, false);
   copro_start(&c, false);
-  CHECK(c.link == THREAD_REJOIN_LINK_JOINING);
+  CHECK(copro_link(&c) == THREAD_REJOIN_LINK_JOINING);
   copro_run(&c, 10U * 60U * MIN, true);
   CHECK(c.asks == 0);
   // An admitted node whose link is joining (its attempt not an ask) neither.
   copro_new(&c, true);
   copro_start(&c, false);
-  c.link = THREAD_REJOIN_LINK_JOINING;
+  c.join = THREAD_REJOIN_JOIN_DISCOVERING;   // a discovery by name
   copro_run(&c, 10U * 60U * MIN, true);
   CHECK(c.asks == 0);
   // Nor one on a typed network, whatever else the view says.

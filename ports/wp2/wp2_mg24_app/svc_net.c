@@ -73,10 +73,10 @@ _Static_assert(OPENTHREAD_CONFIG_DEFAULT_TRANSMIT_POWER == COPROC_LINK_TX_POWER_
 #define ALOC16_LEADER  0xfc00U
 
 typedef enum {
-  JOIN_IDLE,          // not started (or stopped): link down
-  JOIN_DISCOVERING,   // an MLE discovery scan for the network's name
-  JOIN_COMMISSIONING, // a joiner attempt: looking for a commissioner that admits this node
-  JOIN_ATTACHING,     // Thread enabled with a dataset: attaching or attached
+  JOIN_IDLE = THREAD_REJOIN_JOIN_IDLE,                    // not started (or stopped): link down
+  JOIN_DISCOVERING = THREAD_REJOIN_JOIN_DISCOVERING,      // an MLE discovery scan for the network's name
+  JOIN_COMMISSIONING = THREAD_REJOIN_JOIN_COMMISSIONING,  // a joiner attempt: a commissioner that admits this node
+  JOIN_ATTACHING = THREAD_REJOIN_JOIN_ATTACHING,          // Thread enabled with a dataset: attaching or attached
 } join_state_t;
 
 typedef struct {
@@ -237,8 +237,6 @@ static otError enable_thread(void);
 static void rejoin_act(thread_rejoin_action_t action);
 static bool gateway_heard(void);
 static bool gw_listening(void);
-static thread_rejoin_link_t rejoin_link(void);
-
 static void link_check(void *arg)
 {
   (void)arg;
@@ -284,7 +282,7 @@ static void link_check(void *arg)
   thread_rejoin_view_t view = {
     .admitted = s_admitted,
     .typed = s_dataset_len > 0,
-    .link = rejoin_link(),
+    .link = thread_rejoin_link_of((thread_rejoin_join_t)s_join, s_rejoining),
     .heard = heard,
     .listening = listening,
   };
@@ -547,21 +545,6 @@ static void rejoin_put_back_off(thread_rejoin_action_t action)
     unlock();
   }
   s_rejoining = false;
-}
-
-// The link as thread_rejoin_link.h sees it. AppMain.
-static thread_rejoin_link_t rejoin_link(void)
-{
-  switch (s_join) {
-    case JOIN_IDLE:
-      return THREAD_REJOIN_LINK_STOPPED;
-    case JOIN_COMMISSIONING:
-      return s_rejoining ? THREAD_REJOIN_LINK_ASKING : THREAD_REJOIN_LINK_JOINING;
-    case JOIN_ATTACHING:
-      return THREAD_REJOIN_LINK_ON_NETWORK;
-    default:
-      return THREAD_REJOIN_LINK_JOINING;
-  }
 }
 
 // --- hearing the gateway. Only a datagram that can come from the gateway alone
