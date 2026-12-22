@@ -228,16 +228,19 @@ ifeq ($(and $(SISDK),$(wildcard $(NVM3_SDK)/emdrv/nvm3/src/nvm3.c)),)
 TESTS := $(filter-out $(BUILD)/test_nv_reserve,$(TESTS))
 endif
 
-.PHONY: all test clean
+# test_app_area's bundles, deltas and cores, in the order its main() reads them.
+APP_AREA_FILES := $(BUILD)/bulk-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz \
+    $(BUILD)/bulk-0.0.0-test.fpd $(BUILD)/bulk-0.0.0-base.romfs $(BUILD)/bulk-0.0.0-bad.fpds \
+    $(BUILD)/core-base.core $(BUILD)/core-test.core $(BUILD)/core-test.gbd $(BUILD)/core-bad.gbds \
+    $(BUILD)/core-big.gbds $(BUILD)/bulk-0.0.0-test.sfpk $(BUILD)/bulk-0.0.0-signed.fpz \
+    $(BUILD)/bulk-0.0.0-signed.fpd $(BUILD)/bulk-0.0.0-signed-base.romfs $(BUILD)/core-gap.gbds
+
+.PHONY: all test clean fuzz-transit
 all: test
 
 test: $(TESTS) $(BUILD)/envsensor-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz $(BUILD)/bulk-0.0.0-test.fpd $(BUILD)/core-test.gbd
 	@set -e; for t in $(filter-out $(BUILD)/test_bundle $(BUILD)/test_bundle_secure $(BUILD)/test_bundle_mgr $(BUILD)/test_bundle_mgr_secure $(BUILD)/test_gbl_verify $(BUILD)/test_utc_sync $(BUILD)/test_app_area,$(TESTS)); do ./$$t; done
-	@./$(BUILD)/test_app_area $(BUILD)/bulk-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz \
-	    $(BUILD)/bulk-0.0.0-test.fpd $(BUILD)/bulk-0.0.0-base.romfs $(BUILD)/bulk-0.0.0-bad.fpds \
-	    $(BUILD)/core-base.core $(BUILD)/core-test.core $(BUILD)/core-test.gbd $(BUILD)/core-bad.gbds \
-	    $(BUILD)/core-big.gbds $(BUILD)/bulk-0.0.0-test.sfpk $(BUILD)/bulk-0.0.0-signed.fpz \
-	    $(BUILD)/bulk-0.0.0-signed.fpd $(BUILD)/bulk-0.0.0-signed-base.romfs $(BUILD)/core-gap.gbds
+	@./$(BUILD)/test_app_area $(APP_AREA_FILES)
 	@./$(BUILD)/test_bundle $(BUILD)/envsensor-0.0.0-test.fpk $(SHARED)/bundle/vectors
 	@./$(BUILD)/test_bundle_secure $(BUILD)/envsensor-0.0.0-test.fpk $(SHARED)/bundle/vectors
 	@./$(BUILD)/test_bundle_mgr $(BUILD)/envsensor-0.0.0-test.fpk
@@ -268,6 +271,14 @@ test: $(TESTS) $(BUILD)/envsensor-0.0.0-test.fpk $(BUILD)/bulk-0.0.0-test.fpz $(
 	@python3 ../../tools/check_security_claims.py --self-test
 	@python3 ../../tools/check_optional_sets.py
 	@python3 ../../tools/check_optional_sets.py --self-test
+
+# The transit and delta decoders over FUZZ_ROUNDS changed files, from
+# FUZZ_SEED (the time by default): test_app_area's seeded pass, made long. A
+# failure prints its round and seed, and the same seed repeats it.
+FUZZ_ROUNDS ?= 1000000
+FUZZ_SEED ?= $(shell date +%s)
+fuzz-transit: $(BUILD)/test_app_area $(BUILD)/bulk-0.0.0-test.fpz $(BUILD)/bulk-0.0.0-test.fpd $(BUILD)/core-test.gbd
+	FUZZ_ROUNDS=$(FUZZ_ROUNDS) FUZZ_SEED=$(FUZZ_SEED) ./$(BUILD)/test_app_area $(APP_AREA_FILES)
 
 # The ring's records against shared/log_record.py's, by the vectors it emits.
 $(GEN)/log_vectors.h: host/log_vectors.py $(SHARED)/log_record.py | $(BUILD)
