@@ -400,8 +400,8 @@ static void delay_tick(node_t *n, const scenario_t *sc)
 // The bootloader installs only at that reboot: a reset before it (after either
 // step) boots the running core again. Two steps. True if the reboot was reached.
 // A record that does not write refuses the commit (fw_trial_port_committing()):
-// the trial is as it was, an owed drop included, and the slot arms the image
-// again later.
+// the trial is as it was, an owed drop included, and the slot checks the image
+// and arms it again later.
 static bool commit(node_t *n, const scenario_t *sc, float version)
 {
   if (step(n, sc)) {

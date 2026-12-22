@@ -617,7 +617,7 @@ static void boot(bool keep_nv)
   s_armed_version = 0.0f;
   s_committing = s_check_pending = s_leased = s_held = false;
   s_restore_again = s_restore_quiet = false;
-  memset(&s_rearm, 0, sizeof s_rearm);
+  s_refused_ms = 0;
   memset(&s_staged, 0, sizeof s_staged);
   s_staged_since_boot = false;
   s_staged_delete_fails = false;
@@ -1534,67 +1534,105 @@ static void a_commit_whose_trial_does_not_save_is_refused(void)
   CHECK(fw_slot_armed_version() == 0.0f);     // the writer's now: nothing is armed again
 }
 
-// The image of a refused commit is still whole in the slot: it is armed again
-// after REARM_MS without a reboot, and the gateway's next commit installs it.
-// The refused commit is spent, so nothing commits until then, and a commit
+// An image in the slot, checked, armed and staged as a download leaves it.
+static void stage_a_download(void)
+{
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  fw_slot_stage_record(FW_IMAGE_MAIN, 2.5f, crc32_update(0, SLOT, 65 * PAGE), 65 * PAGE);
+}
+
+static void arm_and_stage(void)
+{
+  boot(false);
+  stage_a_download();
+}
+
+static void refuse_the_commit(bool bootload)
+{
+  s_trial_unsaved = !bootload;
+  s_set_bootload = bootload ? -1 : BOOTLOADER_OK;
+  CHECK(fw_slot_commit_if_armed(2.5f));
+  drain_timer();
+  s_trial_unsaved = false;
+  s_set_bootload = BOOTLOADER_OK;
+}
+
+// A minute's tick or more: the poll, and any check it starts.
+static void poll_after(uint32_t ms)
+{
+  s_now_ms += ms;
+  fw_slot_poll();
+  drain_timer();
+}
+
+// The image of a refused commit is still in the slot: it is checked and armed
+// again after REARM_MS without a reboot, and the gateway's next commit installs
+// it. The refused commit is spent, so nothing commits until then, and a commit
 // refused again waits as long again.
 static void a_refused_commits_image_is_armed_again(bool bootload)
 {
-  boot(false);
-  download(FW_IMAGE_MAIN, 65, false);
-  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
-  fw_slot_stage_record(FW_IMAGE_MAIN, 2.5f, 1, 65 * PAGE);
+  arm_and_stage();
   node_properties_t *w = features_get_node();
   int reboots = s_reboots;
   for (int i = 0; i < 2; i++) {
     w->fwMainCmt = 2.5f;
-    s_trial_unsaved = !bootload;
-    s_set_bootload = bootload ? -1 : BOOTLOADER_OK;
-    CHECK(fw_slot_commit_if_armed(w->fwMainCmt));
-    drain_timer();
+    refuse_the_commit(bootload);
     CHECK(w->fwMainSta == FW_OTA_ERROR && w->fwMainErr == (bootload ? FW_OTA_ERR_VERIFY : FW_OTA_ERR_WRITE));
-    CHECK(w->fwMainArm == 2.5f && w->fwMainCmt == 0.0f);
-    s_now_ms += REARM_MS - 1u;
-    fw_slot_poll();
+    CHECK(w->fwMainArm == 0.0f && w->fwMainCmt == 0.0f);
+    CHECK(fw_slot_low_pages() == 65);   // its pages stay held meanwhile
+    poll_after(REARM_MS - 1u);
     CHECK(fw_slot_armed_version() == 0.0f && w->fwMainSta == FW_OTA_ERROR);
-    s_now_ms += 1u;
-    fw_slot_poll();
-    CHECK(fw_slot_armed_version() == 2.5f);
+    poll_after(2u);   // the refusal's time is kept to 2 ms
+    CHECK(fw_slot_armed_version() == 2.5f && w->fwMainArm == 2.5f);
     CHECK(w->fwMainSta == FW_OTA_ARMED && w->fwMainErr == FW_OTA_ERR_NONE && w->fwMainPct == 100);
     CHECK(s_staged_len != 0 && !fw_slot_begin(FW_IMAGE_APP, PAGE));   // held, and staged for a reboot
   }
   CHECK(s_reboots == reboots);
-  s_trial_unsaved = false;
-  s_set_bootload = BOOTLOADER_OK;
   CHECK(fw_slot_commit_if_armed(2.5f));
   drain_timer();
   CHECK(s_reboots == reboots + 1);
 }
 
-// While a check or a USB session has the slot the image waits; a goal that
-// moved on disarms it once it is armed.
-static void a_refused_commits_image_waits_for_the_slot(void)
+// While a USB session has the slot the image waits; a goal that moved on
+// disarms it once it is armed. An image that no longer checks, or has no record
+// left, is not armed, and nothing names it, so its goal fetches it again.
+static void a_refused_commits_image_that_is_not_armed(void)
 {
-  boot(false);
-  download(FW_IMAGE_MAIN, 65, false);
-  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
-  fw_slot_stage_record(FW_IMAGE_MAIN, 2.5f, 1, 65 * PAGE);
-  s_trial_unsaved = true;
-  CHECK(fw_slot_commit_if_armed(2.5f));
-  drain_timer();
-  s_trial_unsaved = false;
-  s_now_ms += REARM_MS;
+  node_properties_t *w = features_get_node();
+  arm_and_stage();
+  refuse_the_commit(false);
   fw_slot_hold(true);
-  fw_slot_poll();
+  poll_after(REARM_MS + 1u);
   CHECK(fw_slot_armed_version() == 0.0f);
   fw_slot_hold(false);
-  fw_slot_poll();
+  poll_after(0);
   CHECK(fw_slot_armed_version() == 2.5f);
   fw_slot_disarm_for(2.6f);
-  CHECK(fw_slot_armed_version() == 0.0f && features_get_node()->fwMainArm == 0.0f && s_staged_len == 0);
-  s_now_ms += REARM_MS;
-  fw_slot_poll();
+  CHECK(fw_slot_armed_version() == 0.0f && w->fwMainArm == 0.0f && s_staged_len == 0);
+  poll_after(REARM_MS + 1u);
   CHECK(fw_slot_armed_version() == 0.0f);
+
+  // Another writer's image, armed meanwhile, is not checked again.
+  arm_and_stage();
+  refuse_the_commit(false);
+  stage_a_download();
+  s_now_ms += REARM_MS + 1u;
+  fw_slot_poll();
+  CHECK(!fw_slot_check_pending() && !s_restore_again && s_staged.image_id != 0);
+  CHECK(fw_slot_armed_version() == 2.5f);
+
+  arm_and_stage();
+  refuse_the_commit(false);
+  SLOT[3 * PAGE] ^= 0x01;
+  poll_after(REARM_MS + 1u);
+  CHECK(fw_slot_armed_version() == 0.0f && w->fwMainArm == 0.0f && s_staged_len == 0 && !fw_slot_any_staged());
+
+  arm_and_stage();
+  s_staged_len = 0;   // its record never wrote
+  refuse_the_commit(false);
+  poll_after(REARM_MS + 1u);
+  CHECK(fw_slot_armed_version() == 0.0f && w->fwMainArm == 0.0f && !fw_slot_any_staged());
 }
 
 // The reboot waits for the commit's log line, then runs in AppMain. A queue
@@ -3557,7 +3595,7 @@ int main(int argc, char *argv[])
   a_commit_whose_trial_does_not_save_is_refused();
   a_refused_commits_image_is_armed_again(false);
   a_refused_commits_image_is_armed_again(true);
-  a_refused_commits_image_waits_for_the_slot();
+  a_refused_commits_image_that_is_not_armed();
   the_commit_reboot_is_never_lost();
   downloads_never_write_the_area();
   the_usb_session_holds_the_slot();

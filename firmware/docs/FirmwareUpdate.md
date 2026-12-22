@@ -158,11 +158,12 @@ new core took the file system's room (§4.5).
 
 A commit refused before its reboot, because the bootloader does not take the image or the trial's
 record does not write (§2.3), leaves the running core running: the node reports `ERROR` with the
-reason (`VERIFY` or `WRITE`) and sets `fwMainCmt` back to 0. The image is still whole in the slot, so
-60 s later the node arms it again and reports ARMED, with no reboot, and the gateway's next commit
-tries again. A refusal that lasts is therefore paced by the gateway's own retries. In those 60 s
-the slot takes any writer, which ends the wait: what it held is gone. A goal that has moved on
-disarms the image as soon as it is armed again.
+reason (`VERIFY` or `WRITE`) and sets `fwMainCmt` and `fwMainArm` back to 0. The image is still in the
+slot, so 60 s later the node checks it from its staged record, as at a boot, arms it and reports
+ARMED, with no reboot, and the gateway's next commit tries again. A refusal that lasts is therefore
+paced by the gateway's own retries. In those 60 s the slot takes any writer, which ends the wait:
+what it held is gone. A goal that has moved on disarms the image as soon as it is armed again, and
+an image that no longer checks is fetched again.
 
 ### 2.3 Self-recovery: a new core on trial
 
