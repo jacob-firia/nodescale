@@ -1,1 +1,0 @@
-A node that accepts a core image's commit always reboots to install it. Before, a full event queue when the reboot was due dropped it, and the node stayed committing, refusing every download, until some other reset.

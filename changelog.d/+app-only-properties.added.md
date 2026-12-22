@@ -1,1 +1,0 @@
-A data-model property can be marked `app_only`: only an application on the node carries it, from its bundle's schema, and no compiled image is built with it, so no C firmware reports or accepts a setting it does not act on.
