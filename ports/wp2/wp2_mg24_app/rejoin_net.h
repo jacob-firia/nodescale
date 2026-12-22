@@ -15,8 +15,8 @@
  * copy beside the last two; rejoin_net_boot sorts them out.
  *
  * Every function: the stack lock held, Thread off (no MLE role), so OpenThread
- * applies a dataset write at once. tests/test_rejoin_net.c crashes it at each
- * write.
+ * applies a dataset write at once. tests/test_rejoin_net.c resets it at each
+ * write, and inside each of OpenThread's.
  */
 
 #ifndef REJOIN_NET_H
@@ -30,10 +30,10 @@
 #define NV_OLD_NET 0x00003U
 
 typedef enum {
-  REJOIN_NET_NONE,     // no copy: nothing was cut short
+  REJOIN_NET_NONE,     // no copy, or none readable beside a usable dataset: nothing to do
   REJOIN_NET_OLD,      // the old network is OpenThread's dataset again; no copy
   REJOIN_NET_NEW,      // a commissioner's network, not yet confirmed; the copy kept
-  REJOIN_NET_FAILED,   // the copy unreadable (dropped) or refused (kept); the dataset as it is
+  REJOIN_NET_FAILED,   // no usable network left (the copy unreadable or refused); no copy
 } rejoin_net_boot_t;
 
 /* Keep the copy, then clear the PAN ID. False: nothing changed but, perhaps, a

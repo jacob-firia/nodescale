@@ -7,7 +7,8 @@
 // ask comes 20 to 25 minutes after the last datagram from the gateway, then one
 // every 4 to 6 minutes for two hours, then one every 25 to 35; the gateway
 // heard again stops the asking at once; a new network keeps the old copy until
-// the gateway is heard there, else the old network goes back.
+// the gateway is heard there, else the old network goes back; the host's start
+// after a reset keeps an admission being confirmed, and ends an ask.
 //
 // A site: several nodes, a second at a time, in a chain from the gateway (each
 // hears it only through the nodes before it, which an ask takes off the mesh
@@ -233,6 +234,58 @@ static void test_reset_while_confirming(void)
   CHECK(n.asks >= 1);
 }
 
+// The host's ot_start after a reset of either chip (it sends one at every new
+// link session), and ot_stop.
+static void test_start_and_stop(void)
+{
+  node_t n;
+  // A reset while confirming, then the host's ot_start: the new network stays.
+  start(&n);
+  thread_rejoin_init_confirming(&n.r, n.now);
+  n.copy = true;
+  n.on_new = true;
+  n.now += 30U * SEC;
+  apply(&n, thread_rejoin_starting(&n.r, n.now, false));
+  CHECK(n.copy && n.on_new && n.r.phase == THREAD_REJOIN_CONFIRMING);
+  CHECK(n.r.confirm_by_ms == n.now + THREAD_REJOIN_CONFIRM_MS);   // a fresh 5 minutes from the start
+  heard(&n);
+  CHECK(!n.copy && n.on_new);
+
+  // A stop while confirming keeps it too; the start after goes on.
+  start(&n);
+  until_asking(&n);
+  apply(&n, thread_rejoin_result(&n.r, n.now, true));
+  n.on_new = true;
+  apply(&n, thread_rejoin_stopping(&n.r));
+  CHECK(n.copy && n.r.phase == THREAD_REJOIN_CONFIRMING);
+  apply(&n, thread_rejoin_starting(&n.r, n.now, false));
+  CHECK(n.copy && n.r.phase == THREAD_REJOIN_CONFIRMING);
+  // A start with a typed dataset replaces it: the old copy goes back first.
+  apply(&n, thread_rejoin_starting(&n.r, n.now, true));
+  CHECK(!n.copy && !n.on_new && n.r.phase == THREAD_REJOIN_IDLE);
+
+  // A stop or a start while an ask runs: the old network back.
+  start(&n);
+  until_asking(&n);
+  apply(&n, thread_rejoin_stopping(&n.r));
+  CHECK(!n.copy && n.r.phase == THREAD_REJOIN_IDLE);
+  apply(&n, thread_rejoin_result(&n.r, n.now, false));   // the attempt's late end: nothing
+  start(&n);
+  until_asking(&n);
+  int asks = n.asks;
+  apply(&n, thread_rejoin_starting(&n.r, n.now, false));
+  CHECK(!n.copy && n.r.phase == THREAD_REJOIN_IDLE);
+  run(&n, 19U * MIN);   // and the clock from the start
+  CHECK(n.asks == asks);
+
+  // A start on the old network: nothing, the clock from the start.
+  start(&n);
+  run(&n, 19U * MIN);
+  apply(&n, thread_rejoin_starting(&n.r, n.now, false));
+  run(&n, 19U * MIN);
+  CHECK(n.asks == 0);
+}
+
 static void test_stale_and_cancelled(void)
 {
   node_t n;
@@ -453,6 +506,7 @@ int main(void)
   test_new_network_confirmed();
   test_new_network_never_confirmed();
   test_reset_while_confirming();
+  test_start_and_stop();
   test_stale_and_cancelled();
 
   for (uint32_t seed = 1; seed <= 100; seed++) {

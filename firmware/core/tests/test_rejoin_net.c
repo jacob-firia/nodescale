@@ -25,17 +25,27 @@ static int s_checks;
 #define CHECK(c) do { assert(c); s_checks++; } while (0)
 
 // --- the stand-ins: every write a step, and a reset before step s_crash_at.
+// OpenThread's dataset write is three (it stores keys by reference): the
+// stored key destroyed, the new key imported, the rest saved. A reset between
+// them is a torn write.
 
 static jmp_buf s_reset;
 static int s_step;
 static int s_crash_at;   // 0: never
+static bool s_torn;      // the reset fell inside one of OpenThread's writes
 
-static void step(void)
+static void step_inside(bool inside)
 {
   s_step++;
   if (s_step == s_crash_at) {
+    s_torn = inside;
     longjmp(s_reset, 1);
   }
+}
+
+static void step(void)
+{
+  step_inside(false);
 }
 
 // OpenThread: its stored active dataset, and the key KeyManager holds. A new
@@ -74,7 +84,18 @@ otError otDatasetSetActiveTlvs(otInstance *ot, const otOperationalDatasetTlvs *d
   if (key == NULL) {
     return OT_ERROR_INVALID_ARGS;
   }
+  // What the next start reads at each point: the earlier dataset with its key
+  // unreadable (zeros here), then with the new key, then the new dataset.
+  uint8_t *stored_key = (uint8_t *)key_of(&s_active);
   step();
+  if (stored_key != NULL) {
+    memset(stored_key, 0, 16);
+  }
+  step_inside(true);
+  if (stored_key != NULL) {
+    memcpy(stored_key, key, 16);
+  }
+  step_inside(true);
   s_active = *ds;
   if (memcmp(key, s_key, sizeof s_key) != 0) {
     memcpy(s_key, key, sizeof s_key);
@@ -110,10 +131,15 @@ Ecode_t nvm3_getObjectInfo(nvm3_Handle_t *h, nvm3_ObjectKey_t key, uint32_t *typ
   return ECODE_NVM3_OK;
 }
 
+static bool s_copy_unreadable;
+
 Ecode_t nvm3_readData(nvm3_Handle_t *h, nvm3_ObjectKey_t key, void *value, size_t len)
 {
   (void)h;
   assert(key == NV_OLD_NET && len == s_copy_len);
+  if (s_copy_unreadable) {
+    return 0xF00Du;
+  }
   memcpy(value, s_copy, len);
   return ECODE_NVM3_OK;
 }
@@ -178,6 +204,8 @@ static void fresh(void)
   s_copy_len = 0;
   s_key_changes = 0;
   s_step = 0;
+  s_torn = false;
+  s_copy_unreadable = false;
 }
 
 static bool on_old(void)
@@ -229,12 +257,24 @@ static int reset_at(path_t path, int at)
   int resets_before = s_key_changes;
   rejoin_net_boot_t what = rejoin_net_boot(NULL);
   CHECK(what != REJOIN_NET_FAILED);
+  // The start never changes the key where the same key was: only a write torn
+  // inside OpenThread leaves a key to replace.
+  if (!s_torn) {
+    CHECK(s_key_changes == resets_before);
+  }
+  if (path == NO_ONE && !s_torn) {
+    CHECK(s_key_changes == 0);   // an ask no one answers never changes the key
+  }
 
   if (what == REJOIN_NET_NEW) {
-    // A commissioner's network, with the old copy beside it, as at the admission.
+    // A commissioner's network, with the old copy beside it, as at the admission
+    // (or one torn by a reset in the old network's put back over it). Never
+    // confirmed, it goes back to the old one.
     CHECK(path != NO_ONE);
     CHECK(copy_is_old());
-    CHECK(!on_old() && memcmp(key_of(&s_active), key_of(&s_old), 16) != 0);
+    CHECK(!on_old());
+    CHECK(rejoin_net_put_back(NULL));
+    CHECK(on_old() && s_copy_len == 0);
   } else {
     CHECK(s_copy_len == 0);   // nothing left behind
     if (path == CONFIRMED && !reset) {
@@ -242,12 +282,6 @@ static int reset_at(path_t path, int at)
     } else {
       CHECK(on_old());    // the old network, byte for byte
     }
-  }
-  // Putting the old network back after a reset never changes the key: the same
-  // key goes back where the same key was.
-  CHECK(s_key_changes == resets_before);
-  if (path == NO_ONE) {
-    CHECK(s_key_changes == 0);   // an ask no one answers never changes the key
   }
   return writes;
 }
@@ -291,12 +325,56 @@ static void test_boot_with_no_dataset(void)
   CHECK(on_old() && s_copy_len == 0);
 }
 
+static void test_unreadable_copy(void)
+{
+  // Beside a usable dataset: the dataset as it is, the copy gone.
+  fresh();
+  memcpy(s_copy, s_old.mTlvs, s_old.mLength);
+  s_copy_len = s_old.mLength;
+  s_copy_unreadable = true;
+  CHECK(rejoin_net_boot(NULL) == REJOIN_NET_NONE);
+  CHECK(on_old() && s_copy_len == 0);
+  // Beside the broadcast PAN: no usable network (the node then joins afresh).
+  fresh();
+  memcpy(s_copy, s_old.mTlvs, s_old.mLength);
+  s_copy_len = s_old.mLength;
+  s_copy_unreadable = true;
+  dataset(&s_active, 0xFFFF, 0x11, "old");
+  CHECK(rejoin_net_boot(NULL) == REJOIN_NET_FAILED);
+  CHECK(s_copy_len == 0);
+}
+
+static void test_torn_old_is_ours(void)
+{
+  // The old dataset with its key unreadable (a reset inside OpenThread's write
+  // of the broadcast PAN): the old network, not a new one.
+  fresh();
+  memcpy(s_copy, s_old.mTlvs, s_old.mLength);
+  s_copy_len = s_old.mLength;
+  memset((uint8_t *)key_of(&s_active), 0, 16);
+  CHECK(rejoin_net_boot(NULL) == REJOIN_NET_OLD);
+  CHECK(on_old() && s_copy_len == 0);
+  // A new network that differs from the old in its key and PAN alone is taken
+  // for the old one: a reset while confirming it loses the admission, never
+  // the old network.
+  fresh();
+  memcpy(s_copy, s_old.mTlvs, s_old.mLength);
+  s_copy_len = s_old.mLength;
+  dataset(&s_active, 0x1234, 0x22, "old");
+  memcpy(s_active.mTlvs + 11, s_old.mTlvs + 11, 8);   // the same extended PAN ID
+  CHECK(rejoin_net_boot(NULL) == REJOIN_NET_OLD);
+  CHECK(on_old());
+}
+
 int main(void)
 {
-  test_each_reset(NO_ONE, 4);            // the copy, the broadcast PAN, the old dataset, the copy's delete
-  test_each_reset(CONFIRMED, 4);         // the copy, the broadcast PAN, the admission, the copy's delete
-  test_each_reset(NEVER_CONFIRMED, 5);   // ... the admission, the old dataset, the copy's delete
+  // Each OpenThread write is 3 steps.
+  test_each_reset(NO_ONE, 1 + 3 + 3 + 1);            // the copy, the broadcast PAN, the old dataset, the delete
+  test_each_reset(CONFIRMED, 1 + 3 + 3 + 1);         // the copy, the broadcast PAN, the admission, the delete
+  test_each_reset(NEVER_CONFIRMED, 1 + 3 + 3 + 3 + 1);   // ... the admission, the old dataset, the delete
   test_refuses_without_a_network();
+  test_unreadable_copy();
+  test_torn_old_is_ours();
   test_never_copies_the_broadcast_pan();
   test_boot_with_no_dataset();
   printf("test_rejoin_net: %d checks passed\n", s_checks);

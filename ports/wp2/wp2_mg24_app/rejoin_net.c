@@ -92,32 +92,67 @@ void rejoin_net_drop(void)
   (void)nvm3_deleteObject(nvm3_defaultHandle, NV_OLD_NET);
 }
 
+// Whether @p ds is the old network's dataset as an ask or a put back writes it:
+// the copy's TLVs with only the PAN ID's and the network key's values free.
+// OpenThread's own write is not atomic (it destroys the stored key, imports the
+// new one, then saves the rest), so a reset inside one leaves the earlier
+// dataset with its key unreadable; the key is not compared for that reason. A
+// commissioner's dataset never matches: its write holds only the key, channel
+// and PAN ID, and the leader's full one a new extended PAN ID and timestamp.
+static bool is_ours(const otOperationalDatasetTlvs *ds, const otOperationalDatasetTlvs *copy)
+{
+  if (ds->mLength != copy->mLength) {
+    return false;
+  }
+  otOperationalDatasetTlvs a = *ds;
+  otOperationalDatasetTlvs b = *copy;
+  static const uint8_t free_types[] = { TLV_PAN_ID, TLV_NETWORK_KEY };
+  uint8_t len_a;
+  uint8_t len_b;
+  for (unsigned i = 0; i < sizeof free_types; i++) {
+    uint8_t *va = tlv_find(&a, free_types[i], &len_a);
+    uint8_t *vb = tlv_find(&b, free_types[i], &len_b);
+    if (va == NULL || vb == NULL || len_a != len_b) {
+      secure_zero(&a, sizeof a);
+      secure_zero(&b, sizeof b);
+      return false;
+    }
+    memset(va, 0, len_a);
+    memset(vb, 0, len_b);
+  }
+  bool same = memcmp(a.mTlvs, b.mTlvs, a.mLength) == 0;
+  secure_zero(&a, sizeof a);
+  secure_zero(&b, sizeof b);
+  return same;
+}
+
 rejoin_net_boot_t rejoin_net_boot(otInstance *ot)
 {
   otOperationalDatasetTlvs copy;
   otOperationalDatasetTlvs now;
-  rejoin_net_boot_t what;
   uint32_t type;
   size_t len;
   if (nvm3_getObjectInfo(nvm3_defaultHandle, NV_OLD_NET, &type, &len) != ECODE_NVM3_OK) {
     return REJOIN_NET_NONE;
   }
-  bool keep = false;
-  if (!copy_read(&copy)) {
-    what = REJOIN_NET_FAILED;   // nothing left to put back
-  } else if (otDatasetGetActiveTlvs(ot, &now) != OT_ERROR_NONE || now.mLength == 0 || pan_is_broadcast(&now)) {
-    // Cut short after step 2 (or a joiner's write lost): the old network goes back.
-    what = otDatasetSetActiveTlvs(ot, &copy) == OT_ERROR_NONE ? REJOIN_NET_OLD : REJOIN_NET_FAILED;
-    keep = what == REJOIN_NET_FAILED;   // refused: the copy stays for the next start
-  } else if (now.mLength == copy.mLength && memcmp(now.mTlvs, copy.mTlvs, now.mLength) == 0) {
-    what = REJOIN_NET_OLD;   // cut short after step 1, or after a put back's write
-  } else {
+  bool have_copy = copy_read(&copy);
+  bool have_now = otDatasetGetActiveTlvs(ot, &now) == OT_ERROR_NONE && now.mLength > 0 && !pan_is_broadcast(&now);
+  rejoin_net_boot_t what;
+  if (have_now && have_copy && !is_ours(&now, &copy)) {
     what = REJOIN_NET_NEW;   // a commissioner's network, written at the admission
-    keep = true;
+  } else if (have_now && have_copy &&
+             now.mLength == copy.mLength && memcmp(now.mTlvs, copy.mTlvs, now.mLength) == 0) {
+    what = REJOIN_NET_OLD;   // cut short after the copy, or after a put back's write
+  } else if (have_copy) {
+    // The broadcast PAN, no dataset, or the old one torn by a reset: the copy goes back.
+    what = otDatasetSetActiveTlvs(ot, &copy) == OT_ERROR_NONE ? REJOIN_NET_OLD : REJOIN_NET_FAILED;
+  } else {
+    // No copy to read: the dataset as it is, unless it is no network at all.
+    what = have_now ? REJOIN_NET_NONE : REJOIN_NET_FAILED;
   }
   secure_zero(&copy, sizeof copy);
   secure_zero(&now, sizeof now);
-  if (!keep) {
+  if (what != REJOIN_NET_NEW) {
     rejoin_net_drop();
   }
   return what;

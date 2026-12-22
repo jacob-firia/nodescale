@@ -278,7 +278,9 @@ static void link_check(void *arg)
   bool listening = gw_listening();
   uint32_t rnd = otRandomNonCryptoGetUint32();
   unlock();
-  if (s_admitted && s_dataset_len == 0 && s_join != JOIN_IDLE) {
+  // Only on the old network (attaching or attached) or with its copy held: never
+  // while the node joins as one with no network.
+  if (s_admitted && s_dataset_len == 0 && (s_join == JOIN_ATTACHING || thread_rejoin_holds_old(&s_rejoin))) {
     // Not listening holds the clock on the old network; only the gateway heard
     // confirms a new one.
     if (heard || (!listening && s_rejoin.phase == THREAD_REJOIN_IDLE)) {
@@ -435,30 +437,56 @@ static void set_admitted(bool admitted)
 
 // --- asking again (thread_rejoin.h; rejoin_net.h keeps the old network).
 
-// Back to the old network: its dataset from the copy, and Thread on to attach to
-// it. AppMain.
+// The extended address the node had on the old network: a joiner attempt sets
+// the MAC's to the joiner ID and leaves it there when no one admits it, and the
+// old network's neighbors know the node by the one it had.
+static otExtAddress s_ext_before;
+static bool s_ext_saved;
+
+// Stack lock held, Thread off. The old network back from the copy, with the
+// extended address it had there. A copy OpenThread refuses is dropped: it
+// would be refused again, and the node then joins as one with no network.
+static bool old_net_put_back(void)
+{
+  bool ok = rejoin_net_put_back(s_instance);
+  if (ok && s_ext_saved) {
+    (void)otLinkSetExtendedAddress(s_instance, &s_ext_before);
+  }
+  if (!ok) {
+    rejoin_net_drop();
+  }
+  s_ext_saved = false;
+  return ok;
+}
+
+// Back to the old network, and Thread on to attach to it. AppMain.
 static void old_net_rejoin(void)
 {
   lock();
   otJoinerStop(s_instance);
   (void)otThreadSetEnabled(s_instance, false);
-  bool ok = rejoin_net_put_back(s_instance);
+  bool ok = old_net_put_back();
   otError err = OT_ERROR_FAILED;
   if (ok) {
     sync_radio_frame_counter();
     err = enable_thread();
   }
   unlock();
-  if (ok && err == OT_ERROR_NONE) {
-    app_log_info("Thread: back on the network it held\n");
+  if (!ok) {
+    // No old network to go back to: join as a node with no network does, until admitted.
+    app_log_level(APP_LOG_LEVEL_ERROR, "Thread: the network it held was not put back; joining\n");
+    set_admitted(false);
+    begin_join();
+  } else {
+    if (err != OT_ERROR_NONE) {
+      // link_check turns Thread on again after RESTORE_AFTER_MS.
+      app_log_level(APP_LOG_LEVEL_ERROR, "Thread: back on the network it held, but Thread did not start (%d)\n",
+                    (int)err);
+    } else {
+      app_log_info("Thread: back on the network it held\n");
+    }
     s_join = JOIN_ATTACHING;
     s_detached_since_ms = 0;
-  } else {
-    // No old network to go back to: ask as a node with no network does, until admitted.
-    app_log_level(APP_LOG_LEVEL_ERROR, "Thread: the network it held was not put back (%d); joining\n", (int)err);
-    rejoin_net_drop();
-    thread_rejoin_init(&s_rejoin, get_system_time_ms());
-    begin_join();
   }
   post_link_check();
 }
@@ -475,10 +503,13 @@ static void rejoin_act(thread_rejoin_action_t action)
       lock();
       otJoinerStop(s_instance);
       (void)otThreadSetEnabled(s_instance, false);
+      s_ext_before = *otLinkGetExtendedAddress(s_instance);
+      s_ext_saved = true;
       bool left = rejoin_net_leave(s_instance);
       if (!left) {
         rejoin_net_drop();   // a copy of the dataset unchanged, if step 1 was all
-        (void)enable_thread();
+        s_ext_saved = false;
+        (void)enable_thread();   // else link_check turns it on after RESTORE_AFTER_MS
       }
       unlock();
       if (!left) {
@@ -502,19 +533,18 @@ static void rejoin_act(thread_rejoin_action_t action)
   }
 }
 
-// Leaving or replacing the network while an ask runs, or before an admission is
-// confirmed: the old network goes back into OpenThread, so the next start
-// rejoins it, and the copy goes. AppMain.
-static void rejoin_abandon(void)
+// At a stop or a start (thread_rejoin_stopping, thread_rejoin_starting): RESTORE
+// puts the old network back with Thread left off; the stop or start goes on
+// from there. AppMain.
+static void rejoin_put_back_off(thread_rejoin_action_t action)
 {
-  if (thread_rejoin_holds_old(&s_rejoin)) {
+  if (action == THREAD_REJOIN_RESTORE) {
     lock();
     otJoinerStop(s_instance);
     (void)otThreadSetEnabled(s_instance, false);
-    (void)rejoin_net_put_back(s_instance);
+    (void)old_net_put_back();
     unlock();
   }
-  thread_rejoin_init(&s_rejoin, get_system_time_ms());
   s_rejoining = false;
 }
 
@@ -807,7 +837,7 @@ static void begin_join(void)
 // Stop joining and leave the network. AppMain.
 static void stop_thread(void)
 {
-  rejoin_abandon();
+  rejoin_put_back_off(thread_rejoin_stopping(&s_rejoin));
   s_join = JOIN_IDLE;
   s_discover_seq++;
   lock();
@@ -824,8 +854,10 @@ static void stop_thread(void)
 static bool admitted_network_stored(void)
 {
   otOperationalDataset ds;
+  // A dataset on the broadcast PAN (an ask's, its copy lost) is none: Thread
+  // would form a partition of its own on a random PAN.
   bool held = otDatasetGetActive(s_instance, &ds) == OT_ERROR_NONE && ds.mComponents.mIsNetworkKeyPresent &&
-              ds.mComponents.mIsPanIdPresent && ds.mComponents.mIsChannelPresent;
+              ds.mComponents.mIsPanIdPresent && ds.mPanId != OT_PANID_BROADCAST && ds.mComponents.mIsChannelPresent;
   // The network key: no copy left on the stack. A memset of a local read no more is
   // a dead store the compiler may drop; secure_zero's stores it keeps.
   secure_zero(&ds, sizeof ds);
@@ -834,7 +866,9 @@ static bool admitted_network_stored(void)
 
 static int start_thread(void)
 {
-  rejoin_abandon();
+  // The host sends ot_start again after every reset of either chip: an admission
+  // being confirmed goes on, an ask running ends with the old network back.
+  rejoin_put_back_off(thread_rejoin_starting(&s_rejoin, get_system_time_ms(), s_dataset_len > 0));
   s_discover_seq++;
   lock();
   otJoinerStop(s_instance);
@@ -1537,9 +1571,12 @@ void svc_net_init(void)
     app_log_info("Thread: an ask to be admitted again was cut short; the network it held is back\n");
   } else if (left == REJOIN_NET_NEW) {
     app_log_info("Thread: admitted to a new network before a reset; waiting to hear the gateway there\n");
+    // start_thread keeps it (thread_rejoin_starting) when the host's ot_start comes.
     thread_rejoin_init_confirming(&s_rejoin, now);
   } else if (left == REJOIN_NET_FAILED) {
+    // No usable network: it joins as a node with no network does, until admitted.
     app_log_level(APP_LOG_LEVEL_ERROR, "Thread: the network it held before asking again was not put back\n");
+    set_admitted(false);
   }
   lock();
   otError err = otSetStateChangedCallback(s_instance, ot_state_changed, NULL);

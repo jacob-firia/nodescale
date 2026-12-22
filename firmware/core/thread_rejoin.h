@@ -45,10 +45,10 @@
  *   that asks in it.
  *
  *   THREAD_REJOIN_SLOW_MS, 30 minutes (25 to 35, random): the spacing after
- *   that. Each ask rewrites the node's stored network twice; at one ask every
- *   5 minutes for good, that wears its NVM out in about six years, so after
- *   two hours it asks less often. A node added later needs an add window of
- *   36 minutes or more (the commissioner allows up to an hour).
+ *   that. Each ask writes the node's stored network twice and its copy once;
+ *   at one ask every 5 minutes for good, that wears its NVM out in about six
+ *   years, so after two hours it asks less often. A node added later needs an
+ *   add window of 36 minutes or more.
  *
  *   THREAD_REJOIN_CONFIRM_MS, 5 minutes: an admitted node that has not heard
  *   the gateway on the new network this long goes back to the old one. An
@@ -185,6 +185,40 @@ static inline thread_rejoin_action_t thread_rejoin_result(thread_rejoin_t *r, ui
   return THREAD_REJOIN_RESTORE;
 }
 
+/* Whether the caller holds the old network's copy. */
+static inline bool thread_rejoin_holds_old(const thread_rejoin_t *r)
+{
+  return r->phase != THREAD_REJOIN_IDLE;
+}
+
+/* Thread stopped (the host's `ot_stop`). An ask running ends with the old
+ * network put back (RESTORE, without attaching: Thread stays off); an
+ * admission being confirmed stays, its new network kept for the next start. */
+static inline thread_rejoin_action_t thread_rejoin_stopping(thread_rejoin_t *r)
+{
+  if (r->phase != THREAD_REJOIN_ASKING) {
+    return THREAD_REJOIN_NONE;
+  }
+  r->phase = THREAD_REJOIN_IDLE;
+  return THREAD_REJOIN_RESTORE;
+}
+
+/* Thread started (the host's `ot_start`, which it sends again after every
+ * reset of either chip). @p typed: with a dataset of its own, which replaces
+ * the admitted network, so the old copy goes back first and is dropped. An ask
+ * running ends as at a stop; an admission being confirmed goes on, from @p now,
+ * on the new network. */
+static inline thread_rejoin_action_t thread_rejoin_starting(thread_rejoin_t *r, uint64_t now, bool typed)
+{
+  if (r->phase == THREAD_REJOIN_CONFIRMING && !typed) {
+    r->confirm_by_ms = now + THREAD_REJOIN_CONFIRM_MS;
+    return THREAD_REJOIN_NONE;
+  }
+  bool held = thread_rejoin_holds_old(r);
+  thread_rejoin_init(r, now);
+  return held ? THREAD_REJOIN_RESTORE : THREAD_REJOIN_NONE;
+}
+
 /* An ask that could not be made (the copy not kept, or the dataset not
  * changed): the node stays on the old network, the next ask on schedule. */
 static inline void thread_rejoin_cancel(thread_rejoin_t *r)
@@ -192,12 +226,6 @@ static inline void thread_rejoin_cancel(thread_rejoin_t *r)
   if (r->phase == THREAD_REJOIN_ASKING) {
     r->phase = THREAD_REJOIN_IDLE;
   }
-}
-
-/* Whether the caller holds the old network's copy. */
-static inline bool thread_rejoin_holds_old(const thread_rejoin_t *r)
-{
-  return r->phase != THREAD_REJOIN_IDLE;
 }
 
 #endif /* THREAD_REJOIN_H */
