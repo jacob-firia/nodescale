@@ -461,7 +461,7 @@ static void case_no_scan_after(void)
   CHECK(s_discovers == 1 && s_enabled);
   net_thread_link_keep_off();
   s_role = OT_DEVICE_ROLE_DISABLED;
-  run_ticks(24);
+  run_ticks(40);            // past the 3 minutes a detached node scans after
   CHECK(s_discovers == 1 && !s_enabled);
 }
 
