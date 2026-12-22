@@ -26,9 +26,15 @@ static bool reverting(const fw_trial_t *t)
   return t->rec.state == FW_TRIAL_REVERTING || t->rec.state == FW_TRIAL_AWAITING;
 }
 
+// A reverting record's installs of the previous core, without its mark.
+static uint8_t installs(const fw_trial_t *t)
+{
+  return (uint8_t)(t->rec.from_boots & ~FW_TRIAL_COMMIT_MARK);
+}
+
 bool fw_trial_gave_up(const fw_trial_t *t)
 {
-  return reverting(t) && t->rec.from_boots > FW_TRIAL_MAX_INSTALLS;
+  return reverting(t) && installs(t) > FW_TRIAL_MAX_INSTALLS;
 }
 
 // An awaiting node's boots per fetch made at once after boot: 1 at first,
@@ -105,7 +111,7 @@ void fw_trial_boot(fw_trial_t *t, const fw_trial_record_t *saved, float running)
         clear(t);
       } else if (fw_trial_gave_up(t)) {
         return;  // nothing to count: no fetch and no install follows
-      } else if (t->rec.from_boots == FW_TRIAL_MAX_INSTALLS) {
+      } else if (installs(t) == FW_TRIAL_MAX_INSTALLS) {
         // Every install booted this core again: the bootloader refuses the
         // previous one. Its staged image would be armed and installed again at
         // each boot, for good, so it goes, and the node stays as it is.
@@ -158,9 +164,11 @@ void fw_trial_commit(fw_trial_t *t, float version, float running)
   t->drop_staged = false;  // the slot's image now is the one committed: nothing of the take-back's to drop
   if (reverting(t) && fw_version_eq(version, t->rec.prev_version)) {
     // The revert's own install: its record stands until the previous core
-    // runs. It is written again all the same, so that an NVM that takes no
-    // write refuses the commit: the install could not be counted either.
+    // runs. Its mark changes at each commit, so that the save writes (NVM
+    // skips a write of the bytes it holds) and an NVM that takes no write
+    // refuses the commit: the install could not be counted either.
     t->installing = true;
+    t->rec.from_boots ^= FW_TRIAL_COMMIT_MARK;
     t->dirty = true;
     return;
   }
@@ -196,7 +204,7 @@ void fw_trial_commit(fw_trial_t *t, float version, float running)
 
 void fw_trial_rebooting(fw_trial_t *t)
 {
-  if (t->installing && reverting(t) && t->rec.from_boots < FW_TRIAL_MAX_INSTALLS) {
+  if (t->installing && reverting(t) && installs(t) < FW_TRIAL_MAX_INSTALLS) {
     t->rec.from_boots++;
     t->dirty = true;
   }
