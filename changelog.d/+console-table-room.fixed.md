@@ -1,1 +1,0 @@
-The node console holds 40 C commands, and a command registered past its table is no longer dropped without a word: make test fails when the tree registers more commands than the table holds (counting registrations in headers, and not those in comments), and a node logs an error naming any command it has no room for.

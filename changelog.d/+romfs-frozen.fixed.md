@@ -1,1 +1,0 @@
-A node installs application bundles again, and one with no application starts: the core's module for laying out an application's image was missing from the node's frozen modules, so every install and every start that checked the safe hold failed to import it.

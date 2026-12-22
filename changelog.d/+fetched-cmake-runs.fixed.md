@@ -1,1 +1,0 @@
-`firmware/build.sh` runs on a machine with no cmake or ninja of its own: the copies the toolchain fetch installs are made executable when their packages arrive without the bit, and so are the ctest, cpack and ccmake beside the fetched cmake.

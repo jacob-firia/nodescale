@@ -1,1 +1,0 @@
-A core update whose self-recovery trial record cannot be written to NV is refused, and the node reports a write error. Before, the node rebooted into the new core anyway, with no trial to put the old core back if the new one was bad.

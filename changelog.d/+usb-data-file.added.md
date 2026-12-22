@@ -1,1 +1,0 @@
-The USB update session takes a fourth target, a data file named in `fg_init`, written and checked in the slot under a data fetch's rules and then READY to the application as a fetched file is; the session's own hold on the slot no longer refuses it (core 1.7). `nodescale._fetch.state()` gains a sixth field, the file's name.
