@@ -145,9 +145,10 @@ previous core a revert holds armed for its install (§2.3), whatever the goal na
 
 The gateway writes `fwMainCmt = <version>`. `fw_slot_commit_if_armed()` accepts only the armed
 version with no check pending; it reports COMMITTING, sets the image to bootload and reboots
-into the bootloader (`bootloader_rebootAndInstall()`) through the runtime's one reset path 200 ms
-after its log line, which names the cause. The reboot cannot be lost: its timer tries again
-whenever the event queue is full, and where the timer cannot run the node reboots at once.
+into the bootloader (`bootloader_rebootAndInstall()`) through the runtime's one reset path,
+200 ms to about a second after its log line, which names the cause. The update manager's one-second
+tick makes it (`fw_slot_poll()`), in the main loop, so a tick lost to a full event queue only
+delays it.
 `fwMainCmt` is not NV, so it is 0 again in the image that boots. The bootloader installs the image
 only at that reboot: setting it to bootload writes nothing, so any other reset before it boots
 the running core again. A reset mid-install installs again only when the bootloader's boot check
@@ -217,7 +218,7 @@ policy is `core/ota/fw_trial.c`, pure and host-tested; the port's half is
   kept for the next boot, and this one runs with no trial.
 - **The confirm** clears the record. A confirm that comes late, while the revert is still
   fetching, also cancels it: a core that reaches the gateway is good. From a commit to its
-  reboot (200 ms) the trial does nothing but finish writing its record: the tick that runs then is the outgoing core's, whose
+  reboot (about a second at most) the trial does nothing but finish writing its record: the tick that runs then is the outgoing core's, whose
   registration and uptime say nothing about the new one, so it neither confirms nor starts a revert.
 - **The revert** fetches the previous core by TFTP (`main-v<M>_<m>.gbl`, §2.1) from the gateway
   the node knows, and once the slot holds it checked and armed, commits it as in §2.2. The goal
