@@ -121,9 +121,13 @@ Ecode_t nvm3_getObjectInfo(nvm3_Handle_t *h, nvm3_ObjectKey_t key, uint32_t *typ
   return ECODE_NVM3_OK;
 }
 
+static bool s_staged_unreadable;
 Ecode_t nvm3_readData(nvm3_Handle_t *h, nvm3_ObjectKey_t key, void *value, size_t len)
 {
   (void)h;
+  if (key == NV_KEY_FW_STAGED_IMAGE && s_staged_unreadable) {
+    return 0xF0FFu;   // any error but "no such object"
+  }
   if (key == NV_KEY_FW_STAGED_IMAGE && s_staged_len == len) {
     memcpy(value, s_staged_nv, len);
     return ECODE_NVM3_OK;
@@ -564,6 +568,11 @@ void reset_prepare(const char *reason)
 // The core's own trial after a commit (fw_trial_port.c); test_fw_trial.c covers it.
 // With s_trial_unsaved, its record does not write.
 static bool s_trial_unsaved;
+static bool s_drop_owed;   // the trial still has a staged record to delete
+bool fw_trial_port_drop_owed(void)
+{
+  return s_drop_owed;
+}
 static int s_trial_commits;
 
 bool fw_trial_port_committing(float version)
@@ -1668,7 +1677,7 @@ static void the_commit_reboot_is_never_lost(void)
   uint32_t due = s_reboot_ms + COMMIT_DELAY_MS;
   s_now_ms = due - 1u;
   fw_slot_poll();
-  CHECK(s_reboots == reboots && fw_slot_committing());   // too soon
+  CHECK(s_reboots == reboots && fw_slot_committing() && fw_slot_rebooting());   // too soon
   s_timer_refuse = true;
   fill_queue();
   drain_timer();
@@ -2359,8 +2368,9 @@ static void runs_base_of(const uint8_t *delta, uint32_t len)
 // its base (hand-made, below). One refused for its base (an image of another
 // bundle or none, a header naming another base's length, or a base that is not
 // the bundle app.hash names: another bundle's hash, none, or a header naming
-// another base, its file's CRC-32 good) is refused before its expansion erases
-// a page: nothing is written but the transit file's own pages. The node then
+// another base, its file's CRC-32 good), or met while a bundle is on trial
+// (app.hash still names the one before it), is refused before its expansion
+// erases a page: nothing is written but the transit file's own pages. The node then
 // fetches the bundle in transit, or whole.
 static void a_delta_that_does_not_make_the_bundle(void)
 {
@@ -2374,6 +2384,7 @@ static void a_delta_that_does_not_make_the_bundle(void)
     uint32_t at;        // the delta's byte changed, or 0
     uint8_t xor_with;
     const char *hash;   // app.hash, or NULL for the base's
+    bool trial;         // a bundle is on trial
   } cases[] = {
     { "not the delta's base", 1, 0, 0, NULL },
     { "not the delta's base", 2, 0, 0, NULL },
@@ -2383,6 +2394,9 @@ static void a_delta_that_does_not_make_the_bundle(void)
     { "running bundle is not the delta's base", 0, 0, 0, "0123456789abcdef" },
     { "running bundle is not the delta's base", 0, 0, 0, "" },
     { "running bundle is not the delta's base", 0, BUNDLE_Z_HEADER_LEN + 3, 0x10, NULL },   // the base's id
+    // On trial: app.hash names the delta's base, and the image is the bundle
+    // on trial, one byte off that base.
+    { "on trial", 3, 0, 0, NULL, true },
   };
   char base_hash[APP_HASH_CHARS];
   memcpy(base_hash, features_get_app()->hash, sizeof base_hash);
@@ -2404,7 +2418,9 @@ static void a_delta_that_does_not_make_the_bundle(void)
     (void)snprintf(features_get_app()->hash, APP_HASH_CHARS, "%s", cases[i].hash ? cases[i].hash : base_hash);
     slot_area_t a = area();
     uint32_t below = P - slot_area_pages(&a);
+    s_trial = cases[i].trial;
     fw_slot_check_result_t r = transit_in(bad, s_fpd_len);
+    s_trial = false;
     memcpy(features_get_app()->hash, base_hash, sizeof base_hash);
     if (r != FW_SLOT_CHECK_VERIFY_FAILED || strstr(fw_slot_expand_why(), cases[i].why) == NULL) {
       printf("  delta case %zu: result %d, why \"%s\"\n", i, (int)r, fw_slot_expand_why());
@@ -2413,7 +2429,7 @@ static void a_delta_that_does_not_make_the_bundle(void)
           fw_slot_expand_why()[0] != '\0');
     CHECK(fw_slot_app_staged_size() == 0 && !fw_slot_check_pending() && !s_z.active && s_z.segs == NULL);
     CHECK(cases[i].image == 1 ? image_is(0xA1) : cases[i].image == 2 || image_holds(image, s_romfs_len));
-    if (strstr(cases[i].why, "delta's base") != NULL) {
+    if (strstr(cases[i].why, "delta's base") != NULL || cases[i].trial) {
       for (uint32_t pg = 0; pg < P; pg++) {
         if (s_dl_touched[pg] && (pg < below - pages_of(s_fpd_len) || pg >= below)) {
           printf("  delta case %zu: page %u written\n", i, (unsigned)pg);
@@ -2626,6 +2642,49 @@ static void a_failed_drop_keeps_the_restores_retry(bool deletes)
   CHECK(fw_slot_begin(FW_IMAGE_MAIN, 65 * PAGE));
   fw_slot_poll();
   CHECK(!fw_slot_check_pending() && !s_restore_again);
+}
+
+// The boot's restore comes while the trial's drop is still owed (its delete
+// fails for seconds): the record is not checked, so its image is not armed. The
+// drop that lands leaves nothing to restore; one given up (a confirm) leaves
+// the record, which the poll then checks and arms.
+static void a_restore_waits_for_the_trials_drop(bool lands)
+{
+  boot(false);
+  download(FW_IMAGE_MAIN, 65, false);
+  CHECK(check(FW_IMAGE_MAIN, 2.5f, 65));
+  fw_slot_stage_record(FW_IMAGE_MAIN, 2.5f, crc32_update(0, SLOT, 65 * PAGE), 65 * PAGE);
+  size_t len = s_staged_len;
+  boot(true);
+  s_staged_len = len;
+  s_drop_owed = s_staged_delete_fails = true;
+  CHECK(!fw_slot_drop_staged(2.5f));
+  fw_slot_restore_staged();
+  for (int i = 0; i < 3; i++) {
+    fw_slot_poll();
+    drain_timer();
+    CHECK(!fw_slot_check_pending() && fw_slot_armed_version() == 0.0f && s_staged_len == len);
+  }
+  s_staged_delete_fails = false;
+  if (lands) {
+    CHECK(fw_slot_drop_staged(2.5f) && s_staged_len == 0);
+  }
+  s_drop_owed = false;
+  fw_slot_poll();
+  drain_timer();
+  CHECK(fw_slot_armed_version() == (lands ? 0.0f : 2.5f) && !fw_slot_check_pending());
+}
+
+// A record that never reads, while NV still deletes: the drop cannot tell whose
+// it is, so the restore, which clears any such record, does not wait for it.
+static void a_record_that_does_not_read_ends_the_wait(void)
+{
+  boot_with_record(FW_IMAGE_MAIN, 2.5f);
+  s_drop_owed = s_staged_unreadable = true;
+  CHECK(!fw_slot_drop_staged(2.5f) && s_staged_len != 0);
+  fw_slot_restore_staged();
+  CHECK(s_staged_len == 0 && !s_restore_again && fw_slot_drop_staged(2.5f));
+  s_drop_owed = s_staged_unreadable = false;
 }
 
 // ----------------------------------------- a core as a delta (core_z.c)
@@ -3180,7 +3239,8 @@ static void cd_failed(node_properties_t *w)
 {
   CHECK(page_erased(0) && slot_gbl_len() == 0);
   CHECK(w->fwMainSta == FW_OTA_DOWNLOADING && w->fwMainErr == FW_OTA_ERR_NONE && w->fwMainCmt == 0.0f && w->fwMainArm == 0.0f);
-  CHECK(!fw_slot_committing() && !fw_slot_check_pending() && fw_slot_armed_version() == 0.0f && s_staged_len == 0);
+  CHECK(!fw_slot_committing() && !fw_slot_rebooting());
+  CHECK(!fw_slot_check_pending() && fw_slot_armed_version() == 0.0f && s_staged_len == 0);
   CHECK(fw_slot_delta_refused(CD_GOAL) && s_bootload_sets == 0 && reboots_posted() == 0);
   CHECK(s_take_at == 0 && !s_released);
   CHECK(app_area_place(PAGE, false) == APP_AREA_OK);
@@ -3615,6 +3675,9 @@ int main(int argc, char *argv[])
   a_take_back_drops_only_its_own_commit();
   a_failed_drop_keeps_the_restores_retry(false);
   a_failed_drop_keeps_the_restores_retry(true);
+  a_restore_waits_for_the_trials_drop(true);
+  a_restore_waits_for_the_trials_drop(false);
+  a_record_that_does_not_read_ends_the_wait();
   if (argc >= 3) {
     s_fpk_len = read_file(argv[1], s_fpk, sizeof s_fpk);
     s_fpz_len = read_file(argv[2], s_fpz, sizeof s_fpz);
