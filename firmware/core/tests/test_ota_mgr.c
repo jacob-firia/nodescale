@@ -348,6 +348,19 @@ static void a_coprocessors_error_waits(void)
     CHECK(s_fetch_done != NULL && s_fetching == target);
   }
   fetch_ends(FW_FETCH_OK);
+  // An error that ends with no download ends its wait too.
+  *fed.sta = FW_OTA_ERROR;
+  s_now_ms += HOLDOFF_MS;
+  s_ota_tick(NULL);
+  float goal = *fed.goal;
+  *fed.goal = 0.0f;
+  *fed.sta = FW_OTA_IDLE;
+  s_ota_tick(NULL);
+  s_now_ms += 2u * ERROR_HOLDOFF_MS;
+  *fed.goal = goal;
+  *fed.sta = FW_OTA_ERROR;
+  s_ota_tick(NULL);
+  CHECK(s_fetch_done == NULL);
   *fed.goal = 0.0f;
 }
 
