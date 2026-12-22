@@ -28,12 +28,14 @@ cat > "$TMP/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 # docker compose --ansi never --project-directory D <verb> ..., or docker inspect -f F <id>
 if [ "$1" = inspect ]; then
+    [ ! -e "$RADIO_TEST/inspectfail" ] || { echo "No such container: $4" >&2; exit 1; }
     [ -e "$RADIO_TEST/nomount-$4" ] && echo /config || echo /run/nodescale-radio-busy
     exit 0
 fi
 shift 5
 case "$1" in
-    ps) if [ "$2" = -a ]; then echo "c-$4"; exit 0; fi
+    ps) [ ! -e "$RADIO_TEST/composefail" ] || { echo "compose: failed" >&2; exit 1; }
+        if [ "$2" = -a ]; then [ -z "${4:-}" ] || echo "c-$4"; exit 0; fi
         ls "$NODESCALE_DIR/radio-busy" 2> /dev/null | tr '\n' ' ' > "$RADIO_TEST/busy-at-ps"; cat "$RADIO_TEST/running" ;;
     *) echo "docker $*" >> "$RADIO_TEST/log"
        [ "$*" != "stop openthread" ] || [ ! -e "$RADIO_TEST/slow" ] || sleep 1 ;;
@@ -216,5 +218,17 @@ expect "a radio service container without radio-busy/ is refused, saying how to 
 run 'wisun-br' 0 probe subghz
 expect "and a radio whose services all have it is not" '[ $RC = 0 ]'
 rm -f "$TMP/nomount-c-zigbee2mqtt"
+
+touch "$TMP/composefail"
+run 'wisun-br' 0 flash subghz /x.gbl
+expect "a compose that cannot list the containers is refused, not taken for none" \
+    '[ $RC = 1 ] && [ -z "$LOG" ] && grep -q "could not list" "$TMP/err" && [ ! -e "$G/radio-stopped" ] && [ -z "$(ls "$G/radio-busy")" ]'
+rm -f "$TMP/composefail"
+
+touch "$TMP/inspectfail"
+run 'wisun-br' 0 flash subghz /x.gbl
+expect "a container that cannot be read is refused, and said so" \
+    '[ $RC = 1 ] && [ -z "$LOG" ] && grep -q "could not read the wisun-br container" "$TMP/err"'
+rm -f "$TMP/inspectfail"
 
 if [ "$fails" = 0 ]; then echo "test_radio_command: all passed"; else echo "test_radio_command: $fails failed"; exit 1; fi

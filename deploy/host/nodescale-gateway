@@ -1705,11 +1705,16 @@ radio_tool() { echo "${NODESCALE_RADIO:-$(dirname "$0")/nodescale-radio}"; }
 # radio_mounts_ok <radio>: each of the radio's services that has a container sees radio-busy/.
 # One created before the mount was added would not wait, so the command refuses.
 radio_mounts_ok() {
-    local svc id rc=0
+    local svc id ids mounts rc=0
+    # An empty answer must mean no container, not a compose that failed: ask once, unhidden.
+    compose ps -a -q > /dev/null || { say "docker compose could not list this gateway's containers: nothing done"; return 1; }
     for svc in $(radio_services "$1"); do
-        for id in $(compose ps -a -q "$svc" 2> /dev/null); do
-            docker inspect -f '{{range .Mounts}}{{.Destination}}{{"\n"}}{{end}}' "$id" 2> /dev/null \
-                | grep -qx /run/nodescale-radio-busy && continue
+        ids="$(compose ps -a -q "$svc" 2> /dev/null)" || continue   # not a service on this gateway
+        for id in $ids; do
+            if ! mounts="$(docker inspect -f '{{range .Mounts}}{{.Destination}}{{"\n"}}{{end}}' "$id")"; then
+                say "could not read the $svc container ($id): nothing done; try again"; rc=1; continue
+            fi
+            grep -qx /run/nodescale-radio-busy <<< "$mounts" && continue
             say "the $svc container predates radio-busy/ and would not wait for this command:"
             say "recreate it first (cd $DIR && docker compose up -d --force-recreate $svc, or install.sh again)"
             rc=1
@@ -1816,7 +1821,9 @@ cmd_radio() {
     if ! { mkdir -p "$DIR/radio-busy" && (cd "$DIR/radio-busy" && touch "${busy[@]}"); }; then
         say "could not write $DIR/radio-busy"; exit 1
     fi
-    running="$(compose ps --services --status running 2> /dev/null)"
+    if ! running="$(compose ps --services --status running)"; then
+        say "docker compose could not list the running services: nothing done"; rm -f "$DIR"/radio-busy/*; exit 1
+    fi
     for svc in $(radio_services "$which"); do
         grep -qx "$svc" <<< "$running" && stop+=("$svc")
     done
