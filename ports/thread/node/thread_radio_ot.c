@@ -116,7 +116,14 @@ static void tx_power_tick(void *arg)
   }
   int8_t radio;
   if (!net_thread_ot_set_tx_power(want, &radio)) {
-    core_log(APP_LOG_LEVEL_WARNING, "Thread transmit power %d dBm refused; trying again\n", (int)want);
+    // Tried each tick; said once for each value refused.
+    static bool s_refused;
+    static int8_t s_refused_dbm;
+    if (!s_refused || s_refused_dbm != want) {
+      core_log(APP_LOG_LEVEL_WARNING, "Thread transmit power %d dBm refused; trying again\n", (int)want);
+      s_refused = true;
+      s_refused_dbm = want;
+    }
     return;
   }
   s_applied = true;

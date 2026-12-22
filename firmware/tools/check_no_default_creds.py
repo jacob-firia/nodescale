@@ -11,7 +11,7 @@ A secure image takes its network credentials from the owner, so it must hold
 none of the ones this repository ships, all of them public:
 
   - the default Thread network key (COPROC_LINK_THREAD_DEFAULT_KEY), which the
-    coprocessor's join by name builds its dataset with: anyone can join a network
+    join by name builds its dataset with: anyone can join a network
     formed with it. That is the framework's key in core/coproc_link/coproc_link.h and,
     with --thread-key-header, a product's own, from the header
     cmake/thread_key.cmake writes into the build folder (secure_build.sh passes
@@ -20,9 +20,9 @@ none of the ones this repository ships, all of them public:
     (tools/wisun_credentials.py's demo_blocks()), as DER or as any line of its
     PEM text.
 
-It must also hold none of the join by name (NAME_JOIN): the coprocessor's scan
-for a network by its name and the main SoC's `thread name`, each found by text
-only it logs or prints. A secure node joins Thread only with the dataset
+It must also hold none of the join by name (NAME_JOIN): the scan for a network
+by its name, on the coprocessor or a one-chip node, and the main SoC's `thread
+name`, each found by text only it logs or prints. A secure node joins Thread only with the dataset
 typed at its USB. The release images are stripped and built with LTO, so their
 symbols say nothing; the text is in the image that ships. A dev image holds all
 of these, which is how the check shows it can see them. tools/secure_build.sh
@@ -49,12 +49,14 @@ from wisun_credentials import CredentialError, demo_blocks  # noqa: E402
 
 COPROC_LINK_H = os.path.join(FIRMWARE, "core", "coproc_link", "coproc_link.h")
 
-# The join by name, by text only it has: wp2_mg24_app/svc_net.c's scan for the
-# network's name (begin_discovery, discover_done), which builds its dataset
-# with the default key, and ports/thread/node/net_thread_mesh.c's `thread name`.
+# The join by name, by text only it has: the scan for the network's name
+# (begin_discovery, discover_done), which builds its dataset with the default
+# key, in wp2_mg24_app/svc_net.c and, on one chip, ports/thread/node/
+# net_thread_ot.c, which log the same lines; and
+# ports/thread/node/net_thread_mesh.c's `thread name`.
 NAME_JOIN = (
-    ("the coprocessor's join by name", b'Thread: scanning %s for "%s"'),
-    ("the coprocessor's join by name", b'" not heard; scanning again in'),
+    ("the join by name", b'Thread: scanning %s for "%s"'),
+    ("the join by name", b'" not heard; scanning again in'),
     ("the main SoC's thread name", b"Thread network name set to"),
 )
 

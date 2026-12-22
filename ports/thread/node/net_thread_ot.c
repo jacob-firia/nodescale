@@ -38,6 +38,10 @@
 #include "sl_ot_rtos_adaptation.h"
 #include "tx_power.h"
 
+// Datagrams received and not yet read, 1,280 bytes each. The coprocessor keeps
+// 4 (wp2_mg24_app/svc_net.c) to cover the time a datagram waits for the serial
+// link to the main chip; here the core's own task reads them, so 2 is enough
+// and saves 2.5 KB of RAM. A board may set more.
 #ifndef NET_THREAD_OT_RX_SLOTS
 #define NET_THREAD_OT_RX_SLOTS  2
 #endif
@@ -89,9 +93,11 @@ static size_t s_dataset_len;
 static join_state_t s_join;
 static uint32_t s_discover_seq;
 static uint64_t s_detached_since_ms;
-static bool s_discover_all;
+#if !defined(NODESCALE_SECURE_BUILD)
+static bool s_discover_all;          // this pass scans the rest of the band
 static bool s_found;
 static otActiveScanResult s_best;
+#endif
 
 static net_link_cb_t s_link_cb;
 static void *s_link_ctx;
@@ -151,7 +157,9 @@ static net_link_state_t read_link_state(void)
   }
 }
 
+#if !defined(NODESCALE_SECURE_BUILD)
 static void begin_discovery(bool all);
+#endif
 
 static void link_check(void *arg)
 {
@@ -164,10 +172,15 @@ static void link_check(void *arg)
   if (s_join == JOIN_ATTACHING && state != NET_LINK_UP && state != NET_LINK_ROUTING) {
     if (s_detached_since_ms == 0) {
       s_detached_since_ms = now;
-    } else if (s_dataset_len == 0 && now - s_detached_since_ms >= REDISCOVER_AFTER_MS) {
+    }
+#if !defined(NODESCALE_SECURE_BUILD)
+    else if (s_dataset_len == 0 && now - s_detached_since_ms >= REDISCOVER_AFTER_MS) {
+      app_log_info("Thread: detached %lu s, scanning for \"%s\" again\n",
+                   (unsigned long)((now - s_detached_since_ms) / 1000U), s_name);
       begin_discovery(false);
       state = NET_LINK_JOINING;
     }
+#endif
   } else {
     s_detached_since_ms = 0;
   }
@@ -241,6 +254,12 @@ static otError enable_thread(void)
   return err;
 }
 
+#if !defined(NODESCALE_SECURE_BUILD)
+// The join by name, which builds its dataset with the public default key
+// (COPROC_LINK_THREAD_DEFAULT_KEY), as the coprocessor's does
+// (wp2_mg24_app/svc_net.c). A secure build has none of it: it joins only with
+// the dataset typed at USB (`thread join`).
+
 static bool stored_matches_name(void)
 {
   otOperationalDataset ds;
@@ -278,9 +297,10 @@ static void begin_discovery(bool all)
   }
   unlock();
   if (err != OT_ERROR_NONE) {
+    app_log_level(APP_LOG_LEVEL_WARNING, "Thread: discovery did not start (%d), retrying\n", (int)err);
     post_event_handler_delayed(discover_retry, (void *)(uintptr_t)s_discover_seq, DISCOVER_RETRY_MS);
   } else {
-    app_log_info("Thread: scanning for \"%s\"\n", s_name);
+    app_log_info("Thread: scanning %s for \"%s\"\n", all ? "the band" : "channels 15, 20, 25", s_name);
   }
   post_link_check();
 }
@@ -294,6 +314,8 @@ static void discover_done(void *arg)
     if (!s_discover_all) {
       begin_discovery(true);
     } else {
+      app_log_info("Thread: \"%s\" not heard; scanning again in %lu s\n", s_name,
+                   (unsigned long)(DISCOVER_RETRY_MS / 1000U));
       post_event_handler_delayed(discover_retry, (void *)(uintptr_t)s_discover_seq, DISCOVER_RETRY_MS);
     }
     return;
@@ -346,6 +368,7 @@ static void discover_cb(otActiveScanResult *result, void *ctx)
     s_found = true;
   }
 }
+#endif   // !NODESCALE_SECURE_BUILD
 
 static void start_thread(void)
 {
@@ -362,14 +385,18 @@ static void start_thread(void)
       err = enable_thread();
     }
     unlock();
-    memset(&tlvs, 0, sizeof tlvs);
-    if (err == OT_ERROR_NONE) {
+    memset(&tlvs, 0, sizeof tlvs);   // the network key: no copy left on the stack
+    if (err != OT_ERROR_NONE) {
+      app_log_level(APP_LOG_LEVEL_ERROR, "Thread: dataset refused (%d)\n", (int)err);
+    } else {
+      app_log_info("Thread: attaching with the dataset given\n");
       s_join = JOIN_ATTACHING;
       s_detached_since_ms = 0;
     }
     post_link_check();
     return;
   }
+#if !defined(NODESCALE_SECURE_BUILD)
   lock();
   bool stored = stored_matches_name();
   otError err = stored ? enable_thread() : OT_ERROR_NONE;
@@ -382,6 +409,7 @@ static void start_thread(void)
   } else {
     begin_discovery(false);
   }
+#endif
 }
 
 // ----------------------------------------------------------------------- UDP
@@ -464,7 +492,11 @@ static void close_socket(struct net_udp *udp)
 static int port_init(net_link_cb_t link_cb, void *ctx)
 {
   if (s_name[0] == '\0' && s_dataset_len == 0) {
+#if defined(NODESCALE_SECURE_BUILD)
+    core_log(APP_LOG_LEVEL_ERROR, "ERROR: Thread: no dataset: a secure build joins only with thread join\n");
+#else
     core_log(APP_LOG_LEVEL_ERROR, "ERROR: Thread: no network configured\n");
+#endif
     return -1;
   }
   s_link_cb = link_cb;
@@ -592,9 +624,13 @@ const net_port_ops_t net_thread_link_port = {
 void net_thread_link_configure(const net_thread_link_config_t *config)
 {
   memset(s_name, 0, sizeof s_name);
+#if !defined(NODESCALE_SECURE_BUILD)
+  // A secure build never joins by name, which would use the public default
+  // key. It needs the dataset typed at USB (`thread join`).
   if (config->network_name != NULL) {
     strncpy(s_name, config->network_name, COPROC_LINK_THREAD_NAME_MAX);
   }
+#endif
   s_dataset_len = 0;
   if (config->dataset != NULL && config->dataset_len <= sizeof s_dataset) {
     memcpy(s_dataset, config->dataset, config->dataset_len);

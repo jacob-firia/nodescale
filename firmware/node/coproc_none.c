@@ -53,6 +53,19 @@ void coproc_link_client_clear_loop_max(void)
 {
 }
 
+// A link that never comes up sends no event and starts no session, so a
+// handler is never called.
+void coproc_link_client_on_event(const char *name, coproc_link_event_cb_t cb)
+{
+  (void)name;
+  (void)cb;
+}
+
+void coproc_link_client_on_session(coproc_link_session_cb_t cb)
+{
+  (void)cb;
+}
+
 const coproc_link_peer_t *coproc_link_client_peer(void)
 {
   static const coproc_link_peer_t s_none;
@@ -77,6 +90,12 @@ bool coproc_link_get_bool(QCBORDecodeContext *d)
 {
   (void)d;
   return false;
+}
+
+UsefulBufC coproc_link_get_bytes(QCBORDecodeContext *d)
+{
+  (void)d;
+  return (UsefulBufC){ NULL, 0 };
 }
 
 void coproc_link_args_enter(QCBORDecodeContext *d)
