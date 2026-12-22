@@ -135,17 +135,22 @@ _sdk_keep_lock() {
     [[ "$(_sdk_lock_deps <<<"$after")" == "$(_sdk_lock_deps <<<"$before")" ]] || return 0
     # Written beside it and moved over it, so pkg.lock is never half written; a
     # restore that fails leaves slt's rewrite, and the build goes on.
-    { printf '%s' "$before" > "$lock.restore.$$" && mv -f "$lock.restore.$$" "$lock"; } 2>/dev/null || true
+    { printf '%s' "$before" > "$lock.restore.$$" && mv -f "$lock.restore.$$" "$lock"; } 2>/dev/null ||
+        rm -f "$lock.restore.$$"
 }
 
 # pkg.lock's lines on stdin, trailing spaces dropped and blank lines skipped:
 # _sdk_lock_fixed prints every line outside the [dependency] table's entries, in
-# order; _sdk_lock_deps prints that table's entries, sorted.
+# order; _sdk_lock_deps prints that table's entries, sorted, each whole on one
+# line of its own: an entry runs on while a bracket or brace it opened is open
+# (those in a string or a comment aside), so a line that moves to another entry is a change, not a new order.
 _sdk_lock_fixed() {
     awk '{ sub(/[ \t\r]+$/, "") } /^\[/ { deps = ($0 == "[dependency]") } $0 == "" { next } !deps || /^\[/ { print }'
 }
 _sdk_lock_deps() {
-    awk '{ sub(/[ \t\r]+$/, "") } /^\[/ { deps = ($0 == "[dependency]"); next } $0 == "" { next } deps { print }' |
+    awk '{ sub(/[ \t\r]+$/, "") } depth <= 0 && /^\[/ { deps = ($0 == "[dependency]"); next } $0 == "" || !deps { next }
+         { s = $0; gsub(/"([^"\\]|\\.)*"|\047[^\047]*\047/, "", s); sub(/#.*/, "", s)
+           depth += gsub(/[[{]/, "", s) - gsub(/[]}]/, "", s); printf "%s%s", $0, (depth > 0 ? "\037" : "\n") }' |
         LC_ALL=C sort
 }
 

@@ -205,7 +205,7 @@ def _cli_run_probe(app, **kwargs):
             try:
                 return "ok " + cli.run(line)
             except OSError as e:
-                return "OSError %d" % e.args[0]
+                return "OSError " + str(e)
             except ValueError as e:
                 return "ValueError " + str(e)
         cli.register("probe", lambda line: answer(line.split(" ", 1)[1]))
@@ -226,28 +226,66 @@ def _cli_run_probe(app, **kwargs):
 
 def test_cli_run_on_a_dev_node(app):
     node = _cli_run_probe(app)
+    python = "ValueError a Python command: call it directly"
     assert node.cli("probe ot rloc16") == "ok 0x1c00"
     assert node.cli("probe dm node name 5") == "ok a value"
     assert node.cli("probe Version") == "ok core 1"                       # names match in any case
     assert node.cli("probe version\0dfu") == "ok core 1"                  # runs up to the NUL
     assert node.cli("probe dfu" + " " * 600 + "status") == "ok idle"      # runs its first 527 bytes
-    assert node.cli("probe nothing") == "ValueError unknown command nothing"
-    assert node.cli("probe dfu\nstatus") == "ValueError unknown command dfu\nstatus"  # no separator
-    assert node.cli("probe py x=1").startswith("ValueError py <statement>")
-    assert node.cli("probe py" + " " * 600 + "x").startswith("ValueError py <statement>")  # read whole
+    assert node.cli("probe nothing") == "ValueError unknown command"
+    assert node.cli("probe dfu\nstatus") == "ValueError unknown command"  # no separator
+    assert node.cli("probe py x=1") == python
+    assert node.cli("probe py" + " " * 600 + "x") == python  # read whole
     assert node.cli("probe version" + " a" * 16) == "ValueError too many arguments"
-    assert node.cli("probe env").endswith("is a Python command: call it directly")
+    assert node.cli("probe env") == python
     assert node.cli("probe nb" + " " * 525 + "x") == "ok 1 words"         # 528 bytes: cut at 527
     assert node.cli("probe nb" + " " * 524 + "x") == "ok 2 words"         # 527 bytes run whole
     assert node.cli("taken Version") == "Version is taken"                # a core reply, any case
     assert node.cli("taken ENV") == "ENV is taken"
+    assert node.cli("probe  ") == "ValueError empty command"
+
+
+@pytest.mark.parametrize("secure", [False, True])
+def test_cli_run_is_refused_inside_a_batch(app, secure):
+    node = app("""
+        from nodescale import cli, dm, sys
+        said = []
+        def run(line="version"):
+            try:
+                said.append(cli.run(line))
+            except RuntimeError as e:
+                said.append("RuntimeError " + str(e))
+            except TypeError as e:
+                said.append("TypeError " + str(e))
+        def tries(line):
+            dm.batch().__exit__(None, None, None)   # ends nothing
+            with dm.batch():
+                run(5)        # its type is looked at first
+                run()
+                with dm.batch():
+                    pass
+                run()         # the outer one still holds
+                run("")       # before the line is looked at
+            run()
+            try:
+                with dm.batch():
+                    raise KeyError
+            except KeyError:
+                run()         # an exception ends it too
+            return "; ".join(said)
+        cli.register("tries", tries)
+        sys.ready()
+    """, secure=secure)
+    node.core_commands["version"] = "core 1"
+    node.start()
+    refused = "RuntimeError not inside dm.batch()"
+    assert node.cli("tries") == "; ".join(["TypeError can't convert 'int' object to str implicitly"] + [refused] * 3 + ["core 1"] * 2)
 
 
 def test_cli_run_on_a_secure_node_runs_only_what_the_mesh_may(app):
-    import errno
-
     node = _cli_run_probe(app, secure=True)
-    eperm = "OSError %d" % errno.EPERM
+    eperm = "OSError [Errno 1] EPERM"
+    python = "ValueError a Python command: call it directly"
     assert node.cli("probe version") == "ok core 1"
     assert node.cli("probe dfu status") == "ok idle"
     assert node.cli("probe dm\tnode \tname") == "ok a value"     # tabs split words, as on the node
@@ -262,17 +300,17 @@ def test_cli_run_on_a_secure_node_runs_only_what_the_mesh_may(app):
     assert node.cli("probe Dfu status") == eperm
     assert node.cli("probe dfu STATUS") == eperm
     # What the node checks before the policy keeps its answer.
-    assert node.cli("probe dfu\nstatus") == "ValueError unknown command dfu\nstatus"
-    assert node.cli("probe py x=1").startswith("ValueError py <statement>")
-    assert node.cli("probe py\tx=1").startswith("ValueError py <statement>")
-    assert node.cli("probe PY x=1").startswith("ValueError py <statement>")
-    assert node.cli("probe \tpy x=1").startswith("ValueError py <statement>")
+    assert node.cli("probe dfu\nstatus") == "ValueError unknown command"
+    assert node.cli("probe py x=1") == python
+    assert node.cli("probe py\tx=1") == python
+    assert node.cli("probe PY x=1") == python
+    assert node.cli("probe \tpy x=1") == python
     assert node.cli("probe py") == eperm                                  # bare `py`: a core command
     assert node.cli("probe py \t ") == eperm                              # still bare
     assert node.cli("probe version" + " a" * 15) == eperm                 # 16 words: judged
     assert node.cli("probe version" + " a" * 16) == "ValueError too many arguments"
-    assert node.cli("probe env").endswith("is a Python command: call it directly")
-    assert node.cli("probe nothing") == "ValueError unknown command nothing"
+    assert node.cli("probe env") == python
+    assert node.cli("probe nothing") == "ValueError unknown command"
     # A line the node would run cut short: bytes, not characters, from 528.
     assert node.cli("probe version" + " " * 520) == "ok core 1"                  # 527 bytes
     assert node.cli("probe version" + " " * 521) == "ValueError line too long"   # 528 bytes
@@ -281,8 +319,8 @@ def test_cli_run_on_a_secure_node_runs_only_what_the_mesh_may(app):
     # Bytes that are not UTF-8 stay in their words, as the node compares bytes.
     assert node.cli("probeb dfu status") == "ok idle"
     assert node.cli("probeb dfu status\xff") == eperm
-    assert node.cli("probeb vers\xffion") == "ValueError unknown command vers\xffion"
-    assert node.cli("probeb \xffdfu status") == "ValueError unknown command \xffdfu"
+    assert node.cli("probeb vers\xffion") == "ValueError unknown command"
+    assert node.cli("probeb \xffdfu status") == "ValueError unknown command"
 
 
 def test_net_state_and_its_callback(app):

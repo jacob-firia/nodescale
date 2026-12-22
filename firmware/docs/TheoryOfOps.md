@@ -1129,10 +1129,13 @@ The order is bootloader, core, LittleFS, slot, NV store (**layout 2**,
 
 **The core's size** (core 1.4, `./build.sh firmware wp2_fg25_app`): release
 777,352 bytes, about 105 KB under the region's end, its compressed image file 509 KB (131 KB under the slot);
-debug 876,636 bytes, 8 KB under. A debug image is the first to stop fitting, though it is
-already as small as it can be made without giving up what it is for: it compiles MicroPython's
-`py/`, its LittleFS and the SDK's sources at `-Os`, leaving only the core's own code at `-Og`. The next
-reserve is `NDEBUG` for MicroPython in debug (about 25 KB, its `assert`s).
+debug 866,540 bytes, 26 KB under (after 0.7.1). A debug image is the first to stop fitting, so it
+gives up what it can spare: it compiles its sources at `-Os`, as a release does (MicroPython's
+`vm.c` at `-O3` in both, its `gc.c` in a release only), and leaves out MicroPython's own `assert`s
+(`NDEBUG`, 24 KB). It keeps its symbols and the `assert`s of the core, the port and the SDK, and does
+without LTO. To step through a file, or to chase a fault inside the interpreter with its `assert`s,
+drop it locally from the lists in `firmware/cmake/nodescale_core.cmake` or the project's
+`CMakeLists.txt`.
 
 **Why this order.** Only a bootloader update moves the slot, and nothing moves the NV store at the top,
 so the network, the feature mask, the goals and the application's NV values survive every

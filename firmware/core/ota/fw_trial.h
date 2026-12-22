@@ -97,7 +97,7 @@ typedef struct {
   bool committed;        /* this boot has committed a core: the trial waits for the reboot */
   bool drop_staged;      /* this boot took its own trial back, or gave its revert up, and the image of
                             the commit that never installed is still staged: the port drops it before
-                            the boot saves or arms it */
+                            the boot saves or arms it, or, while that fails, when the tick asks again */
   float drop_version;    /* that commit's core: the port drops a staged record of it and no other */
 } fw_trial_t;
 

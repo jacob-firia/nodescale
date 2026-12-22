@@ -20,7 +20,9 @@ steps by name in one table, s_steps. This reads the port and fails unless:
 
 It reads names, so it cannot see a step hidden in another helper.
 
-  trial_port_order.py <fw_trial_port.c>   exit 1 naming each problem
+  trial_port_order.py <fw_trial_port.c>               exit 1 naming each problem
+  trial_port_order.py --self-test <fw_trial_port.c>   plant each fault above in the port, and exit 1
+                                                      unless every one is found
 """
 import re
 import sys
@@ -110,11 +112,76 @@ def problems(text):
     return found
 
 
+# Each fault: its name, words of the problem it must raise, and the edits that plant it (each
+# old text is in the port once).
+FIELDS = "  .drop_staged = drop_staged,\n  .save = save_step,\n"
+INIT_STEPS = "  fw_trial_boot_steps(&s_trial, &s_steps, NULL);  // the policy's order, host-tested\n"
+TICK_STEPS = "      fw_trial_boot_steps(&s_trial, &s_steps, NULL);  // the boot's drop failed: the same steps again\n"
+DROP_IF = "  if (!fw_slot_drop_staged(s_trial.drop_version)) {\n"
+DROP_FAILS = """took its trial back\\n",
+           (double)FW_MAIN_VERSION);
+  return true;
+"""
+FAULTS = [
+    ("the fields swapped", "s_steps is",
+     [(FIELDS, "  .drop_staged = save_step,\n  .save = drop_staged,\n")]),
+    ("the fields set by position", "not a field by its name", [(FIELDS, "  drop_staged,\n  save_step,\n")]),
+    ("a field left out", "s_steps is", [(FIELDS, "  .drop_staged = drop_staged,\n")]),
+    ("no table", "no fw_trial_steps_t", [("fw_trial_steps_t s_steps = {", "fw_trial_steps_t s_other = {")]),
+    ("an init that passes another table", "something other than",
+     [(INIT_STEPS, "  fw_trial_boot_steps(&s_trial, &s_other, NULL);\n")]),
+    ("an init that runs no steps", "right after fw_trial_boot()", [(INIT_STEPS, "")]),
+    ("an init whose steps are only a comment", "right after fw_trial_boot()", [(INIT_STEPS, "  //" + INIT_STEPS)]),
+    ("an init that saves first", "calls save() itself", [(INIT_STEPS, "  save();\n" + INIT_STEPS)]),
+    ("an init that drops after the steps", "calls drop_staged() itself",
+     [(INIT_STEPS, INIT_STEPS + "  (void)drop_staged(NULL);\n")]),
+    ("an init that ticks", "calls tick() itself", [(INIT_STEPS, INIT_STEPS + "  tick(NULL);\n")]),
+    ("an init that writes NV", "calls nvm3_writeData() itself",
+     [(INIT_STEPS, INIT_STEPS + "  nvm3_writeData(nvm3_defaultHandle, NV_KEY_FW_TRIAL, &rec, sizeof rec);\n")]),
+    ("a tick that drops by itself", "the tick answers", [(TICK_STEPS, "      (void)drop_staged(NULL);\n")]),
+    ("a tick that saves after the steps", "the tick answers", [(TICK_STEPS, TICK_STEPS + "      save();\n")]),
+    ("a second place that drops the record", "is called outside drop_staged()",
+     [(TICK_STEPS, "      fw_slot_forget_staged();\n" + TICK_STEPS)]),
+    ("a drop that ignores the slot's result", "does not return false when",
+     [(DROP_IF, "  (void)fw_slot_drop_staged(s_trial.drop_version);\n  if (false) {\n")]),
+    ("a drop of another version", "does not return false when",
+     [(DROP_IF, "  if (!fw_slot_drop_staged(s_trial.rec.new_version)) {\n")]),
+    ("a drop that forgets whatever is staged", "does not return false when",
+     [(DROP_IF, "  fw_slot_forget_staged();\n" + DROP_IF)]),
+    ("a drop that fails on success", "does not end in return true",
+     [(DROP_FAILS, DROP_FAILS.replace("return true", "return false"))]),
+    ("a drop that saves", "drop_staged() calls save()", [(DROP_IF, "  save();\n" + DROP_IF)]),
+]
+
+
+def self_test(text):
+    """The faults the check misses, or that no longer plant, as lines; none when it holds."""
+    missed = ["the port as it is: %s" % p for p in problems(text)]
+    for name, words, edits in FAULTS:
+        planted = text
+        for old, new in edits:
+            if planted.count(old) != 1:
+                missed.append("%s: its text is in the port %d times, not once" % (name, planted.count(old)))
+                break
+            planted = planted.replace(old, new)
+        else:
+            found = problems(planted)
+            if not any(words in p for p in found):
+                missed.append("%s: not found (%s)" % (name, "; ".join(found) or "no problem"))
+    return missed
+
+
 def main():
-    with open(sys.argv[1]) as f:
-        found = problems(f.read())
+    args = sys.argv[1:]
+    testing = args[:1] == ["--self-test"]
+    path = args[-1]
+    with open(path) as f:
+        text = f.read()
+    found = self_test(text) if testing else problems(text)
     for p in found:
-        print("%s: %s" % (sys.argv[1], p))
+        print("%s: %s" % ("trial_port_order.py --self-test" if testing else path, p))
+    if testing and not found:
+        print("trial_port_order.py: %d planted faults found" % len(FAULTS))
     return 1 if found else 0
 
 

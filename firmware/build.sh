@@ -571,7 +571,8 @@ flash_margin_to_hold() {
     own=$(flash_margin_min "$name")
     min=$own
     if [[ -n "${FLASH_MARGIN_MIN:-}" ]]; then
-        if [[ ! "$FLASH_MARGIN_MIN" =~ ^[0-9]{1,9}$ ]]; then
+        # Each digit named: in some locales the range [0-9] takes other digits too.
+        if [[ ! "$FLASH_MARGIN_MIN" =~ ^[0123456789]{1,9}$ ]]; then
             err "$name: FLASH_MARGIN_MIN is a number of bytes in decimal digits, not '$FLASH_MARGIN_MIN'"
             return 1
         fi

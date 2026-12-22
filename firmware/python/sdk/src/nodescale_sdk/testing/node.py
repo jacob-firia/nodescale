@@ -120,6 +120,8 @@ class Node:
         self.ready_at: float | None = None
         self.commands: dict[str, tuple[Callable[[str], Any], str]] = {}
         self.core_commands: dict[str, str | Callable[[str], str]] = {}
+        #: The ``dm.batch()`` blocks open now.
+        self.batch_depth = 0
         self.nv: dict[int, bytes] = {}
         networks = self.meta.get("networks") or ["wisun"]
         self.network = network or networks[0]

@@ -133,6 +133,45 @@ relocked 'NR==5 { m = $0; next } { print } END { print m }'
 check "one that moves a line out of [dependency] keeps it" 'cmp -s "$fw/pkg.lock" "$tmp/lock.after"'
 relocked '/a\.example/ { a = $0; next } /b\.example/ { print; print a; next } { print }'
 check "one that reorders conan-repos keeps it" 'cmp -s "$fw/pkg.lock" "$tmp/lock.after"'
+# An entry can span lines: whole entries in another order are put back, values
+# that move between entries are not.
+cp "$tmp/lock.fixture" "$tmp/lock.oneline"
+cat > "$tmp/lock.fixture" <<'EOF'
+version = "0"
+
+[dependency]
+  cmake = [
+    {version = "3.30.2"},
+  ]
+  ninja = [
+    {version = "1.12.1"},
+  ]
+
+[settings]
+  dependency-check = "true"
+EOF
+relocked 'NR>=4 && NR<=6 { a = a $0 "\n"; next } { print } NR==9 { printf "%s", a }'
+check "whole entries of several lines reordered leave pkg.lock as it was" \
+  '! cmp -s "$tmp/lock.after" "$tmp/lock.fixture" && cmp -s "$fw/pkg.lock" "$tmp/lock.fixture"'
+relocked '/3\.30\.2/ { sub(/3\.30\.2/, "1.12.1"); print; next } /1\.12\.1/ { sub(/1\.12\.1/, "3.30.2") } { print }'
+check "one that swaps two entries' values keeps it" \
+  '! cmp -s "$tmp/lock.after" "$tmp/lock.fixture" && cmp -s "$fw/pkg.lock" "$tmp/lock.after"'
+# A bracket in a comment or a string opens and closes nothing.
+for odd in '  # closes ]' '  odd = "a \"]"' "  odd = 'a ]'"; do
+  cp "$tmp/lock.fixture" "$tmp/lock.plain"
+  odd=$odd awk '{ print } $0 == "[dependency]" { print ENVIRON["odd"] }' "$tmp/lock.plain" > "$tmp/lock.fixture"
+  relocked '/3\.30\.2/ { sub(/3\.30\.2/, "1.12.1"); print; next } /1\.12\.1/ { sub(/1\.12\.1/, "3.30.2") } { print }'
+  check "and so does one after a line such as:$odd" \
+    'grep -qxF -- "$odd" "$fw/pkg.lock" && ! cmp -s "$tmp/lock.after" "$tmp/lock.fixture" && cmp -s "$fw/pkg.lock" "$tmp/lock.after"'
+  mv "$tmp/lock.plain" "$tmp/lock.fixture"
+done
+mv "$tmp/lock.oneline" "$tmp/lock.fixture"
+# A restore that cannot move its file over pkg.lock leaves none behind.
+mv() { case "$*" in *.restore.*) return 1 ;; esac; command mv "$@"; }
+relocked 'NR==4 { a = $0; next } NR==6 { print; print a; next } { print }'
+check "a restore that fails keeps slt's rewrite and leaves no file beside it" \
+  'cmp -s "$fw/pkg.lock" "$tmp/lock.after" && [ -z "$(ls "$fw" | grep restore)" ]'
+unset -f mv
 fresh
 printf 'printf "version = \\"0\\"\\n" > pkg.lock\n' > "$tmp/relock"
 sdk_resolve 2>/dev/null
