@@ -436,7 +436,17 @@ every byte before it. The key is the one the core image itself is signed with:
 it accepts are always signed by one key. A dev build compiles none of this.
 
 The check does not judge the core inside a coprocessor image; that is the coprocessor
-bootloader's secure boot. The core's host tests (`core/tests/test_gbl_verify.c`) run it through
+bootloader's secure boot. A coprocessor bootloader that can check signatures but holds no key
+(the reference port's dev bootloader on a chip with none provisioned) verifies a signature tag
+whenever an image carries one, enforced or not, and so refuses every signed image and takes only
+an unsigned one. It refuses at the tag, at the image's end, after the coprocessor's application
+has been overwritten. A secure core sends only signed images, so it can never update such a
+coprocessor: that takes a dev core, or a secure coprocessor bootloader holding the key (a
+debug-probe flash). A coprocessor left in its bootloader needs no probe: a dev core, installed over
+USB (§7) where the main SoC's bootloader takes it, sends an unsigned image, and with no link
+session the core probes the bootloader directly (§3).
+
+The core's host tests (`core/tests/test_gbl_verify.c`) run it through
 OpenSSL behind `core/crypto_port.h` and hold its verdicts to `python/tools/gbl.py`'s
 (`host/gbl_agree.py`); the node runs it through the port's crypto. How long the verify takes on
 the node is a board measurement.

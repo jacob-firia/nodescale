@@ -13,6 +13,18 @@ rate), reads the UART without pause into a 2 KB receive ring, and takes `dfu_chu
 1024 bytes. The FG25 (`firmware/node/coproc_dfu.c`) probes at that rate only and refuses a bootloader
 older than -102, so an MG24 with an older one takes a new bootloader by an SWD flash.
 
+## Signed images
+
+The project carries the signature component (`bootloader_aes_sha_ecdsa`), and a dev build does
+not enforce signed upgrades. The parser still verifies a GBL's signature tag whenever the GBL
+carries one, against the key the chip holds: the Secure Engine's, or else the one in the top flash
+page. An MG24 that holds no key (none in the Secure Engine, that page blank) therefore refuses
+every signed GBL and takes only an unsigned one. It refuses at the chunk that carries the
+signature tag, at the GBL's end, after the application has been overwritten, so the MG24 stays in
+this bootloader until an image it takes is sent. A secure FG25 core sends only signed images
+(`firmware/docs/FirmwareUpdate.md` 3.1), so it can never update such an MG24: that needs a dev
+core on the FG25, or a secure bootloader holding the key, flashed by SWD.
+
 This bootloader is based on the Silabs XMODEM bootloader project. It uses the UART-RPC protocol with CBOR encoding and COBS framing over UART. It implements the Gecko Bootloader Host Communication Interface: https://docs.silabs.com/mcu-bootloader/latest/gecko-bootloader-api/communication
 
 ## Entering the bootloader

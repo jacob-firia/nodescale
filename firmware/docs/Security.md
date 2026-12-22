@@ -80,10 +80,12 @@ parts' secure hardware is the Secure Engine. The image targets are `main` for th
 - **Does not cover:** a coprocessor image that is validly signed but faulty. On Thread the
   coprocessor is the node's radio, so such an image takes the node off the mesh, and
   self-recovery (7) cannot reach the gateway to undo it: the node needs a cable. A Wi-SUN node
-  keeps its mesh, since the main SoC is its radio.
+  keeps its mesh, since the main SoC is its radio. A coprocessor whose bootloader holds no key
+  refuses every signed image, so a secure main SoC cannot update it at all
+  (`FirmwareUpdate.md` 3.1).
 - **Proof:** `firmware/core/tests/test_gbl_verify.c::test_vectors`,
   `firmware/core/tests/test_gbl_verify.c::test_every_change`
-- **Board:** `board:mg24-dfu-refusal`, `board:fg25-verify-on-chip`
+- **Board:** `board:mg24-dfu-refusal`, `board:fg25-verify-on-chip`, `board:mg24-keyless-refusal`
 
 ## 4. Multicast carries only what a node would accept by unicast
 
@@ -270,6 +272,9 @@ the board it names. None is marked done anywhere until then.
   and the slot check's boot delay is measured on a full-size core.
 - `board:mg24-dfu-refusal`: the coprocessor's bootloader with signing on rejects a bad image
   sent over the main SoC's DFU and recovers on the next good attempt.
+- `board:mg24-keyless-refusal`: a coprocessor whose dev bootloader holds no key refuses a signed
+  image at its end and takes an unsigned one, and a dev core installed over USB restores a
+  coprocessor left in its bootloader.
 - `board:fg25-verify-on-chip`: the main SoC's on-chip ECDSA verify of a coprocessor image
   agrees with the host's, and each check step stays inside its time slice.
 - `board:otp-provisioning`: provisioning writes the signing key and the secure-boot configuration
