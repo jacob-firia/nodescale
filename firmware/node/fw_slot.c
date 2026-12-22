@@ -1871,6 +1871,15 @@ static void restore_done(fw_slot_check_result_t result)
 
 void fw_slot_restore_staged(void)
 {
+  if (fw_trial_port_drop_owed()) {
+    // The trial deletes this record as soon as NV lets it. Checked now, it
+    // would arm the image of a commit taken back, which nothing then disarms
+    // and which holds the slot from the revert's fetch. fw_slot_poll() asks
+    // again: a drop that lands ends that, one given up leaves the record to
+    // be restored.
+    s_restore_again = true;
+    return;
+  }
   staged_nv_t rec;
   uint32_t type;
   size_t len;
