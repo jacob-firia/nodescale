@@ -484,9 +484,10 @@ static void copro_into(copro_t *c, copro_state_t state)
     copro_run(c, 10U * MIN, true);
     return;
   }
-  while (copro_link(c) != THREAD_REJOIN_LINK_ASKING) {
+  for (int i = 0; i < 1000 && copro_link(c) != THREAD_REJOIN_LINK_ASKING; i++) {
     copro_look(c, false, true, false);
   }
+  CHECK(copro_link(c) == THREAD_REJOIN_LINK_ASKING);
   if (state == IN_CONFIRMING) {
     c->now = c->attempt_end - 5U * SEC;
     copro_look(c, false, true, true);
