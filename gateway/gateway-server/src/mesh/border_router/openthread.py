@@ -538,5 +538,9 @@ class OpenThreadBorderRouterAdapter(BorderRouterAdapter):
         await asyncio.to_thread(self._ctl.close)
 
     async def close(self) -> None:
-        """Stop a sweep in flight. The control session belongs to the topology client's close."""
+        """Stop a sweep in flight and the commissioner's watch.
+
+        The control session belongs to the topology client's close.
+        """
+        await self._commissioner.close()
         await self._mesh.stop()

@@ -249,8 +249,12 @@ it holds the code and is handed the network's credentials over the mesh.
 | `DELETE /api/v1/gateway/meshes/{radio}/joiners/{eui64}` | operator | Stops admitting the node |
 
 A node has joined once it registers with the gateway on that mesh from the EUI-64 it was added
-with. The list is in gateway-server's memory: a restart of the radio service stops the
-commissioner (the list's `commissioner` reads `disabled`), and a node still pending must be added again.
+with. The list is in gateway-server's memory. The commissioner stops on its own when the leader
+misses its keep-alive (the leader moved, or the radio service restarted), which clears ot-daemon's
+joiners; while any node is still pending, gateway-server reads its state every 10 seconds and
+starts it again with those nodes, each for the rest of its window. So gateway-server holds each
+pending node's joining code in memory until its window ends or it is removed, and loses it on its
+own restart, after which a node still pending must be added again.
 The joining code goes to ot-daemon and nowhere else: no answer, log line, audit record or error
 carries it, and the image's ot-daemon is built without its CLI log. ot-daemon's own commissioner
 logs a joiner's code, at log level 4 (info) and above, whenever it adds or removes the joiner (its

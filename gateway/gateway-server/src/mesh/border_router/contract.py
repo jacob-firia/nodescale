@@ -444,7 +444,8 @@ class JoinerCommissioner(ABC):
     """A border router's commissioner: it admits a node that proves it holds the joining code it was given.
 
     The joining code is a secret: an implementation sends it to the radio and
-    nowhere else, never in a log line, an exception message or a return value.
+    nowhere else, never in a log line, an exception message or a return value,
+    and holds it in memory no longer than the node's window.
     EUI-64s are 16 lowercase hex digits.
     """
 
@@ -456,7 +457,9 @@ class JoinerCommissioner(ABC):
     async def add_joiner(self, eui64: str, pskd: SecretStr, timeout_s: int) -> None:
         """Admit the node with factory EUI-64 ``eui64`` and joining code ``pskd`` for ``timeout_s`` seconds.
 
-        Starts the commissioner first when it is not active. Adding a node
+        Starts the commissioner first when it is not active, and keeps it
+        running until the window ends: a commissioner that stops while the
+        node is still admitted is started again with the node. Adding a node
         already pending replaces its code and its window.
 
         Raises:

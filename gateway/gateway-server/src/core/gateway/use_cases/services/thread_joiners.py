@@ -11,7 +11,8 @@ added with, after it was added: that is the node on the network and talking
 to the gateway, which is what the operator is waiting for. Until then it is
 **pending**, and after its window it is **expired**.
 
-The joining code is never kept: it passes through ``add`` to the radio.
+The joining code is not kept here: it passes through ``add`` to the
+commissioner, which holds it in memory only while the node's window is open.
 """
 
 from __future__ import annotations

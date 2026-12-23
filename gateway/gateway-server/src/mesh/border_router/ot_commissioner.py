@@ -24,16 +24,33 @@ The commands, at the OpenThread commit ``deploy/openthread/Dockerfile`` pins:
 The add is sent with ``redacted`` text, so the code is in no error message;
 the daemon's image is built without its CLI log (``build-ot.sh``), so the line
 is not in its log either.
+
+The commissioner stops by itself when the leader does not answer its
+keep-alive (the leader moved, or the mesh re-formed), and stopping clears the
+daemon's joiner table. While any node's window is open, a watch reads the
+state every ``WATCH_INTERVAL_S`` and, finding the commissioner disabled,
+starts it again and adds each such node back for the rest of its window. So
+each node's joining code is held in memory (a ``SecretStr``) until its window
+ends or it is removed, and nowhere else.
+
+ot-daemon serves one control session at a time, and a new client (an
+``ot-ctl`` on the host) closes the one in use. A command that finds the
+session taken is sent again for up to ``BUSY_RETRIES`` tries before the
+radio counts as not answering.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import logging
+import math
 import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 from src.mesh.border_router.contract import CommissionerError, JoinerCommissioner
-from src.mesh.border_router.ot_ctl import OtCtlError
+from src.mesh.border_router.ot_ctl import OtCtlBusyError, OtCtlError, OtCtlUnavailableError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -48,6 +65,16 @@ if TYPE_CHECKING:
 START_TIMEOUT_S = 30.0
 #: How often its state is read while it petitions.
 _POLL_INTERVAL_S = 0.5
+#: How often the watch reads the state while a node's window is open. The
+#: leader drops a commissioner 50 s after its last keep-alive, so this finds
+#: it stopped well within a joiner's window.
+WATCH_INTERVAL_S = 10.0
+#: How many times a command is sent while the daemon's session is taken.
+BUSY_RETRIES = 6
+#: The wait between those tries.
+_BUSY_RETRY_INTERVAL_S = 0.5
+
+log = logging.getLogger(__name__)
 
 _STATES: frozenset[str] = frozenset({"disabled", "petitioning", "active"})
 
@@ -57,6 +84,13 @@ def _error_name(response: OtCtlResponse) -> str:
     return (response.error or "").rsplit(":", 1)[-1].strip()
 
 
+@dataclass(frozen=True)
+class _Admission:
+    pskd: SecretStr
+    #: ``monotonic`` time its window ends.
+    ends_at: float
+
+
 class OtJoinerCommissioner(JoinerCommissioner):
     """``JoinerCommissioner`` over one ``ot-daemon``'s control client.
 
@@ -64,6 +98,7 @@ class OtJoinerCommissioner(JoinerCommissioner):
         ctl: The daemon's control client.
         start_timeout_s: How long ``add_joiner`` waits for the commissioner to
             become active.
+        watch_interval_s: How often the watch reads the state.
         sleep, monotonic: The clock, for tests.
     """
 
@@ -72,6 +107,7 @@ class OtJoinerCommissioner(JoinerCommissioner):
         ctl: OtCtlClient,
         *,
         start_timeout_s: float = START_TIMEOUT_S,
+        watch_interval_s: float = WATCH_INTERVAL_S,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -79,15 +115,23 @@ class OtJoinerCommissioner(JoinerCommissioner):
         self._start_timeout_s = start_timeout_s
         self._sleep = sleep
         self._monotonic = monotonic
+        self._watch_interval_s = watch_interval_s
         self._lock = asyncio.Lock()
+        #: EUI-64 -> its code and window, for each node added and not removed.
+        self._admitted: dict[str, _Admission] = {}
+        self._watch_task: asyncio.Task[None] | None = None
 
     async def _run(self, command: str, *, redacted: str | None = None) -> OtCtlResponse:
-        try:
-            return await self._ctl.run(command, redacted=redacted)
-        except OtCtlError:
-            raise CommissionerError(
-                "The Thread radio did not answer. Try again in a minute.", reason="unavailable"
-            ) from None
+        for attempt in range(1, BUSY_RETRIES + 1):
+            try:
+                return await self._ctl.run(command, redacted=redacted)
+            except (OtCtlBusyError, OtCtlUnavailableError):
+                if attempt == BUSY_RETRIES:
+                    break
+                await self._sleep(_BUSY_RETRY_INTERVAL_S)
+            except OtCtlError:
+                break
+        raise CommissionerError("The Thread radio did not answer. Try again in a minute.", reason="unavailable")
 
     async def _read_state(self) -> str:
         response = await self._run("commissioner state")
@@ -137,13 +181,19 @@ class OtJoinerCommissioner(JoinerCommissioner):
                 )
             await self._sleep(_POLL_INTERVAL_S)
 
+    async def _send_add(self, eui64: str, pskd: SecretStr, timeout_s: int) -> OtCtlResponse:
+        return await self._run(
+            f"commissioner joiner add {eui64} {pskd.get_secret_value()} {timeout_s}",
+            redacted=f"commissioner joiner add {eui64} <joining code> {timeout_s}",
+        )
+
     async def add_joiner(self, eui64: str, pskd: SecretStr, timeout_s: int) -> None:
         async with self._lock:
             await self._ensure_active()
-            response = await self._run(
-                f"commissioner joiner add {eui64} {pskd.get_secret_value()} {timeout_s}",
-                redacted=f"commissioner joiner add {eui64} <joining code> {timeout_s}",
-            )
+            response = await self._send_add(eui64, pskd, timeout_s)
+            if response.error is None:
+                self._admitted[eui64] = _Admission(pskd, self._monotonic() + timeout_s)
+                self._start_watch()
         name = _error_name(response)
         if name == "NoBufs":
             raise CommissionerError(
@@ -157,6 +207,7 @@ class OtJoinerCommissioner(JoinerCommissioner):
 
     async def remove_joiner(self, eui64: str) -> None:
         async with self._lock:
+            self._admitted.pop(eui64, None)
             response = await self._run(f"commissioner joiner remove {eui64}")
         # NotFound: the daemon dropped it already (it joined, or its window
         # ended). InvalidState: the commissioner is not running, so it admits
@@ -170,3 +221,43 @@ class OtJoinerCommissioner(JoinerCommissioner):
             raise CommissionerError(
                 f"The Thread radio would not remove the node ({_error_name(response)}).", reason="unavailable"
             )
+
+    def _start_watch(self) -> None:
+        if self._watch_task is None or self._watch_task.done():
+            self._watch_task = asyncio.ensure_future(self._watch())
+
+    async def _watch(self) -> None:
+        """While any node's window is open, start a stopped commissioner again and add those nodes back."""
+        while True:
+            await asyncio.sleep(self._watch_interval_s)
+            async with self._lock:
+                now = self._monotonic()
+                self._admitted = {eui64: a for eui64, a in self._admitted.items() if a.ends_at > now}
+                if not self._admitted:
+                    return
+                try:
+                    await self._restore()
+                except CommissionerError as exc:
+                    log.warning("Thread commissioner: could not keep it running for the nodes still pending: %s", exc)
+
+    async def _restore(self) -> None:
+        if await self._read_state() != "disabled":
+            return
+        log.warning("Thread commissioner stopped with %d node(s) still pending; starting it again", len(self._admitted))
+        await self._ensure_active()
+        for eui64, admission in list(self._admitted.items()):
+            remaining = math.ceil(admission.ends_at - self._monotonic())
+            if remaining <= 0:
+                continue
+            response = await self._send_add(eui64, admission.pskd, remaining)
+            if response.error is not None:
+                log.warning("Thread commissioner: could not add %s back (%s)", eui64, _error_name(response))
+
+    async def close(self) -> None:
+        """Stop the watch and forget every node's code."""
+        task, self._watch_task = self._watch_task, None
+        self._admitted.clear()
+        if task is not None and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task

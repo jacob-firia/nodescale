@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+import asyncio
+from typing import TYPE_CHECKING
+
 import pytest
 from pydantic import SecretStr
 
@@ -13,6 +16,9 @@ from src.mesh.border_router.openthread import OpenThreadBorderRouterAdapter
 from src.mesh.border_router.ot_commissioner import OtJoinerCommissioner
 from src.mesh.border_router.ot_ctl import OtCtlClient
 from tests.unit.mesh.border_router.commissioner_fake import FakeCommissionerDaemon
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 pytestmark = pytest.mark.unit
 
@@ -24,8 +30,21 @@ async def _no_sleep(_: float) -> None:
     return None
 
 
+_made: list[OtJoinerCommissioner] = []
+
+
+@pytest.fixture(autouse=True)
+async def _close_commissioners() -> AsyncIterator[None]:
+    """Each test's commissioners stop their watch when it ends."""
+    yield
+    while _made:
+        await _made.pop().close()
+
+
 def _commissioner(daemon: FakeCommissionerDaemon, **kwargs: object) -> OtJoinerCommissioner:
-    return OtJoinerCommissioner(daemon.client(), sleep=_no_sleep, **kwargs)  # type: ignore[arg-type]
+    commissioner = OtJoinerCommissioner(daemon.client(), sleep=_no_sleep, **kwargs)  # type: ignore[arg-type]
+    _made.append(commissioner)
+    return commissioner
 
 
 async def test_a_disabled_commissioner_is_started_then_the_joiner_added() -> None:
@@ -137,3 +156,78 @@ async def test_state_reads_the_commissioner_state() -> None:
 def test_the_openthread_adapter_offers_its_commissioner() -> None:
     adapter = OpenThreadBorderRouterAdapter(ctl=FakeCommissionerDaemon().client())
     assert isinstance(adapter.joiner_commissioner, OtJoinerCommissioner)
+
+
+class _TakenSession:
+    """A session another ot-ctl client takes ``taken`` times: closed before any answer, as ot-daemon does."""
+
+    def __init__(self, daemon: FakeCommissionerDaemon, taken: int) -> None:
+        self._daemon = daemon
+        self.taken = taken
+        self._inner = daemon.client()
+
+    def client(self) -> OtCtlClient:
+        def connect() -> object:
+            session = self._inner._connect()
+            if self.taken > 0:
+                self.taken -= 1
+                session.recv = lambda _n: b""  # type: ignore[attr-defined]
+            return session
+
+        return OtCtlClient("/run/openthread/test.sock", connect=connect)  # type: ignore[arg-type]
+
+
+async def test_a_session_another_client_holds_is_tried_again_before_the_radio_counts_as_silent() -> None:
+    daemon = FakeCommissionerDaemon(state="active")
+    taken = _TakenSession(daemon, taken=4)
+    commissioner = OtJoinerCommissioner(taken.client(), sleep=_no_sleep)
+    _made.append(commissioner)
+    await commissioner.add_joiner(EUI64, SecretStr(CODE), 600)
+    assert daemon.joiners == {EUI64: (CODE, 600)}
+
+
+async def test_a_session_taken_for_good_is_unavailable() -> None:
+    daemon = FakeCommissionerDaemon(state="active")
+    commissioner = OtJoinerCommissioner(_TakenSession(daemon, taken=1000).client(), sleep=_no_sleep)
+    with pytest.raises(CommissionerError) as raised:
+        await commissioner.add_joiner(EUI64, SecretStr(CODE), 600)
+    assert raised.value.reason == "unavailable"
+
+
+async def _settle(daemon: FakeCommissionerDaemon, state: str) -> None:
+    for _ in range(200):
+        if daemon.state == state:
+            return
+        await asyncio.sleep(0.01)
+
+
+async def test_a_commissioner_that_stops_with_a_node_pending_is_started_again_and_the_node_added_back() -> None:
+    clock = [1000.0]
+    daemon = FakeCommissionerDaemon(state="active")
+    commissioner = _commissioner(daemon, watch_interval_s=0.01, monotonic=lambda: clock[0])
+    await commissioner.add_joiner(EUI64, SecretStr(CODE), 600)
+    clock[0] += 100
+    # The leader missed a keep-alive: the daemon stops the commissioner and clears its joiners.
+    daemon.state, daemon.petition_reads = "disabled", 0
+    daemon.joiners.clear()
+    await _settle(daemon, "active")
+    for _ in range(200):
+        if daemon.joiners:
+            break
+        await asyncio.sleep(0.01)
+    assert daemon.joiners == {EUI64: (CODE, 500)}
+
+
+async def test_a_removed_or_expired_node_is_not_added_back() -> None:
+    clock = [1000.0]
+    daemon = FakeCommissionerDaemon(state="active")
+    commissioner = _commissioner(daemon, watch_interval_s=0.01, monotonic=lambda: clock[0])
+    await commissioner.add_joiner(EUI64, SecretStr(CODE), 600)
+    await commissioner.add_joiner("18b4300000000003", SecretStr("OTHER1"), 60)
+    await commissioner.remove_joiner(EUI64)
+    clock[0] += 61
+    daemon.state = "disabled"
+    daemon.joiners.clear()
+    await asyncio.sleep(0.1)
+    assert daemon.state == "disabled"
+    assert daemon.joiners == {}
