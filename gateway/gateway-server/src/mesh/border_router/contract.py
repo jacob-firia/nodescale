@@ -445,7 +445,7 @@ class JoinerCommissioner(ABC):
 
     The joining code is a secret: an implementation sends it to the radio and
     nowhere else, never in a log line, an exception message or a return value,
-    and holds it in memory no longer than the node's window.
+    and holds it in memory only while the node is pending.
     EUI-64s are 16 lowercase hex digits.
     """
 
@@ -465,6 +465,9 @@ class JoinerCommissioner(ABC):
         Raises:
             CommissionerError: it could not be added.
         """
+
+    def forget(self, eui64: str) -> None:  # noqa: B027 (an optional hook; a commissioner may hold nothing)
+        """``eui64`` has joined: drop its joining code, and never add it back."""
 
     @abstractmethod
     async def remove_joiner(self, eui64: str) -> None:

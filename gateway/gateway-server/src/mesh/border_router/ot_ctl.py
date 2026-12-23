@@ -78,6 +78,10 @@ class OtCtlUnavailableError(OtCtlError):
     """The daemon is not there: no socket, connection refused, or the session closed."""
 
 
+class OtCtlSessionTakenError(OtCtlUnavailableError):
+    """The daemon closed the session before answering, twice: another client took it."""
+
+
 class OtCtlTimeoutError(OtCtlError):
     """The daemon took longer than the caller allowed."""
 
@@ -258,7 +262,7 @@ class OtCtlClient:
             except _SessionClosedEarlyError as exc:
                 self._drop()
                 if attempt == 2:
-                    raise OtCtlUnavailableError(f"ot-daemon closed the session: {label!r}") from exc
+                    raise OtCtlSessionTakenError(f"ot-daemon closed the session: {label!r}") from exc
             except OtCtlTimeoutError:
                 # Late output would be read as the next command's answer.
                 self._drop()
@@ -303,7 +307,6 @@ class OtCtlClient:
                     self._after_end(complete[i + 1 :], buffer)
                     return OtCtlResponse(command=label, lines=tuple(lines), error=error)
                 lines.append(line)
-
 
     def _after_end(self, complete: list[str], partial: str) -> None:
         # What came after a command's closing line in the same read is no

@@ -18,7 +18,7 @@ from src.mesh.border_router.ot_ctl import OtCtlClient
 from tests.unit.mesh.border_router.commissioner_fake import FakeCommissionerDaemon
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Callable
 
 pytestmark = pytest.mark.unit
 
@@ -162,7 +162,6 @@ class _TakenSession:
     """A session another ot-ctl client takes ``taken`` times: closed before any answer, as ot-daemon does."""
 
     def __init__(self, daemon: FakeCommissionerDaemon, taken: int) -> None:
-        self._daemon = daemon
         self.taken = taken
         self._inner = daemon.client()
 
@@ -179,8 +178,8 @@ class _TakenSession:
 
 async def test_a_session_another_client_holds_is_tried_again_before_the_radio_counts_as_silent() -> None:
     daemon = FakeCommissionerDaemon(state="active")
-    taken = _TakenSession(daemon, taken=4)
-    commissioner = OtJoinerCommissioner(taken.client(), sleep=_no_sleep)
+    # Each command's own client opens a second session before it gives up: 4 taken is 2 failed sends.
+    commissioner = OtJoinerCommissioner(_TakenSession(daemon, taken=4).client(), sleep=_no_sleep)
     _made.append(commissioner)
     await commissioner.add_joiner(EUI64, SecretStr(CODE), 600)
     assert daemon.joiners == {EUI64: (CODE, 600)}
@@ -194,40 +193,97 @@ async def test_a_session_taken_for_good_is_unavailable() -> None:
     assert raised.value.reason == "unavailable"
 
 
-async def _settle(daemon: FakeCommissionerDaemon, state: str) -> None:
-    for _ in range(200):
-        if daemon.state == state:
-            return
-        await asyncio.sleep(0.01)
+class _Ticker:
+    """The watch's sleep: each ``tick`` lets it make one check, and returns once that check is done."""
+
+    def __init__(self) -> None:
+        self._go: asyncio.Queue[None] = asyncio.Queue()
+        self.sleeps = 0
+
+    async def sleep(self, _: float) -> None:
+        self.sleeps += 1
+        await self._go.get()
+
+    async def _until(self, done: Callable[[], bool]) -> None:
+        for _ in range(500):
+            if done():
+                return
+            await asyncio.sleep(0.01)
+        raise AssertionError("the watch made no check")
+
+    async def tick(self, commissioner: OtJoinerCommissioner) -> None:
+        watch = commissioner._watch_task
+        assert watch is not None
+        await self._until(lambda: self.sleeps > 0)  # waiting for its first check
+        before = self.sleeps
+        self._go.put_nowait(None)
+        await self._until(lambda: self.sleeps > before or watch.done())
+
+
+def _watched(daemon: FakeCommissionerDaemon, clock: list[float]) -> tuple[OtJoinerCommissioner, _Ticker]:
+    ticker = _Ticker()
+    commissioner = _commissioner(daemon, monotonic=lambda: clock[0], watch_sleep=ticker.sleep)
+    return commissioner, ticker
+
+
+def _leader_drops_it(daemon: FakeCommissionerDaemon) -> None:
+    """A missed keep-alive: the daemon stops the commissioner and clears its joiners."""
+    daemon.state, daemon.petition_reads = "disabled", 0
+    daemon.joiners.clear()
 
 
 async def test_a_commissioner_that_stops_with_a_node_pending_is_started_again_and_the_node_added_back() -> None:
     clock = [1000.0]
     daemon = FakeCommissionerDaemon(state="active")
-    commissioner = _commissioner(daemon, watch_interval_s=0.01, monotonic=lambda: clock[0])
+    commissioner, ticker = _watched(daemon, clock)
     await commissioner.add_joiner(EUI64, SecretStr(CODE), 600)
     clock[0] += 100
-    # The leader missed a keep-alive: the daemon stops the commissioner and clears its joiners.
-    daemon.state, daemon.petition_reads = "disabled", 0
-    daemon.joiners.clear()
-    await _settle(daemon, "active")
-    for _ in range(200):
-        if daemon.joiners:
-            break
-        await asyncio.sleep(0.01)
+    _leader_drops_it(daemon)
+    await ticker.tick(commissioner)
+    assert daemon.state == "active"
     assert daemon.joiners == {EUI64: (CODE, 500)}
 
 
-async def test_a_removed_or_expired_node_is_not_added_back() -> None:
+async def test_an_add_that_finds_it_stopped_puts_the_other_pending_nodes_back() -> None:
     clock = [1000.0]
     daemon = FakeCommissionerDaemon(state="active")
-    commissioner = _commissioner(daemon, watch_interval_s=0.01, monotonic=lambda: clock[0])
+    commissioner, _ = _watched(daemon, clock)
+    await commissioner.add_joiner(EUI64, SecretStr(CODE), 600)
+    clock[0] += 100
+    _leader_drops_it(daemon)
+    await commissioner.add_joiner("18b4300000000003", SecretStr("OTHER1"), 60)
+    assert daemon.joiners == {EUI64: (CODE, 500), "18b4300000000003": ("OTHER1", 60)}
+
+
+async def test_a_removed_joined_or_expired_node_is_not_added_back_and_the_watch_ends() -> None:
+    clock = [1000.0]
+    daemon = FakeCommissionerDaemon(state="active")
+    commissioner, ticker = _watched(daemon, clock)
     await commissioner.add_joiner(EUI64, SecretStr(CODE), 600)
     await commissioner.add_joiner("18b4300000000003", SecretStr("OTHER1"), 60)
+    await commissioner.add_joiner("18b4300000000004", SecretStr("OTHER2"), 600)
     await commissioner.remove_joiner(EUI64)
+    commissioner.forget("18b4300000000004")
     clock[0] += 61
-    daemon.state = "disabled"
-    daemon.joiners.clear()
-    await asyncio.sleep(0.1)
+    _leader_drops_it(daemon)
+    daemon.sent.clear()
+    await ticker.tick(commissioner)
+    assert commissioner._watch_task is not None
+    assert commissioner._watch_task.done()
+    assert daemon.sent == []
     assert daemon.state == "disabled"
-    assert daemon.joiners == {}
+
+
+async def test_a_remove_the_radio_does_not_answer_keeps_the_node_watched() -> None:
+    clock = [1000.0]
+    daemon = FakeCommissionerDaemon(state="active")
+    commissioner, ticker = _watched(daemon, clock)
+    await commissioner.add_joiner(EUI64, SecretStr(CODE), 600)
+    original = daemon.answer
+    daemon.answer = lambda command: ["Error 1: Failed"] if "remove" in command else original(command)  # type: ignore[method-assign]
+    with pytest.raises(CommissionerError):
+        await commissioner.remove_joiner(EUI64)
+    daemon.answer = original  # type: ignore[method-assign]
+    _leader_drops_it(daemon)
+    await ticker.tick(commissioner)
+    assert daemon.joiners == {EUI64: (CODE, 600)}

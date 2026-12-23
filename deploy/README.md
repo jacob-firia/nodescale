@@ -250,11 +250,12 @@ it holds the code and is handed the network's credentials over the mesh.
 
 A node has joined once it registers with the gateway on that mesh from the EUI-64 it was added
 with. The list is in gateway-server's memory. The commissioner stops on its own when the leader
-misses its keep-alive (the leader moved, or the radio service restarted), which clears ot-daemon's
-joiners; while any node is still pending, gateway-server reads its state every 10 seconds and
-starts it again with those nodes, each for the rest of its window. So gateway-server holds each
-pending node's joining code in memory until its window ends or it is removed, and loses it on its
-own restart, after which a node still pending must be added again.
+drops it (no keep-alive reached the leader: the leader moved, or the mesh re-formed), and a restart
+of the radio service starts it stopped; either way ot-daemon's joiners are cleared. While any node
+is pending, gateway-server reads the commissioner's state every 10 seconds and starts it again with
+those nodes, each for the rest of its window. So gateway-server holds each pending node's joining
+code in memory until the node joins, is removed or its window ends, and loses it on its own
+restart, after which a node still pending must be added again.
 The joining code goes to ot-daemon and nowhere else: no answer, log line, audit record or error
 carries it, and the image's ot-daemon is built without its CLI log. ot-daemon's own commissioner
 logs a joiner's code, at log level 4 (info) and above, whenever it adds or removes the joiner (its

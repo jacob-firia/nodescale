@@ -25,17 +25,21 @@ The add is sent with ``redacted`` text, so the code is in no error message;
 the daemon's image is built without its CLI log (``build-ot.sh``), so the line
 is not in its log either.
 
-The commissioner stops by itself when the leader does not answer its
-keep-alive (the leader moved, or the mesh re-formed), and stopping clears the
-daemon's joiner table. While any node's window is open, a watch reads the
-state every ``WATCH_INTERVAL_S`` and, finding the commissioner disabled,
-starts it again and adds each such node back for the rest of its window. So
-each node's joining code is held in memory (a ``SecretStr``) until its window
-ends or it is removed, and nowhere else.
+The commissioner stops by itself when the leader drops it (no keep-alive
+reached the leader: the leader moved, or the mesh re-formed), and a restart
+of ot-daemon starts it disabled; either way the daemon's joiner table is
+cleared. While any node is pending (added, and not yet joined, removed or
+past its window), a watch reads the state every ``WATCH_INTERVAL_S`` and,
+finding the commissioner disabled, starts it again and adds each such node
+back for the rest of its window. An add that finds it disabled puts the
+other pending nodes back the same way. So each pending node's joining code
+is held in gateway-server's memory (a ``SecretStr``), and in no file, log
+line or answer, until the node joins, is removed, or its window ends
+(forgotten within one watch interval).
 
 ot-daemon serves one control session at a time, and a new client (an
 ``ot-ctl`` on the host) closes the one in use. A command that finds the
-session taken is sent again for up to ``BUSY_RETRIES`` tries before the
+session taken is sent up to ``SESSION_TAKEN_TRIES`` times in all before the
 radio counts as not answering.
 """
 
@@ -50,7 +54,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 from src.mesh.border_router.contract import CommissionerError, JoinerCommissioner
-from src.mesh.border_router.ot_ctl import OtCtlBusyError, OtCtlError, OtCtlUnavailableError
+from src.mesh.border_router.ot_ctl import OtCtlError, OtCtlSessionTakenError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -69,10 +73,10 @@ _POLL_INTERVAL_S = 0.5
 #: leader drops a commissioner 50 s after its last keep-alive, so this finds
 #: it stopped well within a joiner's window.
 WATCH_INTERVAL_S = 10.0
-#: How many times a command is sent while the daemon's session is taken.
-BUSY_RETRIES = 6
+#: How many times in all a command is sent while the daemon's session is taken.
+SESSION_TAKEN_TRIES = 6
 #: The wait between those tries.
-_BUSY_RETRY_INTERVAL_S = 0.5
+_SESSION_TAKEN_INTERVAL_S = 0.5
 
 log = logging.getLogger(__name__)
 
@@ -100,6 +104,7 @@ class OtJoinerCommissioner(JoinerCommissioner):
             become active.
         watch_interval_s: How often the watch reads the state.
         sleep, monotonic: The clock, for tests.
+        watch_sleep: The watch's wait between reads, for tests.
     """
 
     def __init__(
@@ -110,25 +115,27 @@ class OtJoinerCommissioner(JoinerCommissioner):
         watch_interval_s: float = WATCH_INTERVAL_S,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         monotonic: Callable[[], float] = time.monotonic,
+        watch_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._ctl = ctl
         self._start_timeout_s = start_timeout_s
         self._sleep = sleep
         self._monotonic = monotonic
         self._watch_interval_s = watch_interval_s
+        self._watch_sleep = watch_sleep
         self._lock = asyncio.Lock()
-        #: EUI-64 -> its code and window, for each node added and not removed.
+        #: EUI-64 -> its code and window, for each pending node.
         self._admitted: dict[str, _Admission] = {}
         self._watch_task: asyncio.Task[None] | None = None
 
     async def _run(self, command: str, *, redacted: str | None = None) -> OtCtlResponse:
-        for attempt in range(1, BUSY_RETRIES + 1):
+        for attempt in range(1, SESSION_TAKEN_TRIES + 1):
             try:
                 return await self._ctl.run(command, redacted=redacted)
-            except (OtCtlBusyError, OtCtlUnavailableError):
-                if attempt == BUSY_RETRIES:
+            except OtCtlSessionTakenError:
+                if attempt == SESSION_TAKEN_TRIES:
                     break
-                await self._sleep(_BUSY_RETRY_INTERVAL_S)
+                await self._sleep(_SESSION_TAKEN_INTERVAL_S)
             except OtCtlError:
                 break
         raise CommissionerError("The Thread radio did not answer. Try again in a minute.", reason="unavailable")
@@ -155,11 +162,13 @@ class OtJoinerCommissioner(JoinerCommissioner):
         # _read_state answers only one of _STATES.
         return cast("CommissionerState", state)
 
-    async def _ensure_active(self) -> None:
+    async def _ensure_active(self) -> bool:
+        """Start the commissioner unless it is running, and wait for it. Returns whether it was disabled."""
         state = await self._read_state()
         if state == "active":
-            return
-        if state == "disabled":
+            return False
+        started = state == "disabled"
+        if started:
             response = await self._run("commissioner start")
             name = _error_name(response)
             if name == "InvalidState":
@@ -180,6 +189,7 @@ class OtJoinerCommissioner(JoinerCommissioner):
                     reason="unavailable",
                 )
             await self._sleep(_POLL_INTERVAL_S)
+        return started
 
     async def _send_add(self, eui64: str, pskd: SecretStr, timeout_s: int) -> OtCtlResponse:
         return await self._run(
@@ -189,7 +199,8 @@ class OtJoinerCommissioner(JoinerCommissioner):
 
     async def add_joiner(self, eui64: str, pskd: SecretStr, timeout_s: int) -> None:
         async with self._lock:
-            await self._ensure_active()
+            if await self._ensure_active():
+                await self._add_back(skip=eui64)
             response = await self._send_add(eui64, pskd, timeout_s)
             if response.error is None:
                 self._admitted[eui64] = _Admission(pskd, self._monotonic() + timeout_s)
@@ -207,7 +218,6 @@ class OtJoinerCommissioner(JoinerCommissioner):
 
     async def remove_joiner(self, eui64: str) -> None:
         async with self._lock:
-            self._admitted.pop(eui64, None)
             response = await self._run(f"commissioner joiner remove {eui64}")
         # NotFound: the daemon dropped it already (it joined, or its window
         # ended). InvalidState: the commissioner is not running, so it admits
@@ -221,31 +231,41 @@ class OtJoinerCommissioner(JoinerCommissioner):
             raise CommissionerError(
                 f"The Thread radio would not remove the node ({_error_name(response)}).", reason="unavailable"
             )
+        self._admitted.pop(eui64, None)
+
+    def forget(self, eui64: str) -> None:
+        self._admitted.pop(eui64, None)
 
     def _start_watch(self) -> None:
         if self._watch_task is None or self._watch_task.done():
             self._watch_task = asyncio.ensure_future(self._watch())
 
     async def _watch(self) -> None:
-        """While any node's window is open, start a stopped commissioner again and add those nodes back."""
+        """While any node is pending, start a stopped commissioner again and add those nodes back."""
         while True:
-            await asyncio.sleep(self._watch_interval_s)
+            await self._watch_sleep(self._watch_interval_s)
             async with self._lock:
                 now = self._monotonic()
                 self._admitted = {eui64: a for eui64, a in self._admitted.items() if a.ends_at > now}
                 if not self._admitted:
                     return
                 try:
-                    await self._restore()
+                    if await self._ensure_active():
+                        log.warning(
+                            "Thread commissioner had stopped with %d node(s) pending; started it again",
+                            len(self._admitted),
+                        )
+                        await self._add_back()
                 except CommissionerError as exc:
-                    log.warning("Thread commissioner: could not keep it running for the nodes still pending: %s", exc)
+                    log.warning("Thread commissioner: could not keep it running for the nodes pending: %s", exc)
+                except Exception:
+                    log.exception("Thread commissioner: the watch over pending nodes failed a check")
 
-    async def _restore(self) -> None:
-        if await self._read_state() != "disabled":
-            return
-        log.warning("Thread commissioner stopped with %d node(s) still pending; starting it again", len(self._admitted))
-        await self._ensure_active()
+    async def _add_back(self, skip: str | None = None) -> None:
+        """Add each pending node back for the rest of its window, after the commissioner restarted."""
         for eui64, admission in list(self._admitted.items()):
+            if eui64 == skip:
+                continue
             remaining = math.ceil(admission.ends_at - self._monotonic())
             if remaining <= 0:
                 continue

@@ -12,7 +12,7 @@ to the gateway, which is what the operator is waiting for. Until then it is
 **pending**, and after its window it is **expired**.
 
 The joining code is not kept here: it passes through ``add`` to the
-commissioner, which holds it in memory only while the node's window is open.
+commissioner, which holds it in memory only while the node is pending.
 """
 
 from __future__ import annotations
@@ -137,6 +137,7 @@ class ThreadJoiners:
         for eui64, record in list(records.items()):
             registered = latest.get(eui64)
             if registered is not None and registered[0] >= record.added_at:
+                commissioner.forget(eui64)
                 joiners.append(self._view(record, "joined", registered[1]))
             elif now >= record.expires_at + EXPIRED_KEPT_S:
                 del records[eui64]

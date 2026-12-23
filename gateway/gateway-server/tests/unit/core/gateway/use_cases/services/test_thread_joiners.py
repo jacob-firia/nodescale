@@ -187,3 +187,16 @@ async def test_nothing_kept_holds_the_code() -> None:
     assert "J01NME" not in repr(joiners.__dict__)
     assert "J01NME" not in added.model_dump_json()
     assert "J01NME" not in listed.model_dump_json()
+
+
+async def test_a_node_seen_joined_is_forgotten_by_the_commissioner() -> None:
+    clock = Clock()
+    commissioner = FakeCommissioner()
+    forgotten: list[str] = []
+    commissioner.forget = forgotten.append  # type: ignore[method-assign,assignment]
+    joiners, mesh = ThreadJoiners(clock=clock), _thread_mesh(commissioner)
+    await joiners.add(mesh, EUI64, CODE, 600)
+    await joiners.list(mesh, [])
+    assert forgotten == []
+    await joiners.list(mesh, [_registered(T0 + 5)])
+    assert forgotten == [EUI64]
